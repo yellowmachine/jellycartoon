@@ -61,6 +61,11 @@ let sensorsNow: {
 	tempC: number | null;
 	at: string | null;
 }[] = [];
+mock.module('#lib/server/plugs/cause.ts', () => ({
+	expect: () => {},
+	unexpect: () => {},
+	satelliteSwitched: async () => {}
+}));
 mock.module('#lib/server/plugs/sensors.ts', () => ({
 	sensorsIn: async () => sensorsNow
 }));

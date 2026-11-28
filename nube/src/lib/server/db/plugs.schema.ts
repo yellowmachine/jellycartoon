@@ -4,6 +4,7 @@ import {
 	doublePrecision,
 	index,
 	integer,
+	jsonb,
 	pgPolicy,
 	pgTable,
 	primaryKey,
@@ -12,6 +13,7 @@ import {
 	text,
 	timestamp
 } from 'drizzle-orm/pg-core';
+import type { SwitchCause } from '#lib/plug-cause.ts';
 import { family, familyRows } from './family.schema.ts';
 
 /**
@@ -45,6 +47,11 @@ export const plug = pgTable(
 		ip: text('ip'),
 		/** On or off, as last told; null, never connected. */
 		output: boolean('output'),
+		/**
+		 * What last switched it on or off, and why (plug-cause.ts): a rule, its schedule, the app, the
+		 * voice, by hand… For its card; null, not known.
+		 */
+		lastSwitch: jsonb('last_switch').$type<SwitchCause>(),
 		/** Watts, as last told. */
 		power: real('power'),
 		/** Its own energy counter, in Wh, as last told: what each hour used comes from its rise. */

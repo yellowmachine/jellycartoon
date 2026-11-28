@@ -997,3 +997,116 @@ describe('sensores (#508)', () => {
 		await deletePlug('ana', kitchen.id);
 	});
 });
+
+describe('qué lo encendió', () => {
+	let id = '';
+	let ws: FakePlug;
+	const last = async () => (await listPlugs('ana')).find((p) => p.id === id)!.lastSwitch;
+	const full = (output: boolean) => ({
+		src: 'shellyplugmg3-9',
+		dst: 'ws',
+		method: 'NotifyFullStatus',
+		params: { 'switch:0': { output, apower: 0, aenergy: { total: 10 } } }
+	});
+
+	test('from Seilide: who, when the change comes; nothing kept without a change', async () => {
+		const made = await createPlug('ana', 'Calefactor', 'otro');
+		id = made.id;
+		ws = new FakePlug();
+		await hub.attach(made.token, ws);
+		ws.say(full(false));
+		await settle();
+		expect(await last()).toBeNull();
+		expect(await switchPlug('ana', id, true)).toBe(true);
+		ws.say(sw({ output: true }));
+		await settle();
+		expect(await last()).toMatchObject({ on: true, by: 'app', who: 'ana' });
+	});
+
+	test('a change no one asked for: by hand; at a schedule’s time, its schedule', async () => {
+		ws.say(sw({ output: false }));
+		await settle();
+		expect(await last()).toMatchObject({ on: false, by: 'mano' });
+		const clock = new Intl.DateTimeFormat('en-GB', {
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23',
+			timeZone: 'Europe/Madrid'
+		});
+		const start = clock.format(new Date());
+		const end = clock.format(new Date(Date.now() + 3 * 3_600_000));
+		expect(await addSchedule('ana', id, { days: [0, 1, 2, 3, 4, 5, 6], start, end })).toEqual({
+			ok: true
+		});
+		ws.say(sw({ output: true }));
+		await settle();
+		expect(await last()).toMatchObject({ on: true, by: 'horario' });
+	});
+
+	test('a rule’s, with its while; when its while ends, said so', async () => {
+		const { switchIn } = await import('./plugs.ts');
+		const k = { familyId: 'A', run: (fn: never) => asFamily('A', fn) } as never;
+		ws.say(sw({ output: false }));
+		await settle();
+		const cause = {
+			by: 'regla',
+			ruleId: 7,
+			rule: 'Si va a helar, pon el calefactor',
+			why: 'hiela'
+		};
+		expect(await switchIn(k, id, true, 60, undefined, cause as never)).toBe(true);
+		ws.say(sw({ output: true, timer_started_at: Date.now() / 1000, timer_duration: 60 }));
+		await settle();
+		const on = await last();
+		expect(on).toMatchObject({ on: true, by: 'regla', ruleId: 7, why: 'hiela' });
+		expect(Date.parse(on!.until!) - Date.now()).toBeGreaterThan(50_000);
+		// Its timer switches it off, and is gone.
+		ws.timer = null;
+		ws.say(sw({ output: false }));
+		await settle();
+		expect(await last()).toMatchObject({
+			on: false,
+			by: 'tiempo',
+			rule: 'Si va a helar, pon el calefactor'
+		});
+	});
+
+	test('its satellite’s rule, told after the change it heard: replaces the guess', async () => {
+		const { satelliteSwitched } = await import('./cause.ts');
+		ws.say(sw({ output: true }));
+		await settle();
+		const guessed = await last();
+		await satelliteSwitched('A', id, {
+			on: true,
+			at: new Date(Date.parse(guessed!.at) - 1000).toISOString(),
+			by: 'regla',
+			rule: 'A las 7, enciende el calefactor',
+			who: 'Dormitorio'
+		});
+		expect(await last()).toMatchObject({ by: 'regla', who: 'Dormitorio' });
+		// Told late, after it was switched off by hand: not kept.
+		ws.say(sw({ output: false }));
+		await settle();
+		await satelliteSwitched('A', id, {
+			on: true,
+			at: new Date(Date.now() - 600_000).toISOString(),
+			by: 'regla',
+			rule: 'otra'
+		});
+		expect(await last()).toMatchObject({ on: false, by: 'mano' });
+	});
+
+	test('changed while away: its whole state on connecting says no cause', async () => {
+		ws.close();
+		ws = new FakePlug();
+		const token = await renewPlugToken('ana', id);
+		await hub.attach(token!, ws);
+		ws.say(full(true));
+		await settle();
+		const [p] = (await listPlugs('ana')).filter((x) => x.id === id);
+		expect(p!.output).toBe(true);
+		// The last kept says «off»: the card shows nothing.
+		expect(p!.lastSwitch).toMatchObject({ on: false });
+		await deletePlug('ana', id);
+	});
+});

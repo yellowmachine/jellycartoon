@@ -34,6 +34,11 @@ mock.module('#lib/server/plugs/plugs.ts', () => ({
 	plugsOf: async () => [],
 	switchIn: async () => true
 }));
+mock.module('#lib/server/plugs/cause.ts', () => ({
+	expect: () => {},
+	unexpect: () => {},
+	satelliteSwitched: async () => {}
+}));
 mock.module('#lib/server/plugs/sensors.ts', () => ({ sensorsIn: async () => [] }));
 mock.module('#lib/server/inbox.ts', () => ({
 	keepQuietly: async () => {},

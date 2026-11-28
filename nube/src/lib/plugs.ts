@@ -1,5 +1,6 @@
 import { fold } from 'comun/music.ts';
 import type { PlugScheduleView } from './plug-schedules.ts';
+import type { SwitchCause } from './plug-cause.ts';
 
 /**
  * Smart plugs (#396), what the page and the server share: the kinds of thing plugged in, and what
@@ -104,6 +105,8 @@ export interface PlugView {
 	/** Its schedules' «on» skipped (#557) from then until then (ISO); null, none to come. */
 	skipFrom: string | null;
 	skipUntil: string | null;
+	/** What last switched it, and why (plug-cause.ts); null, not known. */
+	lastSwitch: SwitchCause | null;
 	schedules: PlugScheduleView[];
 }
 

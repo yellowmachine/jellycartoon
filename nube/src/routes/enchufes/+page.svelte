@@ -21,6 +21,7 @@
 	import { field, primary, secondary, section, select } from '#lib/styles.ts';
 	import { kwhPriceText } from '#lib/kwh-price.ts';
 	import { MAX_SCHEDULES, scheduleText, WEEK } from '#lib/plug-schedules.ts';
+	import { causeText } from '#lib/plug-cause.ts';
 	import type { PageProps } from './$types';
 
 	/**
@@ -263,6 +264,16 @@
 								<span class="block text-sm {p.online ? 'text-zinc-300' : 'text-zinc-500'}"
 									>{stateText(p)}{p.locked ? ' · con candado' : ''}</span
 								>
+								{#if p.online && !p.paused && !p.heatUntil}
+									{@const cause = causeText(p.lastSwitch, p.output)}
+									{#if cause}
+										<!-- What switched it (plug-cause.ts): a rule, its schedule, by hand… -->
+										<span class="mt-0.5 block text-xs text-zinc-400">{cause.text}</span>
+										{#if cause.why}
+											<span class="block text-xs text-zinc-500">Porque {cause.why}</span>
+										{/if}
+									{/if}
+								{/if}
 							</span>
 							{#if p.online && !p.paused}
 								<span

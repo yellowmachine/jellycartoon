@@ -10,12 +10,14 @@ import {
 	plug,
 	plugEnergy,
 	plugReading,
-	plugSchedule
+	plugSchedule,
+	user
 } from '../db/schema.ts';
 import { asFamily, withFamily } from '../family.ts';
 import type { AnyDb } from '../family-scope.ts';
 import type { Kitchen } from '../fridge.ts';
 import { satelliteKeyScope } from '../satellite-key-scope.ts';
+import { expect, switched, unexpect } from './cause.ts';
 import { createHub, PlugOffline, type Hub, type SignedOrder } from './hub.ts';
 import { newPlugToken, plugKeyScope } from './plug-key-scope.ts';
 import { isSensorDevice, SWITCH_ID } from './shelly.ts';
@@ -36,6 +38,7 @@ import {
 	type PlugScheduleInput
 } from '#lib/plug-schedules.ts';
 import { billName, priceAt, priceFromBill, type KwhPrice } from '#lib/kwh-price.ts';
+import { causeOf, type CauseInput } from '#lib/plug-cause.ts';
 
 /**
  * Smart plugs (#396): the family's, in Enchufes. Each connects to Seilide by itself (hub.ts), with
@@ -116,6 +119,11 @@ function makeHub() {
 		onGone(familyId, plugId) {
 			watcher()?.gone(familyId, plugId);
 		},
+		onSwitched(familyId, plugId, on, timerUntil) {
+			void switched(familyId, plugId, on, timerUntil).catch((e) =>
+				console.error(`[enchufes] ${plugId}: sin saber qué lo cambió`, e)
+			);
+		},
 		onConnect(familyId, plugId) {
 			watcher()?.load(familyId, plugId);
 			void syncPlug(familyId, plugId).catch((e) => {
@@ -172,7 +180,8 @@ async function readPlugs(tx: AnyDb, withIp: boolean): Promise<PlugView[]> {
 			notifyStopped: plug.notifyStopped,
 			notifyOffline: plug.notifyOffline,
 			notifyOnHours: plug.notifyOnHours,
-			notifyAloud: plug.notifyAloud
+			notifyAloud: plug.notifyAloud,
+			lastSwitch: plug.lastSwitch
 		})
 		.from(plug)
 		.orderBy(asc(plug.createdAt))
@@ -254,6 +263,7 @@ async function readPlugs(tx: AnyDb, withIp: boolean): Promise<PlugView[]> {
 				now.online && now.timerUntil && now.timerUntil > Date.now()
 					? new Date(now.timerUntil).toISOString()
 					: null,
+			lastSwitch: causeOf(p.lastSwitch),
 			schedules: schedules
 				.filter((x) => x.plugId === p.id)
 				.map(({ id, days, start, end }) => ({ id, days, start, end }))
@@ -345,7 +355,14 @@ export async function switchPlug(
 	backAfterS?: number,
 	signed?: SignedOrder
 ) {
-	return switchIn(await kitchenOfUser(userId), id, on, backAfterS, signed);
+	const k = await kitchenOfUser(userId);
+	const [who] = await k.run((tx) =>
+		tx.select({ name: user.name }).from(user).where(eq(user.id, userId))
+	);
+	return switchIn(k, id, on, backAfterS, signed, {
+		by: 'app',
+		...(who?.name ? { who: who.name.trim().split(/\s+/)[0] } : {})
+	});
 }
 
 /**
@@ -395,7 +412,8 @@ export async function switchIn(
 	id: string,
 	on: boolean,
 	backAfterS?: number,
-	signed?: SignedOrder
+	signed?: SignedOrder,
+	cause: CauseInput = { by: 'app' }
 ) {
 	const [row] = await k.run((tx) =>
 		tx
@@ -413,17 +431,27 @@ export async function switchIn(
 	if (row.paused) return 'paused' as const;
 	const heating = row.heatUntil && row.heatUntil > new Date();
 	if (backAfterS && heating) return 'heating' as const;
-	if (signed) {
-		// What it signed is what is done: it must say the same as what was asked.
-		const said = signedSwitch(signed, row.deviceId);
-		if (!said || said.on !== on || said.backAfterS !== backAfterS) return 'mismatch' as const;
-		await hub.callSigned(id, signed);
-	} else
-		await hub.call(
-			id,
-			'Switch.Set',
-			backAfterS ? { id: SWITCH_ID, on, toggle_after: backAfterS } : { id: SWITCH_ID, on }
-		);
+	// What did it, for its card, when the change comes (cause.ts).
+	expect(id, cause, on, { backAfterS });
+	try {
+		if (signed) {
+			// What it signed is what is done: it must say the same as what was asked.
+			const said = signedSwitch(signed, row.deviceId);
+			if (!said || said.on !== on || said.backAfterS !== backAfterS) {
+				unexpect(id, cause);
+				return 'mismatch' as const;
+			}
+			await hub.callSigned(id, signed);
+		} else
+			await hub.call(
+				id,
+				'Switch.Set',
+				backAfterS ? { id: SWITCH_ID, on, toggle_after: backAfterS } : { id: SWITCH_ID, on }
+			);
+	} catch (e) {
+		unexpect(id, cause);
+		throw e;
+	}
 	// Started one, or ended the one it had: for its page.
 	void hub.readTimer(id);
 	// Switched off by hand in a long heat: the heat is over, its schedules back now.
@@ -696,6 +724,10 @@ export async function syncPlug(familyId: string, plugId: string) {
 	const heatLeft = row.heatUntil ? row.heatUntil.getTime() - now : 0;
 	if (heatLeft > 0) {
 		heats.set(plugId, { familyId, until: row.heatUntil!.getTime() });
+		expect(plugId, { by: 'calenton' }, true, {
+			backAfterS: Math.ceil(heatLeft / 1000),
+			weak: true
+		});
 		// After a restart its timer is gone: on again, for what is left.
 		await hub.call(plugId, 'Switch.Set', {
 			id: SWITCH_ID,
@@ -707,7 +739,10 @@ export async function syncPlug(familyId: string, plugId: string) {
 			tx.update(plug).set({ heatUntil: null }).where(eq(plug.id, plugId))
 		);
 	}
-	if (row.paused) await hub.call(plugId, 'Switch.Set', { id: SWITCH_ID, on: false });
+	if (row.paused) {
+		expect(plugId, { by: 'pausa' }, false, { weak: true });
+		await hub.call(plugId, 'Switch.Set', { id: SWITCH_ID, on: false });
+	}
 
 	// A skip (#557): kept to sync again at its edges; inside it, its «on» jobs off.
 	const skipping = Boolean(

@@ -60,6 +60,8 @@ import { voiceSettings } from '#lib/server/voice/settings.ts';
 import { solarState } from '#lib/server/energy/solar.ts';
 import { PlugOffline, PlugRefused } from '#lib/server/plugs/hub.ts';
 import { askSatellite, HEAT_MS, plugsOf, setPausedIn, switchIn } from '#lib/server/plugs/plugs.ts';
+import { expect as expectCause, satelliteSwitched, unexpect } from '#lib/server/plugs/cause.ts';
+import type { CauseInput } from '#lib/plug-cause.ts';
 import { sensorsIn } from '#lib/server/plugs/sensors.ts';
 import { PLUG_KINDS } from '#lib/plugs.ts';
 import { EXPENSE_CATEGORIES } from 'comun/expenses.ts';
@@ -803,11 +805,19 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 	let heats = false;
 	// Kept by its satellite to be asked for (#651, phase 4): it does what was signed, now.
 	const asked = p.pause === undefined && (await heldRuleIds(k.familyId)).get(r.id)?.asked;
+	// What did it, for the plug's card (plugs/cause.ts), when the change comes.
+	const cause: CauseInput = { by: 'regla', ruleId: r.id, rule: r.understood, why };
 	try {
-		if (asked) failed = await askSatellite(k, p.plugId, r.id);
-		else if (p.pause !== undefined) {
+		if (asked) {
+			expectCause(p.plugId, cause, p.on, { backAfterS: p.minutes ? p.minutes * 60 : undefined });
+			failed = await askSatellite(k, p.plugId, r.id);
+			if (failed) unexpect(p.plugId, cause);
+		} else if (p.pause !== undefined) {
+			// Paused, it goes off; woken, a water heater may heat long: either, this rule's doing.
+			expectCause(p.plugId, cause, null);
 			// Its pause (#557): as on its card; already so, nothing to do but it is done.
 			const done = await setPausedIn(k, p.plugId, p.pause);
+			if (done.locked || done.gone) unexpect(p.plugId, cause);
 			heats = done.heats;
 			failed = done.locked
 				? 'tiene el candado puesto'
@@ -815,7 +825,14 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 					? 'ya no está en Enchufes'
 					: null;
 		} else {
-			const done = await switchIn(k, p.plugId, p.on, p.minutes ? p.minutes * 60 : undefined);
+			const done = await switchIn(
+				k,
+				p.plugId,
+				p.on,
+				p.minutes ? p.minutes * 60 : undefined,
+				undefined,
+				cause
+			);
 			failed =
 				done === 'locked'
 					? 'tiene el candado puesto'
@@ -828,6 +845,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 								: null;
 		}
 	} catch (error) {
+		unexpect(p.plugId, cause);
 		failed =
 			error instanceof PlugOffline
 				? 'no está conectado'
@@ -1432,6 +1450,19 @@ export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDon
 	console.info(`[reglas] «${r.understood}»: ${did}`, { id: r.id, satellite: satelliteName });
 	if (d.missed) return true;
 	if (!d.failed) {
+		// For the plug's card: the change it heard was only guessed until now.
+		const on = p.pause !== undefined ? !p.pause : p.on;
+		await satelliteSwitched(k.familyId, p.plugId, {
+			on,
+			at: when.toISOString(),
+			by: 'regla',
+			ruleId: r.id,
+			rule: r.understood,
+			who: satelliteName,
+			...(p.minutes && p.pause === undefined
+				? { until: new Date(d.at + p.minutes * 60_000).toISOString() }
+				: {})
+		});
 		await keepQuietly(k.familyId, await recipients(rk, r), {
 			kind: 'regla',
 			level: 'normal',

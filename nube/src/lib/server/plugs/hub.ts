@@ -71,6 +71,11 @@ export interface HubDeps {
 	 * connection, as a change may bring one value alone.
 	 */
 	addReading(familyId: string, plugId: string, at: Date, reading: SensorReading): Promise<void>;
+	/**
+	 * It went on or off while connected, after its whole state (not what changed while away): for
+	 * what did it (cause.ts). `timerUntil`, when its own timer was to switch it back.
+	 */
+	onSwitched?(familyId: string, plugId: string, on: boolean, timerUntil: number | null): void;
 	/** Just connected: its schedules and the rest put right (plugs.ts). */
 	onConnect?(familyId: string, plugId: string): void;
 	/** Each reading of its, and when its connection is gone: for its notices (watch.ts). */
@@ -129,6 +134,8 @@ interface Connection {
 	savedAt: number;
 	/** A sensor's last reading on this connection: one that says the same again is not kept. */
 	reading: SensorReading | null;
+	/** Its whole state heard on this connection: what changes from then on is seen changing. */
+	heardFull: boolean;
 }
 
 const sameReading = (a: SensorReading, b: SensorReading) =>
@@ -185,13 +192,17 @@ export function createHub(deps: HubDeps) {
 			power: sw.power ?? before.power,
 			// The whole state says all its timer; a change only when it starts one, so a switch
 			// without one is asked (it may have ended or been cancelled).
-			timerUntil: sw.timerUntil ?? (full ? null : before.timerUntil),
+			// A switch ends the timer it had (or it is what ended it): asked again just below.
+			timerUntil: sw.timerUntil ?? (full || switched ? null : before.timerUntil),
 			relayed: before.relayed,
 			satellite: before.satellite,
 			auto: before.auto
 		};
 		live.set(c.plug.id, after);
 		if (switched && !full && sw.timerUntil === undefined) void readTimer(c.plug.id);
+		if (switched && !full && c.heardFull && before.output !== null)
+			deps.onSwitched?.(c.plug.familyId, c.plug.id, sw.output!, before.timerUntil);
+		if (full) c.heardFull = true;
 		deps.onLive?.(c.plug.familyId, c.plug.id, after);
 
 		const patch: SwitchState = {};
@@ -384,7 +395,8 @@ export function createHub(deps: HubDeps) {
 			pending: new Map(),
 			alive: true,
 			savedAt: 0,
-			reading: null
+			reading: null,
+			heardFull: false
 		};
 		connections.set(plug.id, c);
 		live.set(plug.id, { ...liveOf(plug.id), online: true, relayed });
