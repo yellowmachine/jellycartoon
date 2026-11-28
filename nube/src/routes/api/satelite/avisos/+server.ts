@@ -23,7 +23,12 @@ import { sseResponse } from '#lib/server/sse.ts';
 import { familyWords, heardPath } from '#lib/server/voice/heard-words.ts';
 import { hearsByHouse } from '#lib/server/voice/settings.ts';
 import { hearingLanguage } from '#lib/satellite-language.ts';
-import { greetingsOf, satelliteVoiceOf, voiceKey } from '#lib/server/voice/satellite-voice.ts';
+import {
+	greetingsOf,
+	satelliteVoiceOf,
+	spokenIn,
+	voiceKey
+} from '#lib/server/voice/satellite-voice.ts';
 
 /**
  * A satellite of Seilide's alarms and timers (#296), live, the house's path (its
@@ -89,7 +94,8 @@ export const GET: RequestHandler = async ({ request }) => {
 						name: satellite.name,
 						snapclientId: snapclientIdOf(satellite.id),
 						say: saysFor(satellite.id),
-						voice: voiceKey(voice),
+						// Its own phrases are Seilide's words, in Spanish (#647): Spanish's voice.
+						voice: voiceKey(spokenIn(voice, 'es')),
 						greetings: greetingsOf(voice),
 						wakeWord: voice.wakeWord,
 						hearing,

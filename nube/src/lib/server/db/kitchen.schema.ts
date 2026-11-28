@@ -185,8 +185,8 @@ export const familySettings = pgTable(
 		 */
 		voiceHearCloud: boolean('voice_hear_cloud').notNull().default(false),
 		/**
-		 * How the satellites Seilide serves speak (#296): Gemini's voice, how it says things, and what
-		 * they say while the AI thinks; and, on hearing the wake word, a phrase instead of the beep
+		 * How the satellites Seilide serves speak (#296): the voice, how it says things, and what
+		 * they say while the AI thinks, in Spanish and in each other language (`languages`, #647); and, on hearing the wake word, a phrase instead of the beep
 		 * (`greet`, with its `greetings`; saved before them, the beep), and the word that wakes all of
 		 * them and the family's phones and tablets (`wakeWord`; none, each its own). Null, Kore as the house's, with its phrases.
 		 */
@@ -197,6 +197,8 @@ export const familySettings = pgTable(
 			greet?: boolean;
 			greetings?: string[];
 			wakeWord?: string;
+			/** The other languages' voice and phrases (#647); Spanish's, the ones above. */
+			languages?: Partial<Record<string, { voice: string; fillers: string[] }>>;
 		}>(),
 		/** Oración (#339): in the bar, for the whole family, only if it is on. */
 		prayerMode: boolean('prayer_mode').notNull().default(false),

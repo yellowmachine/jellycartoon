@@ -126,9 +126,18 @@ cuál es, y **Contesta en** elige: uno de ellos o «Como le hablen». Una orden 
 idioma que no es, así que con uno solo oye mejor. Lo cambia al momento, sin tocar la Raspberry. La
 palabra que lo despierta es la misma en cualquier idioma.
 
-Por ahora, en inglés, francés o italiano no dice las frases de relleno mientras piensa, y lo que dice por su
-cuenta (sin clave, sin saldo, los avisos) sigue en español. La voz es la de la familia: «Cómo habla»
-con un acento de aquí lo lleva también al otro idioma.
+Cada idioma tiene su voz y sus frases de espera, para toda la familia, en **«Su voz»**: aparece un
+bloque por cada idioma en que contesta algún satélite (el español siempre, que es también el de la
+Vista), y cada desplegable ofrece solo las voces que lo hablan bien. Las de Microsoft (MAI) son de un
+solo idioma (Marta y Valeria en español; Olivia, Emily y Ethan en inglés; Soleil, Harper y Marc en
+francés; Rosa, Harper y Luca en italiano). Las de ElevenLabs, Grok y Gemini hablan los cuatro. Sin
+elegir, el español usa Kore y los otros una rápida de Microsoft: Olivia, Soleil y Rosa. «Cómo
+habla» es solo del español, porque describe un acento.
+
+Con «Como le hablen», la IA dice en qué idioma contesta (`answer_language`, junto a su respuesta),
+y la respuesta se dice con la voz de ese idioma. Las frases de espera van en el idioma de su última
+respuesta. Lo que Seilide dice por su cuenta (los avisos, «Compañía» y las frases del satélite para
+cuando no hay conexión o saldo) sigue en español, con la voz del español.
 
 ## Con la música de la casa (Snapcast)
 

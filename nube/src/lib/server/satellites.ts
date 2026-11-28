@@ -10,6 +10,7 @@ import { newSatelliteKey, satelliteKeyScope, type KeySatellite } from './satelli
 import {
 	answerLanguage,
 	heardLanguages,
+	answeredLanguages,
 	type AnswerLanguage,
 	type SatelliteLanguage
 } from '#lib/satellite-language.ts';
@@ -89,6 +90,21 @@ export async function languagesOf(
 	);
 	const heard = heardLanguages(row?.languages);
 	return { heard, answer: answerLanguage(row?.answer, heard) };
+}
+
+/** The languages the family's satellites answer in (#647), as answeredLanguages says. */
+export async function languagesInUse(k: Kitchen): Promise<SatelliteLanguage[]> {
+	const rows = await k.run((tx) =>
+		tx
+			.select({ languages: voiceSatellite.languages, answer: voiceSatellite.answerLanguage })
+			.from(voiceSatellite)
+	);
+	return answeredLanguages(
+		rows.map((row) => {
+			const heard = heardLanguages(row.languages);
+			return { languages: heard, answerLanguage: answerLanguage(row.answer, heard) };
+		})
+	);
 }
 
 /** Its languages changed, in Ajustes: told to it at once (where it hears directly, in which). */

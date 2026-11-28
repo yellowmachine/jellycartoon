@@ -1,13 +1,18 @@
 import {
 	AI_VOICE,
+	DEFAULT_FILLERS_IN,
 	DEFAULT_GREETINGS,
+	DEFAULT_VOICES,
 	GREETINGS_ON,
 	DEFAULT_TONE,
 	isSatelliteVoice,
 	MAX_TONE_CHARS,
 	parseFillers,
 	pickFiller,
-	satelliteVoiceModel
+	satelliteVoiceModel,
+	speaks,
+	VOICE_LANGUAGES,
+	type VoiceLanguage
 } from 'comun/ai-voice.ts';
 import { isWakeWord, type WakeWordModel } from 'comun/wake-words.ts';
 import { writeWav } from 'comun/wav.ts';
@@ -15,27 +20,57 @@ import { createHash } from 'node:crypto';
 import { familySettings } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { sayableError, speech } from '#lib/server/openrouter.ts';
-import { satellitesChanged } from '#lib/server/satellites.ts';
+import { languagesInUse, satellitesChanged } from '#lib/server/satellites.ts';
 import { listFiles, putFile, readFile, removeFile, storageReady } from '#lib/server/storage.ts';
 
 /**
- * How the satellites Seilide serves speak (#296), chosen in Ajustes → Familia: one of Gemini's
- * voices (Kore by default, as the house's), how it says things, and the phrases said while the AI
- * thinks. Said through OpenRouter with the family's key, and kept in memory by voice, tone and
+ * How the satellites Seilide serves speak (#296), chosen in Ajustes → Satélites de voz: a voice for
+ * each language they answer in (Kore by default in Spanish, as the house's; a fast one of their
+ * own in the others), how it says things, and the phrases said while the AI thinks, each language
+ * its own. Said through OpenRouter with the family's key, and kept in memory by voice, tone and
  * text: a ringing alarm says the same every few seconds, and the phrases are the same ones.
  */
 
-export interface SatelliteVoice {
+export type OtherLanguage = Exclude<VoiceLanguage, 'es'>;
+export const OTHER_LANGUAGES = VOICE_LANGUAGES.filter((l): l is OtherLanguage => l !== 'es');
+
+/** A language's voice and its phrases while the AI thinks (none saved, its own). */
+export interface LanguageVoice {
 	voice: string;
+	fillers: string[];
+}
+
+export interface SatelliteVoice {
+	/** Spanish's, as saved before there were others: also the Vista's. */
+	voice: string;
+	/** «Cómo habla», for Spanish's only: it says an accent of Spanish. */
 	tone: string;
-	/** As saved: none, the default ones. */
+	/** Spanish's; none saved, the default ones. */
 	fillers: string[];
 	/** «Al oír la palabra»: a phrase instead of the beep, one of `greetings` (none, the default ones). */
 	greet: boolean;
 	greetings: string[];
 	/** The word that wakes all of the family's devices; none, each its own (`WAKE_WORD`, its choice). */
 	wakeWord: WakeWordModel | null;
+	/** Those of the other languages. */
+	others: Record<OtherLanguage, LanguageVoice>;
 }
+
+/** What says things in one language: its voice, its tone (none but Spanish's) and its phrases. */
+export interface Spoken {
+	voice: string;
+	tone: string;
+	fillers: string[];
+}
+
+export function spokenIn(voice: SatelliteVoice, language: VoiceLanguage): Spoken {
+	if (language === 'es') return { voice: voice.voice, tone: voice.tone, fillers: voice.fillers };
+	return { ...voice.others[language], tone: '' };
+}
+
+/** Its voice if saved and speaking it well; else its default. */
+const voiceIn = (language: VoiceLanguage, saved: unknown) =>
+	isSatelliteVoice(saved) && speaks(saved, language) ? saved : DEFAULT_VOICES[language];
 
 export async function satelliteVoiceOf(k: Kitchen): Promise<SatelliteVoice> {
 	const [row] = await k.run((tx) =>
@@ -43,12 +78,26 @@ export async function satelliteVoiceOf(k: Kitchen): Promise<SatelliteVoice> {
 	);
 	const saved = row?.saved;
 	return {
-		voice: isSatelliteVoice(saved?.voice) ? saved.voice : AI_VOICE.voice,
+		voice: voiceIn('es', saved?.voice),
 		tone: saved?.tone?.trim() || DEFAULT_TONE,
 		fillers: parseFillers((saved?.fillers ?? []).join('\n')),
 		greet: saved?.greet === true,
 		greetings: parseFillers((saved?.greetings ?? []).join('\n'), { defaults: DEFAULT_GREETINGS }),
-		wakeWord: isWakeWord(saved?.wakeWord) ? saved.wakeWord : null
+		wakeWord: isWakeWord(saved?.wakeWord) ? saved.wakeWord : null,
+		others: Object.fromEntries(
+			OTHER_LANGUAGES.map((l) => {
+				const own = saved?.languages?.[l];
+				return [
+					l,
+					{
+						voice: voiceIn(l, own?.voice),
+						fillers: parseFillers((own?.fillers ?? []).join('\n'), {
+							defaults: DEFAULT_FILLERS_IN[l]
+						})
+					}
+				];
+			})
+		) as Record<OtherLanguage, LanguageVoice>
 	};
 }
 
@@ -61,9 +110,10 @@ export const greetingsOf = (voice: SatelliteVoice) =>
 
 /**
  * Which voice it is, in a few letters (its voice and tone): told to the satellites with their
- * notices, for them to record their own phrases again only when it changes.
+ * notices (Spanish's, the language of their own phrases), for them to record their own phrases
+ * again only when it changes.
  */
-export const voiceKey = (voice: SatelliteVoice) => hash(`${voice.voice}|${voice.tone}`);
+export const voiceKey = (voice: Spoken) => hash(`${voice.voice}|${voice.tone}`);
 
 /** Saved; an empty tone or no phrases, the default ones. Their recordings, made meanwhile. */
 export async function setSatelliteVoice(
@@ -76,16 +126,32 @@ export async function setSatelliteVoice(
 		greet?: boolean;
 		greetings?: string;
 		wakeWord?: string;
+		/** Those given; the others, as they were (a language no satellite answers in is not shown). */
+		others?: Partial<Record<OtherLanguage, { voice: string; fillers: string }>>;
 	}
 ) {
+	const [row] = await k.run((tx) =>
+		tx.select({ saved: familySettings.satelliteVoice }).from(familySettings)
+	);
+	const languages = { ...row?.saved?.languages };
+	for (const l of OTHER_LANGUAGES) {
+		const given = input.others?.[l];
+		if (given)
+			languages[l] = {
+				voice: voiceIn(l, given.voice),
+				fillers: parseFillers(given.fillers, { orDefault: false })
+			};
+	}
 	const set = {
 		satelliteVoice: {
-			voice: isSatelliteVoice(input.voice) ? input.voice : AI_VOICE.voice,
+			voice:
+				isSatelliteVoice(input.voice) && speaks(input.voice, 'es') ? input.voice : AI_VOICE.voice,
 			tone: input.tone.trim().slice(0, MAX_TONE_CHARS),
 			fillers: parseFillers(input.fillers, { orDefault: false }),
 			greet: input.greet === true,
 			greetings: parseFillers(input.greetings ?? '', { orDefault: false }),
-			...(isWakeWord(input.wakeWord) ? { wakeWord: input.wakeWord } : {})
+			...(isWakeWord(input.wakeWord) ? { wakeWord: input.wakeWord } : {}),
+			languages
 		}
 	};
 	await k.run((tx) =>
@@ -106,14 +172,15 @@ export async function setSatelliteVoice(
  */
 const PHRASES = 'frases-espera';
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
-const phraseFile = (voice: SatelliteVoice, text: string) =>
+const phraseFile = (voice: Spoken, text: string) =>
 	`${hash(text)}-${hash(`${voice.voice}|${voice.tone}`)}.wav`;
 
 /** Those of phrases no longer there (and the ones named as before v2.16.4, by all in one). */
 async function forgetGonePhrases(k: Kitchen) {
 	if (!storageReady) return;
 	try {
-		const texts = new Set((await satelliteVoiceOf(k)).fillers.map(hash));
+		const voice = await satelliteVoiceOf(k);
+		const texts = new Set(VOICE_LANGUAGES.flatMap((l) => spokenIn(voice, l).fillers).map(hash));
 		for (const name of await listFiles(k.familyId, PHRASES))
 			if (!texts.has(name.split('-')[0])) await forgetPhrase(k, name);
 	} catch (err) {
@@ -122,7 +189,7 @@ async function forgetGonePhrases(k: Kitchen) {
 }
 
 /** Its recording, if kept; null without one (or without storage, or failing: recorded again). */
-async function storedPhrase(k: Kitchen, voice: SatelliteVoice, text: string) {
+async function storedPhrase(k: Kitchen, voice: Spoken, text: string) {
 	if (!storageReady) return null;
 	try {
 		return await readFile(k.familyId, PHRASES, phraseFile(voice, text));
@@ -132,7 +199,7 @@ async function storedPhrase(k: Kitchen, voice: SatelliteVoice, text: string) {
 	}
 }
 
-async function keepPhrase(k: Kitchen, voice: SatelliteVoice, text: string, wav: Uint8Array) {
+async function keepPhrase(k: Kitchen, voice: Spoken, text: string, wav: Uint8Array) {
 	if (!storageReady) return;
 	try {
 		await putFile(k.familyId, PHRASES, phraseFile(voice, text), wav, 'audio/wav');
@@ -192,17 +259,11 @@ function inTurn<T>(familyId: string, answer: boolean, task: () => Promise<T>) {
 	});
 }
 
-const saidKey = (k: Kitchen, voice: SatelliteVoice, text: string) =>
+const saidKey = (k: Kitchen, voice: Spoken, text: string) =>
 	`${k.familyId}|${voice.voice}|${voice.tone}|${text}`;
 
 /** Through OpenRouter, in its turn. */
-async function record(
-	k: Kitchen,
-	apiKey: string,
-	voice: SatelliteVoice,
-	text: string,
-	answer: boolean
-) {
+async function record(k: Kitchen, apiKey: string, voice: Spoken, text: string, answer: boolean) {
 	const chosen = satelliteVoiceModel(voice.voice);
 	const { pcm, rate } = await inTurn(k.familyId, answer, () =>
 		speech({
@@ -211,7 +272,7 @@ async function record(
 			voice: chosen.voice,
 			input: text,
 			// Only to those that take it: the others' accent is their voice's.
-			...(chosen.tone && { instructions: voice.tone }),
+			...(chosen.tone && voice.tone && { instructions: voice.tone }),
 			timeoutMs: timeoutFor(text)
 		})
 	);
@@ -219,13 +280,7 @@ async function record(
 }
 
 /** An answer, recorded; a phrase, as kept, or recorded and kept. */
-async function make(
-	k: Kitchen,
-	apiKey: string,
-	voice: SatelliteVoice,
-	text: string,
-	answer: boolean
-) {
+async function make(k: Kitchen, apiKey: string, voice: Spoken, text: string, answer: boolean) {
 	if (answer) return record(k, apiKey, voice, text, true);
 	const stored = await storedPhrase(k, voice, text);
 	if (stored) return stored;
@@ -241,7 +296,7 @@ async function make(
 	}
 }
 
-function say(k: Kitchen, apiKey: string, voice: SatelliteVoice, text: string, answer: boolean) {
+function say(k: Kitchen, apiKey: string, voice: Spoken, text: string, answer: boolean) {
 	const key = saidKey(k, voice, text);
 	let entry = said.get(key);
 	if (!entry) {
@@ -266,28 +321,33 @@ function say(k: Kitchen, apiKey: string, voice: SatelliteVoice, text: string, an
 	return entry;
 }
 
-/** `text` in the family's voice, as a WAV (or in `voice`, to try it in Ajustes). Throws, said. */
+/**
+ * `text` in the family's voice for `language`, as a WAV (or in `voice`, to try it in Ajustes).
+ * Throws, said.
+ */
 export async function satelliteSpeech(
 	k: Kitchen,
 	apiKey: string,
 	text: string,
-	voice?: SatelliteVoice
+	{ language = 'es', voice }: { language?: VoiceLanguage; voice?: Spoken } = {}
 ) {
-	return say(k, apiKey, voice ?? (await satelliteVoiceOf(k)), text, true).wav;
+	return say(k, apiKey, voice ?? spokenIn(await satelliteVoiceOf(k), language), text, true).wav;
 }
 
-/** The last one said, by family: not the same twice running. */
+/** The last one said, by family and language: not the same twice running. */
 const lastFiller = new Map<string, string>();
 
 /**
- * One of the family's phrases, if it is already recorded (here, or kept in its files): null if not
- * (they are recorded now, for the next time), as a phrase late is worse than none.
+ * One of the family's phrases in `language`, if it is already recorded (here, or kept in its
+ * files): null if not (they are recorded now, for the next time), as a phrase late is worse than
+ * none.
  */
-export async function fillerSpeech(k: Kitchen, apiKey: string) {
-	const voice = await satelliteVoiceOf(k);
-	const text = pickFiller(voice.fillers, lastFiller.get(k.familyId) ?? null);
+export async function fillerSpeech(k: Kitchen, apiKey: string, language: VoiceLanguage = 'es') {
+	const voice = spokenIn(await satelliteVoiceOf(k), language);
+	const last = `${k.familyId}|${language}`;
+	const text = pickFiller(voice.fillers, lastFiller.get(last) ?? null);
 	if (!text) return null;
-	lastFiller.set(k.familyId, text);
+	lastFiller.set(last, text);
 	const entry = said.get(saidKey(k, voice, text));
 	if (entry?.done) return entry.wav;
 	if (!entry) {
@@ -298,49 +358,81 @@ export async function fillerSpeech(k: Kitchen, apiKey: string) {
 			return wav;
 		}
 	}
-	void warmFillers(k, apiKey);
+	void warmFillers(k, apiKey, [language]);
 	return null;
 }
 
 /**
- * All of them being recorded, one by one (those kept, read): once this is back, `phrasesState`
- * says so; `done`, when they are.
+ * All of them being recorded, one by one (those kept, read), in `languages` (none, those its
+ * satellites answer in): once this is back, `phrasesState` says so; `done`, when they are.
  */
-export async function startFillers(k: Kitchen, apiKey: string) {
+export async function startFillers(k: Kitchen, apiKey: string, languages?: VoiceLanguage[]) {
 	const voice = await satelliteVoiceOf(k);
-	const all = voice.fillers.map((text) => say(k, apiKey, voice, text, false).wav);
+	const all = (languages ?? (await languagesInUse(k))).flatMap((l) => {
+		const spoken = spokenIn(voice, l);
+		return spoken.fillers.map((text) => say(k, apiKey, spoken, text, false).wav);
+	});
 	return { done: Promise.allSettled(all) };
 }
 
 /** All of them recorded beforehand, so that they sound at once: after choosing them. */
-export async function warmFillers(k: Kitchen, apiKey: string) {
+export async function warmFillers(k: Kitchen, apiKey: string, languages?: VoiceLanguage[]) {
 	await (
-		await startFillers(k, apiKey)
+		await startFillers(k, apiKey, languages)
 	).done;
 }
 
 export type PhraseState = 'ready' | 'recording' | 'failed' | 'missing';
 
 /**
- * How the family's phrases are, for Ajustes (#301): each one recorded (here, or kept in its
- * files), being recorded, failed (and why), or not yet.
+ * How the family's phrases are, for Ajustes (#301), in each language its satellites answer in:
+ * each one recorded (here, or kept in its files), being recorded, failed (and why), or not yet.
  */
 export async function phrasesState(k: Kitchen) {
 	const voice = await satelliteVoiceOf(k);
 	const kept = new Set(
 		storageReady ? await listFiles(k.familyId, PHRASES).catch(() => [] as string[]) : []
 	);
-	return voice.fillers.map((text) => {
-		const key = saidKey(k, voice, text);
-		const entry = said.get(key);
-		const state: PhraseState =
-			entry?.done || kept.has(phraseFile(voice, text))
-				? 'ready'
-				: entry
-					? 'recording'
-					: failed.has(key)
-						? 'failed'
-						: 'missing';
-		return { text, state, problem: state === 'failed' ? failed.get(key)! : null };
+	return (await languagesInUse(k)).map((language) => {
+		const spoken = spokenIn(voice, language);
+		return {
+			language,
+			phrases: spoken.fillers.map((text) => {
+				const key = saidKey(k, spoken, text);
+				const entry = said.get(key);
+				const state: PhraseState =
+					entry?.done || kept.has(phraseFile(spoken, text))
+						? 'ready'
+						: entry
+							? 'recording'
+							: failed.has(key)
+								? 'failed'
+								: 'missing';
+				return { text, state, problem: state === 'failed' ? failed.get(key)! : null };
+			})
+		};
 	});
 }
+
+/**
+ * By satellite, its last answer and the language it was given in (#647): said in that language's
+ * voice, and, if it answers «como le hablen», its next phrases while it thinks in it too.
+ */
+const answered = new Map<string, { text: string; language: VoiceLanguage }>();
+
+export function answeredIn(satelliteId: string, text: string, language: VoiceLanguage) {
+	answered.set(satelliteId, { text: text.trim(), language });
+}
+
+/**
+ * The language `text` is said in, for that satellite: its last answer's if it is that one;
+ * anything else (an alarm's «Aviso: …», «Compañía»'s questions, its own phrases for when Seilide
+ * cannot), Spanish, as Seilide writes them.
+ */
+export function languageToSay(satelliteId: string, text: string): VoiceLanguage {
+	const last = answered.get(satelliteId);
+	return last?.text === text.trim() ? last.language : 'es';
+}
+
+/** The language of its last answer, if any since Seilide started. */
+export const lastAnsweredIn = (satelliteId: string) => answered.get(satelliteId)?.language ?? null;
