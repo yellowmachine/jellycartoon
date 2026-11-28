@@ -146,7 +146,14 @@ export async function switchByVoice(
 	const minutes = during ?? within;
 	const at = minutes ? clock.format(new Date(now + minutes * 60_000)) : '';
 	try {
-		const done = await switchIn(k, p.id, within ? !on : on, minutes ? minutes * 60 : undefined);
+		const done = await switchIn(
+			k,
+			p.id,
+			within ? !on : on,
+			minutes ? minutes * 60 : undefined,
+			undefined,
+			{ by: 'voz' }
+		);
 		if (done === 'locked')
 			return {
 				result: `${p.name} tiene el candado puesto para no apagarlo sin querer: se quita desde Energía, por voz no se enciende ni se apaga.`,
