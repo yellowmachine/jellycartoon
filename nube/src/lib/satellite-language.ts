@@ -3,8 +3,11 @@
  * Ajustes → Satélites de voz. Spanish by default, as before.
  */
 
-export const SATELLITE_LANGUAGES = ['es', 'en', 'fr', 'it'] as const;
-export type SatelliteLanguage = (typeof SATELLITE_LANGUAGES)[number];
+import { VOICE_LANGUAGES, type VoiceLanguage } from 'comun/ai-voice.ts';
+
+/** As comun's, where each voice says which it speaks. */
+export const SATELLITE_LANGUAGES = VOICE_LANGUAGES;
+export type SatelliteLanguage = VoiceLanguage;
 
 /** What it answers in: one of them, or «como le hablen» (`auto`). */
 export type AnswerLanguage = SatelliteLanguage | 'auto';
@@ -34,6 +37,19 @@ export function heardLanguages(saved: unknown): SatelliteLanguage[] {
 export function answerLanguage(saved: unknown, heard: SatelliteLanguage[]): AnswerLanguage {
 	if (heard.length === 1) return heard[0];
 	return isSatelliteLanguage(saved) && heard.includes(saved) ? saved : 'auto';
+}
+
+/**
+ * The languages some satellite answers in, Spanish always first (also the Vista's and Seilide's own
+ * phrases): each its own, or, «como le hablen», all those it is spoken to in. Each gets its voice.
+ */
+export function answeredLanguages(
+	satellites: { languages: SatelliteLanguage[]; answerLanguage: AnswerLanguage }[]
+): SatelliteLanguage[] {
+	const used = new Set<SatelliteLanguage>(['es']);
+	for (const s of satellites)
+		for (const l of s.answerLanguage === 'auto' ? s.languages : [s.answerLanguage]) used.add(l);
+	return SATELLITE_LANGUAGES.filter((l) => used.has(l));
 }
 
 /**
@@ -80,4 +96,33 @@ export function languageLine(language: AnswerLanguage) {
 		case 'auto':
 			return '[El idioma de tu respuesta es el de esta orden: si está dicha en inglés, contesta en inglés; si en francés, en francés; si en italiano, en italiano; si en español, en español. If this order is in English, answer in English. Si cette demande est en français, réponds en français. Se questa richiesta è in italiano, rispondi in italiano.]';
 	}
+}
+
+/**
+ * A tool of the voice's, also saying the language of what it says (`answer_language`, «como le
+ * hablen»): the satellite says it in that language's voice. Among those it is spoken to in.
+ */
+export function withAnswerLanguage<T extends { function: { parameters: Record<string, unknown> } }>(
+	tool: T,
+	heard: SatelliteLanguage[]
+): T {
+	const parameters = tool.function.parameters;
+	return {
+		...tool,
+		function: {
+			...tool.function,
+			parameters: {
+				...parameters,
+				properties: {
+					...(parameters.properties as object),
+					answer_language: {
+						type: 'string',
+						enum: heard,
+						description: `El idioma de tu respuesta (${heard.map((l) => `«${l}», ${LANGUAGE_NAMES[l]}`).join('; ')}).`
+					}
+				},
+				required: [...((parameters.required as string[] | undefined) ?? []), 'answer_language']
+			}
+		}
+	};
 }

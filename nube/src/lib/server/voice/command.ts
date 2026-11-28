@@ -126,7 +126,14 @@ import {
 import { doseText } from 'comun/medication.ts';
 import { languagesOf } from '#lib/server/satellites.ts';
 import { offerSaidRule } from '#lib/server/plugs/satellite-rules.ts';
-import { languageLine, saidIn, type AnswerLanguage } from '#lib/satellite-language.ts';
+import {
+	isSatelliteLanguage,
+	languageLine,
+	saidIn,
+	withAnswerLanguage,
+	type AnswerLanguage,
+	type SatelliteLanguage
+} from '#lib/satellite-language.ts';
 import { dosesFor, listMedication, markDose } from '#lib/server/medication.ts';
 import { MAX_RULE, ruleSaid } from '#lib/rules.ts';
 import { localDay, localTime } from 'comun/agenda.ts';
@@ -869,6 +876,12 @@ const answerToolIn = (language: AnswerLanguage): Tool => ({
 		}
 	}
 });
+
+/** Away from a satellite, or failing to read its own: Spanish, as everywhere else. */
+const SPANISH = { heard: ['es'] as SatelliteLanguage[], answer: 'es' as AnswerLanguage };
+
+/** The calls whose text is what is said, besides those with a `say`. */
+const ANSWERS = new Set(['answer', 'ask', 'converse']);
 
 /**
  * Said with the calls it goes with, when what it does is by something learned there: so a
@@ -2416,7 +2429,7 @@ export async function runVoiceCommand(
 	 * nothing of it is offered, and the order comes from here, not from it.
 	 */
 	withHouse = true
-): Promise<VoiceReply & { timing: VoiceTiming }> {
+): Promise<VoiceReply & { timing: VoiceTiming; language?: SatelliteLanguage }> {
 	const started = performance.now();
 	const { request, house, satellite } = order;
 	const place: AlarmPlace | null =
@@ -2442,7 +2455,7 @@ export async function runVoiceCommand(
 		callable,
 		companion,
 		musicFrom,
-		language
+		{ heard, answer: language }
 	] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
@@ -2463,13 +2476,17 @@ export async function runVoiceCommand(
 		// Where their music comes from (#534, phase 3): a satellite, the house's.
 		satellite ? 'casa' : musicSourceOf(k).catch(() => 'casa' as const),
 		// What it answers in (#647): a satellite's, as Ajustes says; Spanish everywhere else.
-		satellite
-			? languagesOf(k, satellite.id).then(
-					(l) => l.answer,
-					() => 'es' as const
-				)
-			: ('es' as const)
+		satellite ? languagesOf(k, satellite.id).catch(() => SPANISH) : SPANISH
 	]);
+	/**
+	 * The language its answer is in (#647): the one it answers in; «como le hablen», the one the
+	 * model says it answered in (`answer_language`), none if it did not say.
+	 */
+	let answeredIn: SatelliteLanguage | null = language === 'auto' ? null : language;
+	const noteLanguage = (args: { answer_language?: unknown } | null) => {
+		if (language === 'auto' && isSatelliteLanguage(args?.answer_language))
+			answeredIn = args.answer_language;
+	};
 	// The family's own bucket as their source: the house's music is not offered (nor its library).
 	const houseMusic = musicFrom === 'casa';
 	if (!houseMusic) without = [...without, 'search_music', 'play_music'];
@@ -2545,7 +2562,7 @@ export async function runVoiceCommand(
 				satellite?.name ?? (order.who.name || 'Alguien de casa'),
 				answered
 			).catch((err) => console.warn('[voz] no se ha aprendido:', err));
-		return { ...said, timing };
+		return { ...said, timing, ...(satellite && answeredIn ? { language: answeredIn } : {}) };
 	};
 	if (!apiKey) return reply(SAID_NO_KEY);
 
@@ -2688,6 +2705,14 @@ export async function runVoiceCommand(
 				(request.car ? !NOT_IN_THE_CAR.has(t.function.name) : !ONLY_IN_THE_CAR.has(t.function.name))
 		);
 	available.push(answerToolIn(language));
+	// «Como le hablen» (#647): each way of answering also says which language it is in, for its voice.
+	if (language === 'auto')
+		for (const [i, t] of available.entries())
+			if (
+				ANSWERS.has(t.function.name) ||
+				'say' in ((t.function.parameters.properties as object | undefined) ?? {})
+			)
+				available[i] = withAnswerLanguage(t, heard);
 	const turn: Turn = {
 		k,
 		order,
@@ -2749,6 +2774,7 @@ export async function runVoiceCommand(
 			try {
 				const args = JSON.parse(handed.function.arguments || '{}');
 				if (typeof args.question === 'string' && args.question.trim()) question = args.question;
+				noteLanguage(args);
 			} catch {
 				// What was said, as it is.
 			}
@@ -2756,7 +2782,7 @@ export async function runVoiceCommand(
 			try {
 				const text = await converse({
 					apiKey,
-					language,
+					language: answeredIn ?? language,
 					model: settings.conversationModel,
 					question,
 					history: request.history,
@@ -2790,12 +2816,13 @@ export async function runVoiceCommand(
 		}
 		const [only] = calls;
 		if (calls.length === 1 && only!.function.name === 'answer') {
-			let args: { text?: unknown; expects_answer?: unknown } = {};
+			let args: { text?: unknown; expects_answer?: unknown; answer_language?: unknown } = {};
 			try {
 				args = JSON.parse(only!.function.arguments || '{}');
 			} catch {
 				// Unreadable: «Hecho.», as with no text.
 			}
+			noteLanguage(args);
 			const text = typeof args.text === 'string' && args.text.trim() ? args.text : 'Hecho.';
 			return reply(text, args.expects_answer === true);
 		}
@@ -2822,6 +2849,7 @@ export async function runVoiceCommand(
 			}
 			try {
 				const args = JSON.parse(call.function.arguments || '{}');
+				noteLanguage(args);
 				if (typeof args.say === 'string' && args.say.trim()) said.push(args.say.trim());
 				else oneRound = false;
 				result = await runTool(call.function.name, args, turn);

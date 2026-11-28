@@ -1,6 +1,13 @@
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { AI_VOICE, DEFAULT_TONE, isSatelliteVoice, MAX_TONE_CHARS } from 'comun/ai-voice.ts';
+import {
+	DEFAULT_TONE,
+	DEFAULT_VOICES,
+	isSatelliteVoice,
+	MAX_TONE_CHARS,
+	speaks
+} from 'comun/ai-voice.ts';
+import { isSatelliteLanguage, type SatelliteLanguage } from '#lib/satellite-language.ts';
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import { withFamily } from '#lib/server/family.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
@@ -11,8 +18,9 @@ import { satelliteSpeech } from '#lib/server/voice/satellite-voice.ts';
 const MAX_CHARS = 200;
 
 /**
- * «Probar» in Ajustes → Familia → «Voz de los satélites» (#296): that phrase in that voice and tone,
- * as the satellites would say it, before saving them. Only its administrator, with the family's key.
+ * «Probar» in Ajustes → Satélites de voz → «Su voz» (#296): that phrase in that voice and tone, as
+ * the satellites would say it, before saving them; in `language`'s (#647), Spanish's the only one
+ * with a tone. Only its administrator, with the family's key.
  */
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const admin = await withFamily(locals.user!.id, async (_, m) => m.role === 'admin');
@@ -23,18 +31,21 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const k = await kitchenOf(locals.user!.id);
 	const apiKey = await openRouterKey(k);
 	if (!apiKey) error(503, 'La familia no tiene clave de inteligencia artificial');
+	const language: SatelliteLanguage = isSatelliteLanguage(body.language) ? body.language : 'es';
 	const voice = {
-		voice: isSatelliteVoice(body.voice) ? body.voice : AI_VOICE.voice,
+		voice:
+			isSatelliteVoice(body.voice) && speaks(body.voice, language)
+				? body.voice
+				: DEFAULT_VOICES[language],
 		tone:
-			(typeof body.tone === 'string' ? body.tone.trim().slice(0, MAX_TONE_CHARS) : '') ||
-			DEFAULT_TONE,
-		fillers: [],
-		greet: false,
-		greetings: [],
-		wakeWord: null
+			language === 'es'
+				? (typeof body.tone === 'string' ? body.tone.trim().slice(0, MAX_TONE_CHARS) : '') ||
+					DEFAULT_TONE
+				: '',
+		fillers: []
 	};
 	try {
-		return new Response(await satelliteSpeech(k, apiKey, text, voice), {
+		return new Response(await satelliteSpeech(k, apiKey, text, { language, voice }), {
 			headers: { 'content-type': 'audio/wav' }
 		});
 	} catch (err) {

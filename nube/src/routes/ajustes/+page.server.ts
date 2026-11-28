@@ -101,7 +101,11 @@ import {
 	ownCompanion,
 	saveCompanion
 } from '#lib/server/companion.ts';
-import { satelliteVoiceOf, setSatelliteVoice } from '#lib/server/voice/satellite-voice.ts';
+import {
+	OTHER_LANGUAGES,
+	satelliteVoiceOf,
+	setSatelliteVoice
+} from '#lib/server/voice/satellite-voice.ts';
 import { invitationLink, invitations, inviteAndSend } from '#lib/server/invitations.ts';
 import {
 	createHouseClient,
@@ -1206,7 +1210,17 @@ export const actions: Actions = {
 			fillers: String(form.get('fillers') ?? ''),
 			greet: form.get('greet') === 'on',
 			greetings: String(form.get('greetings') ?? ''),
-			wakeWord: String(form.get('wakeWord') ?? '')
+			wakeWord: String(form.get('wakeWord') ?? ''),
+			// Each other language shown (#647): its voice and its phrases.
+			others: Object.fromEntries(
+				OTHER_LANGUAGES.filter((l) => form.has(`voice-${l}`)).map((l) => [
+					l,
+					{
+						voice: String(form.get(`voice-${l}`) ?? ''),
+						fillers: String(form.get(`fillers-${l}`) ?? '')
+					}
+				])
+			)
 		});
 		return { saved: 'satelliteVoice' };
 	},

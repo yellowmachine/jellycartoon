@@ -5,7 +5,12 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import * as schema from '#lib/server/db/schema.ts';
 import { family } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
-import { DEFAULT_GREETINGS, GREETINGS_ON } from 'comun/ai-voice.ts';
+import {
+	DEFAULT_FILLERS_IN,
+	DEFAULT_GREETINGS,
+	GREETINGS_ON,
+	type VoiceLanguage
+} from 'comun/ai-voice.ts';
 
 /**
  * How Seilide's satellites speak (#296), on PGlite, with OpenRouter's speech faked: what it was
@@ -40,9 +45,12 @@ mock.module('#lib/server/openrouter.ts', () => ({
 	}
 }));
 
+/** The languages its satellites answer in (#647): Spanish only, unless a test says. */
+let inUse: VoiceLanguage[] = ['es'];
 // Its satellites told when the voice changes: none here.
 mock.module('#lib/server/satellites.ts', () => ({
 	satellitesChanged: async () => {},
+	languagesInUse: async () => inUse,
 	familySatellites: async () => [],
 	servedSatellites: async () => [],
 	snapserverOf: async () => null
@@ -67,7 +75,10 @@ mock.module('#lib/server/storage.ts', () => ({
 const phraseFiles = () => [...files.keys()].filter((name) => name.startsWith('A/frases-espera/'));
 
 const {
+	answeredIn,
 	fillerSpeech,
+	languageToSay,
+	lastAnsweredIn,
 	greetingsOf,
 	phrasesState,
 	satelliteSpeech,
@@ -99,7 +110,7 @@ describe('the satellites voice', () => {
 			tone: ' Seria ',
 			fillers: 'Ya va.\n\nYa va.'
 		});
-		expect(await satelliteVoiceOf(k)).toEqual({
+		expect(await satelliteVoiceOf(k)).toMatchObject({
 			voice: 'Kore',
 			tone: 'Seria',
 			fillers: ['Ya va.'],
@@ -195,7 +206,7 @@ describe('the satellites voice', () => {
 		asked.length = 0;
 		await warmFillers(k, 'clave');
 		expect(asked).toHaveLength(0);
-		expect((await phrasesState(k)).map((p) => p.state)).toEqual(['ready']);
+		expect((await phrasesState(k))[0]!.phrases.map((p) => p.state)).toEqual(['ready']);
 	});
 
 	test('a phrase taken out, out in every voice; and those named as before', async () => {
@@ -215,17 +226,21 @@ describe('the satellites voice', () => {
 
 	test('how they are: failed and why, being recorded, ready', async () => {
 		await setSatelliteVoice(k, null, { voice: 'Kore', tone: '', fillers: 'Falla.' });
-		expect((await phrasesState(k))[0].state).toBe('missing');
+		const first = async () => (await phrasesState(k))[0]!.phrases[0]!;
+		expect((await first()).state).toBe('missing');
 		failWith = 'No queda saldo en OpenRouter';
 		await warmFillers(k, 'clave');
 		expect(await phrasesState(k)).toEqual([
-			{ text: 'Falla.', state: 'failed', problem: 'No queda saldo en OpenRouter' }
+			{
+				language: 'es',
+				phrases: [{ text: 'Falla.', state: 'failed', problem: 'No queda saldo en OpenRouter' }]
+			}
 		]);
 		failWith = null;
 		const { done } = await startFillers(k, 'clave');
-		expect((await phrasesState(k))[0].state).toBe('recording');
+		expect((await first()).state).toBe('recording');
 		await done;
-		expect((await phrasesState(k))[0]).toMatchObject({ state: 'ready', problem: null });
+		expect(await first()).toMatchObject({ state: 'ready', problem: null });
 	});
 });
 
@@ -255,5 +270,88 @@ describe('which model says it (#347)', () => {
 			input: 'Rápida'
 		});
 		expect(asked[0]).not.toHaveProperty('instructions');
+	});
+});
+
+describe('a voice for each language (#647)', () => {
+	test('none chosen: a fast one of its own, with its own phrases', async () => {
+		const { others } = await satelliteVoiceOf(k);
+		expect(others.en).toEqual({ voice: 'mai:en-olivia', fillers: DEFAULT_FILLERS_IN.en });
+		expect(others.fr).toEqual({ voice: 'mai:fr-soleil', fillers: DEFAULT_FILLERS_IN.fr });
+		expect(others.it).toEqual({ voice: 'mai:it-rosa', fillers: DEFAULT_FILLERS_IN.it });
+	});
+
+	test('one that does not speak it is its default; those not given, as they were', async () => {
+		await setSatelliteVoice(k, null, {
+			voice: 'mai:fr-marc',
+			tone: '',
+			fillers: '',
+			others: {
+				fr: { voice: 'mai:valeria', fillers: '' },
+				it: { voice: 'eleven:jessica', fillers: ' Arrivo. ' }
+			}
+		});
+		let voice = await satelliteVoiceOf(k);
+		// Marc speaks only French: Spanish's, Kore.
+		expect(voice.voice).toBe('Kore');
+		expect(voice.others.fr.voice).toBe('mai:fr-soleil');
+		expect(voice.others.it).toEqual({ voice: 'eleven:jessica', fillers: ['Arrivo.'] });
+		await setSatelliteVoice(k, null, {
+			voice: 'Kore',
+			tone: '',
+			fillers: '',
+			others: { fr: { voice: 'Leda', fillers: '' } }
+		});
+		voice = await satelliteVoiceOf(k);
+		expect(voice.others.fr.voice).toBe('Leda');
+		expect(voice.others.it.voice).toBe('eleven:jessica');
+	});
+
+	test('said in its language voice; Gemini without the tone, which is of Spanish', async () => {
+		await setSatelliteVoice(k, null, {
+			voice: 'Kore',
+			tone: 'Seria',
+			fillers: '',
+			others: { fr: { voice: 'Leda', fillers: '' }, en: { voice: 'mai:en-emily', fillers: '' } }
+		});
+		asked.length = 0;
+		await satelliteSpeech(k, 'clave', 'Il est quatre heures.', { language: 'fr' });
+		await satelliteSpeech(k, 'clave', "It's four o'clock.", { language: 'en' });
+		expect(asked[0]).toMatchObject({ voice: 'Leda', input: 'Il est quatre heures.' });
+		expect(asked[0]).not.toHaveProperty('instructions');
+		expect(asked[1]).toMatchObject({ voice: 'en-GB-Emily:MAI-Voice-2.1-Flash' });
+	});
+
+	test('the phrases of each language its satellites answer in, recorded and said', async () => {
+		inUse = ['es', 'fr'];
+		await setSatelliteVoice(k, null, {
+			voice: 'Kore',
+			tone: '',
+			fillers: 'Vale.',
+			others: { fr: { voice: 'mai:fr-soleil', fillers: 'Un instant.' } }
+		});
+		asked.length = 0;
+		await warmFillers(k, 'clave');
+		expect(asked.map((r) => [r.voice, r.input])).toEqual([
+			['Kore', 'Vale.'],
+			['fr-FR-Soleil:MAI-Voice-2.1-Flash', 'Un instant.']
+		]);
+		expect((await phrasesState(k)).map((l) => [l.language, l.phrases.length])).toEqual([
+			['es', 1],
+			['fr', 1]
+		]);
+		expect(await fillerSpeech(k, 'clave', 'fr')).toBeInstanceOf(Uint8Array);
+		// Not those of a language no satellite answers in.
+		expect(await fillerSpeech(k, 'clave', 'it')).toBeNull();
+		inUse = ['es'];
+	});
+
+	test('an answer in the language it was given in; anything else, Spanish', () => {
+		expect(lastAnsweredIn('sat-1')).toBeNull();
+		answeredIn('sat-1', ' Sono le quattro. ', 'it');
+		expect(languageToSay('sat-1', 'Sono le quattro.')).toBe('it');
+		expect(languageToSay('sat-1', 'Aviso: la pasta.')).toBe('es');
+		expect(languageToSay('sat-2', 'Sono le quattro.')).toBe('es');
+		expect(lastAnsweredIn('sat-1')).toBe('it');
 	});
 });

@@ -28,15 +28,34 @@ export const isAiVoice = (value: unknown): value is (typeof AI_VOICES)[number]['
 /** Gemini's lighter speech model: the same voices, faster (1.8 s against 2.5, 2026-10-31). */
 const GEMINI_LITE = 'google/gemini-3.8-flash-lite-tts';
 
+/** The languages the satellites answer in (#647, nube's satellite-language.ts), Spanish first. */
+export const VOICE_LANGUAGES = ['es', 'en', 'fr', 'it'] as const;
+export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
+const ALL: readonly VoiceLanguage[] = VOICE_LANGUAGES;
+
+/** A voice of Microsoft's (MAI), each in its own language and accent. */
+const mai = (id: string, voice: string, label: string, language: VoiceLanguage) => ({
+	id,
+	model: 'microsoft/mai-voice-2.1-flash',
+	voice: `${voice}:MAI-Voice-2.1-Flash`,
+	label: `${label} · Microsoft`,
+	tone: false,
+	fast: true,
+	per100: 0.08,
+	languages: [language] as readonly VoiceLanguage[]
+});
+
 /**
- * The voices Seilide's satellites can speak with (Ajustes → Familia, #347): through OpenRouter's
- * /audio/speech, with the family's key, each by its model. Gemini's, by their name, as saved
- * before (Kore, the default); the others, chosen by ear on 2026-10-31, faster, and by their
+ * The voices Seilide's satellites can speak with (Ajustes → Satélites de voz, #347): through
+ * OpenRouter's /audio/speech, with the family's key, each by its model. Gemini's, by their name, as
+ * saved before (Kore, the default); the others, chosen by ear on 2026-10-31, faster, and by their
  * provider (`eleven:jessica`). `tone`: whether it takes «Cómo habla» (only Gemini's, as far as is
- * known). `fast`: an answer said in under a second or so, measured that day. `per100`: what 100
- * answers cost, in dollars, of about 53 letters each (the average of the 28 measured), at
- * OpenRouter's prices that day: 15 $ per million letters MAI and Grok, 40 ElevenLabs; Gemini
- * Flash-Lite 6 $ per million audio tokens, some 4 s each.
+ * known). `fast`: an answer said in under a second or so, measured that day (in Spanish; MAI's
+ * others are the same model). `languages`: those it speaks well, offered for them: ElevenLabs',
+ * Grok's and Gemini's speak them all; Microsoft's, one each (their names on OpenRouter, 2026-11-28).
+ * `per100`: what 100 answers cost, in dollars, of about 53 letters each (the average of the 28
+ * measured), at OpenRouter's prices that day: 15 $ per million letters MAI and Grok, 40
+ * ElevenLabs; Gemini Flash-Lite 6 $ per million audio tokens, some 4 s each.
  */
 export const SATELLITE_VOICES = [
 	{
@@ -46,7 +65,8 @@ export const SATELLITE_VOICES = [
 		label: 'Jessica · ElevenLabs',
 		tone: false,
 		fast: true,
-		per100: 0.21
+		per100: 0.21,
+		languages: ALL
 	},
 	{
 		id: 'eleven-v3:sarah',
@@ -55,7 +75,8 @@ export const SATELLITE_VOICES = [
 		label: 'Sarah · ElevenLabs v3',
 		tone: false,
 		fast: true,
-		per100: 0.21
+		per100: 0.21,
+		languages: ALL
 	},
 	{
 		id: 'grok:eve',
@@ -64,7 +85,8 @@ export const SATELLITE_VOICES = [
 		label: 'Eve · Grok',
 		tone: false,
 		fast: true,
-		per100: 0.08
+		per100: 0.08,
+		languages: ALL
 	},
 	{
 		id: 'grok:ara',
@@ -73,26 +95,20 @@ export const SATELLITE_VOICES = [
 		label: 'Ara · Grok',
 		tone: false,
 		fast: true,
-		per100: 0.08
+		per100: 0.08,
+		languages: ALL
 	},
-	{
-		id: 'mai:marta',
-		model: 'microsoft/mai-voice-2.1-flash',
-		voice: 'es-ES-Marta:MAI-Voice-2.1-Flash',
-		label: 'Marta (España) · Microsoft',
-		tone: false,
-		fast: true,
-		per100: 0.08
-	},
-	{
-		id: 'mai:valeria',
-		model: 'microsoft/mai-voice-2.1-flash',
-		voice: 'es-MX-Valeria:MAI-Voice-2.1-Flash',
-		label: 'Valeria (México) · Microsoft',
-		tone: false,
-		fast: true,
-		per100: 0.08
-	},
+	mai('mai:marta', 'es-ES-Marta', 'Marta (España)', 'es'),
+	mai('mai:valeria', 'es-MX-Valeria', 'Valeria (México)', 'es'),
+	mai('mai:en-olivia', 'en-US-Olivia', 'Olivia (EE. UU.)', 'en'),
+	mai('mai:en-emily', 'en-GB-Emily', 'Emily (Reino Unido)', 'en'),
+	mai('mai:en-ethan', 'en-US-Ethan', 'Ethan (EE. UU.)', 'en'),
+	mai('mai:fr-soleil', 'fr-FR-Soleil', 'Soleil (Francia)', 'fr'),
+	mai('mai:fr-harper', 'fr-FR-Harper', 'Harper (Francia)', 'fr'),
+	mai('mai:fr-marc', 'fr-FR-Marc', 'Marc (Francia)', 'fr'),
+	mai('mai:it-rosa', 'it-IT-Rosa', 'Rosa (Italia)', 'it'),
+	mai('mai:it-harper', 'it-IT-Harper', 'Harper (Italia)', 'it'),
+	mai('mai:it-luca', 'it-IT-Luca', 'Luca (Italia)', 'it'),
 	...AI_VOICES.map((v) => ({
 		id: v.id,
 		model: GEMINI_LITE,
@@ -100,7 +116,8 @@ export const SATELLITE_VOICES = [
 		label: v.label,
 		tone: true,
 		fast: false,
-		per100: 0.07
+		per100: 0.07,
+		languages: ALL
 	}))
 ] as const satisfies readonly {
 	id: string;
@@ -110,12 +127,32 @@ export const SATELLITE_VOICES = [
 	tone: boolean;
 	fast: boolean;
 	per100: number;
+	languages: readonly VoiceLanguage[];
 }[];
 
 export type SatelliteVoiceId = (typeof SATELLITE_VOICES)[number]['id'];
 
 export const isSatelliteVoice = (value: unknown): value is SatelliteVoiceId =>
 	SATELLITE_VOICES.some((v) => v.id === value);
+
+/** Those offered for answering in `language`: the fast ones first, as listed. */
+export const voicesFor = (language: VoiceLanguage) =>
+	SATELLITE_VOICES.filter((v) => (v.languages as readonly VoiceLanguage[]).includes(language));
+
+/** Whether `id` speaks `language` well. */
+export const speaks = (id: string, language: VoiceLanguage) =>
+	voicesFor(language).some((v) => v.id === id);
+
+/**
+ * Each language's voice until the family chooses one: Spanish's as always (Kore); the others, a
+ * fast one of their own (Gemini's speak them, but take a second or two more).
+ */
+export const DEFAULT_VOICES: Record<VoiceLanguage, SatelliteVoiceId> = {
+	es: 'Kore',
+	en: 'mai:en-olivia',
+	fr: 'mai:fr-soleil',
+	it: 'mai:it-rosa'
+};
 
 /** What 100 answers cost, to be read: «0,08 $». */
 export const per100Text = (dollars: number) => `${dollars.toFixed(2).replace('.', ',')} $`;
@@ -138,6 +175,13 @@ export const DEFAULT_FILLERS = [
 	'Dame un segundo.',
 	'Me pongo con ello.'
 ];
+/** Those of each language, the same kind as the Spanish ones. */
+export const DEFAULT_FILLERS_IN: Record<VoiceLanguage, string[]> = {
+	es: DEFAULT_FILLERS,
+	en: ['Okay.', 'One moment.', 'Right away.', 'Give me a second.', "I'm on it."],
+	fr: ["D'accord.", 'Un instant.', 'Tout de suite.', 'Une seconde.', "Je m'en occupe."],
+	it: ['Va bene.', 'Un attimo.', 'Subito.', 'Dammi un secondo.', 'Ci penso io.']
+};
 export const MAX_FILLERS = 20;
 export const MAX_FILLER_CHARS = 60;
 

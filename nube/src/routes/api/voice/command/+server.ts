@@ -14,6 +14,7 @@ import {
 	snapserverOf
 } from '#lib/server/satellites.ts';
 import { voiceAnswered, voiceFailed } from '#lib/server/voice/alarm.ts';
+import { answeredIn } from '#lib/server/voice/satellite-voice.ts';
 import { heardElsewhere } from '#lib/server/voice/order-twins.ts';
 import { KITCHEN_TOOLS, putOn, runVoiceCommand } from '#lib/server/voice/command.ts';
 import { inQuietHours } from '#lib/server/voice/quiet-check.ts';
@@ -97,7 +98,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		: satelliteOrder(command, satellite, timers);
 	const started = performance.now();
 	try {
-		const { timing, ...reply } = await runVoiceCommand(
+		const { timing, language, ...reply } = await runVoiceCommand(
 			k,
 			order,
 			NOT_HERE,
@@ -122,6 +123,8 @@ export const POST: RequestHandler = async ({ request }) => {
 			}
 		);
 		voiceAnswered(k.familyId);
+		// Said in its language's voice (#647), when it asks for it to be said.
+		if (language) answeredIn(satellite.id, reply.reply, language);
 		return json(
 			(await keepsTalking(k, satellite.id, reply, timing))
 				? { ...reply, conversation: true }
