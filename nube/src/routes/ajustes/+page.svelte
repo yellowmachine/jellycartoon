@@ -1009,34 +1009,54 @@
 				momento, sin cambiar la contraseña. Si tenía los enchufes, dile también al satélite «bloquea
 				los enchufes».
 			</p>
-			<ul class="mb-3 divide-y divide-zinc-800">
-				{#each data.sessions as s (s.id)}
-					<li class="flex items-center justify-between gap-3 py-2">
-						<div class="min-w-0 text-sm">
-							<p class="text-zinc-200">
-								{s.device}
-								{#if s.current}<span class="ml-1 text-xs text-green-400">· este</span>{/if}
-							</p>
-							<p class="text-xs text-zinc-500">
-								Desde el {sessionDay.format(s.createdAt)} · usada el {sessionDay.format(
-									s.updatedAt
-								)}{s.ip ? ` · ${s.ip}` : ''}
-							</p>
-						</div>
-						{#if !s.current}
-							<form method="post" action="?seccion={tab}&/closeSession" use:enhance>
-								<input type="hidden" name="id" value={s.id} />
-								<button class={secondary}>Cerrar</button>
-							</form>
+			<form method="post" action="?seccion={tab}&/closeSession" use:enhance>
+				<ul class="mb-3 divide-y divide-zinc-800">
+					{#each data.sessions as s (s.id)}
+						<li class="flex items-center justify-between gap-3 py-2">
+							<div class="min-w-0 text-sm">
+								<p class="text-zinc-200">
+									{s.device}
+									{#if s.current}<span class="ml-1 text-xs text-green-400">· este</span>{/if}
+								</p>
+								<p class="text-xs text-zinc-500">
+									Desde el {sessionDay.format(s.createdAt)} · usada el {sessionDay.format(
+										s.updatedAt
+									)}{s.ip ? ` · ${s.ip}` : ''}
+								</p>
+							</div>
+							{#if !s.current}
+								<button class={secondary} name="id" value={s.id}>Cerrar</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if data.sessions.length > 1}
+					<label class="mb-3 block text-sm text-zinc-300">
+						{data.twoFactor ? 'Para cerrar, el código de tu app' : 'Para cerrar, tu contraseña'}
+						{#if data.twoFactor}
+							<input
+								name="confirm"
+								required
+								inputmode="numeric"
+								autocomplete="one-time-code"
+								placeholder="123456"
+								class="{field} mt-1"
+							/>
+						{:else}
+							<PasswordInput
+								name="confirm"
+								required
+								autocomplete="current-password"
+								placeholder="Tu contraseña"
+								class="{field} mt-1"
+							/>
 						{/if}
-					</li>
-				{/each}
-			</ul>
-			{#if data.sessions.length > 1}
-				<form method="post" action="?seccion={tab}&/closeOtherSessions" use:enhance>
-					<button class={secondary}>Cerrar todas las demás</button>
-				</form>
-			{/if}
+					</label>
+					<button class={secondary} formaction="?seccion={tab}&/closeOtherSessions"
+						>Cerrar todas las demás</button
+					>
+				{/if}
+			</form>
 			{#if form && 'sessionsProblem' in form}
 				<p class="mt-3 text-sm text-red-400">{form.sessionsProblem}</p>
 			{:else if form && 'saved' in form && (form.saved === 'session' || form.saved === 'sessions')}

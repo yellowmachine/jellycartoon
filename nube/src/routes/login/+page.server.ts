@@ -1,9 +1,10 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { fail, redirect, type Cookies } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
 import type { Actions, PageServerLoad } from './$types';
 import { auth } from '#lib/server/auth.ts';
 import { deviceOf } from '#lib/server/kid-login.ts';
 import { oauthReturn, signedOAuthQuery } from '#lib/server/oauth-return.ts';
+import { noteSignIn } from '#lib/server/new-device.ts';
 
 /**
  * Once in: back to the house that sent here (#279), at the address the provider checked against
@@ -49,8 +50,30 @@ const oauthQueryOf = (form: FormData): { oauth_query?: string } => {
 	return query ? { oauth_query: query } : {};
 };
 
+/** Really in (#657): from a device it had not been on, told by email (new-device.ts). */
+function signedIn(
+	result: unknown,
+	request: Request,
+	cookies: Cookies,
+	getClientAddress: () => string
+) {
+	const user = (result as { user?: { id?: unknown; email?: unknown } } | null)?.user;
+	if (typeof user?.id !== 'string' || typeof user.email !== 'string') return;
+	let ip: string | null = null;
+	try {
+		ip = getClientAddress();
+	} catch {
+		// Not known behind this proxy: the email says none.
+	}
+	noteSignIn(
+		cookies,
+		{ id: user.id, email: user.email },
+		{ userAgent: request.headers.get('user-agent'), ip }
+	);
+}
+
 export const actions: Actions = {
-	signIn: async ({ request, url }) => {
+	signIn: async ({ request, url, cookies, getClientAddress }) => {
 		const original = request.clone();
 		const form = await request.formData();
 		let result;
@@ -74,10 +97,11 @@ export const actions: Actions = {
 		}
 		// Its second step: a code from its app, on this same page.
 		if ('twoFactorRedirect' in result && result.twoFactorRedirect) return { twoFactor: true };
+		signedIn(result, request, cookies, getClientAddress);
 		goBack(result, url);
 	},
 	/** The code from the app, or a recovery code, after the password. */
-	verify: async ({ request, url }) => {
+	verify: async ({ request, url, cookies, getClientAddress }) => {
 		const original = request.clone();
 		const form = await request.formData();
 		const code = String(form.get('code') ?? '').replace(/\s+/g, '');
@@ -102,6 +126,7 @@ export const actions: Actions = {
 				message: CODE_PROBLEMS[reason] ?? 'No se pudo comprobar el código'
 			});
 		}
+		signedIn(result, request, cookies, getClientAddress);
 		goBack(result, url);
 	}
 };

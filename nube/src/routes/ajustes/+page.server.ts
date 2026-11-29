@@ -1,5 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { closeOtherSessions, closeSession, openSessions } from '#lib/server/sessions.ts';
+import {
+	closeOtherSessions,
+	closeSession,
+	confirmOwner,
+	openSessions
+} from '#lib/server/sessions.ts';
 import { forgetTrustedDevices } from '#lib/server/trusted-devices.ts';
 import { OAUTH_COOKIE, openRouterAuth } from 'comun/openrouter-oauth.ts';
 import { keyLimit } from '#lib/server/ai-spend.ts';
@@ -209,7 +214,7 @@ export const load: PageServerLoad = async ({ locals, request, cookies, url }) =>
 		satelliteVoice: admin ? await satelliteVoiceOf(k) : null,
 		twoFactor: Boolean(locals.user!.twoFactorEnabled),
 		/** Where this person is signed in (#657), this one first. */
-		sessions: await openSessions(request.headers, locals.session!.id),
+		sessions: await openSessions(locals.user!.id, locals.session!.id),
 		people: await familyPeople(k),
 		/** How much the family keeps in the storage, and may (#480). */
 		storage: storageReady ? await fileQuota.usage(membership.familyId) : null,
@@ -422,6 +427,27 @@ const sentBucket = (form: FormData) => {
 	const b = bucketFrom(form);
 	return 'problem' in b ? b.problem : b;
 };
+
+/**
+ * Closing sessions (#657) asks for the code of the second step, or the password: a fail to show,
+ * or null if it is the owner.
+ */
+async function sessionsConfirmed(
+	request: Request,
+	user: { id: string; twoFactorEnabled?: boolean | null },
+	form: FormData
+) {
+	const done = await confirmOwner(request.headers, user, String(form.get('confirm') ?? ''));
+	if (done === 'ok') return null;
+	return fail(done === 'locked' ? 429 : 400, {
+		sessionsProblem:
+			done === 'locked'
+				? 'Demasiados intentos: espera un cuarto de hora'
+				: user.twoFactorEnabled
+					? 'Ese código no vale: mira el de ahora en tu app'
+					: 'Esa no es tu contraseña'
+	});
+}
 
 export const actions: Actions = {
 	/**
@@ -1339,13 +1365,18 @@ export const actions: Actions = {
 	/** Another password: every other session ends, and this one goes on (its cookie is new). */
 	/** One of one's sessions closed (#657): a phone lost or stolen. Not this one. */
 	closeSession: async ({ request, locals }) => {
-		const id = String((await request.formData()).get('id') ?? '');
+		const form = await request.formData();
+		const problem = await sessionsConfirmed(request, locals.user!, form);
+		if (problem) return problem;
+		const id = String(form.get('id') ?? '');
 		if (!(await closeSession(request.headers, id, locals.session!.id, locals.user!.id)))
 			return fail(400, { sessionsProblem: 'Esa sesión ya no está abierta' });
 		return { saved: 'session' };
 	},
 	/** All but this one (#657), without changing the password. */
 	closeOtherSessions: async ({ request, locals }) => {
+		const problem = await sessionsConfirmed(request, locals.user!, await request.formData());
+		if (problem) return problem;
 		await closeOtherSessions(request.headers, locals.user!.id);
 		return { saved: 'sessions' };
 	},

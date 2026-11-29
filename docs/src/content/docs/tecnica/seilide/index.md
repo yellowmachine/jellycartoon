@@ -25,6 +25,13 @@ Varias familias en una sola app, cada una aislada por la seguridad por filas de 
   olvidan también los aparatos «de confianza», los que no vuelven a pedir el código del segundo
   paso en 90 días (filas `trust-device-…` de `verification`, `trusted-devices.ts`). Si no, un móvil
   robado que fuera de confianza volvería a entrar solo con la contraseña.
+  La lista sale de la tabla `session`, solo las de esa persona, porque `listSessions` de Better
+  Auth exige una sesión abierta hace menos de un día. Para cerrar se pide el código del segundo paso
+  o, sin él, la contraseña, con 5 intentos cada cuarto de hora. Así, quien tenga un móvil con la
+  sesión abierta no puede cerrar la del dueño, y el dueño sí la suya.
+- **Aviso de entrada desde un aparato nuevo** (#657): al terminar de entrar (después del código, si
+  lo hay), un correo si ese navegador no tiene la cookie `seilide-aparato-conocido` de esa cuenta,
+  firmada con `BETTER_AUTH_SECRET` (`new-device.ts`). No se manda a las cuentas de los peques.
 - **Familias:** todas sus tablas llevan `family_id` y una política de Postgres que solo deja ver y
   tocar las filas de la familia de quien pregunta (`src/lib/server/db/family.schema.ts`). La app
   entra como `nube_app`, un rol que no es el dueño de las tablas, y `withFamily`

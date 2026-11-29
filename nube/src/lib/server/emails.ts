@@ -144,6 +144,22 @@ export function sendPasswordChanged(to: string) {
 	});
 }
 
+/**
+ * Someone came into the account from a device it had not been on (#657): which, from where and
+ * when, and what to do if it was not them.
+ */
+export function sendNewSignIn(to: string, i: { device: string; ip: string | null; at: string }) {
+	return sendMail({
+		to,
+		subject: `Has entrado en ${NAME} desde un aparato nuevo`,
+		html: page([
+			`Se ha entrado en tu cuenta desde <b>${escape(i.device)}</b>${i.ip ? `, con la dirección ${escape(i.ip)}` : ''}, ${escape(i.at)}.`,
+			'Si has sido tú, no hagas nada.',
+			`Si no has sido tú, ciérrala en <a href="${ORIGIN}/ajustes?seccion=cuenta#sesiones">Ajustes → Cuenta → Dónde tienes la sesión abierta</a> y cambia tu contraseña. Si no puedes entrar, pide otra en <a href="${ORIGIN}/login/olvidada">${new URL(ORIGIN).host}/login/olvidada</a>.`
+		])
+	});
+}
+
 /** It is done (#315). */
 export function sendAccountDeleted(to: string) {
 	return sendMail({

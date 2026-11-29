@@ -1,8 +1,10 @@
 import { describe, expect, mock, test } from 'bun:test';
+import { APIError } from 'better-auth/api';
 
 /**
- * One's sessions in Ajustes → Cuenta (#657): Better Auth's, faked; what matters here is what goes
- * to the page (never a token), which one is closed, and that this one is not.
+ * One's sessions in Ajustes → Cuenta (#657): Better Auth and its table, faked; what matters here
+ * is what goes to the page (never a token), which one is closed, that this one is not, and that
+ * closing asks for the code or the password, a few times at most.
  */
 const open = [
 	{
@@ -31,29 +33,40 @@ const open = [
 		updatedAt: new Date('2026-11-29T11:00:00Z')
 	}
 ];
+mock.module('#lib/server/db/index.ts', () => ({
+	db: { select: () => ({ from: () => ({ where: async () => open }) }) }
+}));
 const revoked: string[] = [];
 let others = 0;
+const checked: string[] = [];
 mock.module('#lib/server/auth.ts', () => ({
 	auth: {
 		api: {
-			listSessions: async () => open,
 			revokeSession: async ({ body }: { body: { token: string } }) => void revoked.push(body.token),
-			revokeOtherSessions: async () => void others++
+			revokeOtherSessions: async () => void others++,
+			verifyTOTP: async ({ body }: { body: { code: string } }) => {
+				checked.push(`código ${body.code}`);
+				if (body.code !== '123456') throw new APIError('UNAUTHORIZED');
+			},
+			verifyPassword: async ({ body }: { body: { password: string } }) => {
+				checked.push(`clave ${body.password}`);
+				if (body.password !== 'buena') throw new APIError('BAD_REQUEST');
+			}
 		}
 	}
 }));
-
 const forgotten: string[] = [];
 mock.module('#lib/server/trusted-devices.ts', () => ({
 	forgetTrustedDevices: async (userId: string) => void forgotten.push(userId)
 }));
 
-const { closeOtherSessions, closeSession, openSessions } = await import('./sessions.ts');
+const { closeOtherSessions, closeSession, confirmOwner, openSessions } =
+	await import('./sessions.ts');
 const headers = new Headers();
 
 describe('dónde tienes la sesión abierta (#657)', () => {
 	test('esta primero, luego la última usada; sin sus tokens', async () => {
-		const list = await openSessions(headers, 's2');
+		const list = await openSessions('u', 's2');
 		expect(list.map((s) => [s.id, s.device, s.current])).toEqual([
 			['s2', 'Chrome en Android', true],
 			['s3', 'Aparato desconocido', false],
@@ -77,5 +90,25 @@ describe('dónde tienes la sesión abierta (#657)', () => {
 		await closeOtherSessions(headers, 'u');
 		expect(others).toBe(1);
 		expect(forgotten).toEqual(['u', 'u']);
+	});
+
+	test('para cerrar, el código si hay segundo paso; si no, la contraseña', async () => {
+		const withCode = { id: 'con', twoFactorEnabled: true };
+		expect(await confirmOwner(headers, withCode, 'buena')).toBe('wrong');
+		expect(await confirmOwner(headers, withCode, '123 456')).toBe('ok');
+		const without = { id: 'sin', twoFactorEnabled: false };
+		expect(await confirmOwner(headers, without, '123456')).toBe('wrong');
+		expect(await confirmOwner(headers, without, 'buena')).toBe('ok');
+		expect(await confirmOwner(headers, without, '')).toBe('wrong');
+		expect(checked).toEqual(['código buena', 'código 123456', 'clave 123456', 'clave buena']);
+	});
+
+	test('cinco mal y nada en un cuarto de hora, ni el bueno', async () => {
+		const user = { id: 'ladron', twoFactorEnabled: true };
+		const at = 1_000_000;
+		for (let i = 0; i < 5; i++)
+			expect(await confirmOwner(headers, user, '000000', at)).toBe('wrong');
+		expect(await confirmOwner(headers, user, '123456', at + 1000)).toBe('locked');
+		expect(await confirmOwner(headers, user, '123456', at + 16 * 60_000)).toBe('ok');
 	});
 });
