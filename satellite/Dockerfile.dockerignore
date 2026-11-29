@@ -22,4 +22,5 @@
 !static/wakeword/makoto.onnx
 !static/wakeword/oye_alizee.onnx
 !static/wakeword/bonjour_alizee.onnx
+!static/wakeword/ciao_alizee.onnx
 !static/wakeword/silero_vad.onnx
