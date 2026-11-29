@@ -29,6 +29,10 @@ Varias familias en una sola app, cada una aislada por la seguridad por filas de 
   Auth exige una sesión abierta hace menos de un día. Para cerrar se pide el código del segundo paso
   o, sin él, la contraseña, con 5 intentos cada cuarto de hora. Así, quien tenga un móvil con la
   sesión abierta no puede cerrar la del dueño, y el dueño sí la suya.
+- **Segundo paso** (#657): quitarlo o generar códigos de recuperación nuevos (los de antes dejan de
+  valer) pide la contraseña y un código, el de la app o uno de recuperación. Con la contraseña sola,
+  un ladrón con la sesión abierta podría quitarlo o quedarse con los códigos. Para cerrar sesiones
+  también vale un código de recuperación, porque la app puede ir en el móvil robado.
 - **Aviso de entrada desde un aparato nuevo** (#657): al terminar de entrar (después del código, si
   lo hay), un correo si ese navegador no tiene la cookie `seilide-aparato-conocido` de esa cuenta,
   firmada con `BETTER_AUTH_SECRET` (`new-device.ts`). No se manda a las cuentas de los peques.

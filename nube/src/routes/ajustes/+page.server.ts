@@ -3,6 +3,7 @@ import {
 	closeOtherSessions,
 	closeSession,
 	confirmOwner,
+	confirmSecondStep,
 	openSessions
 } from '#lib/server/sessions.ts';
 import { forgetTrustedDevices } from '#lib/server/trusted-devices.ts';
@@ -432,6 +433,18 @@ const sentBucket = (form: FormData) => {
  * Closing sessions (#657) asks for the code of the second step, or the password: a fail to show,
  * or null if it is the owner.
  */
+/** A code of the second step (#657): a fail to show, or null if it is right. */
+async function secondStepConfirmed(request: Request, userId: string, form: FormData) {
+	const done = await confirmSecondStep(request.headers, userId, String(form.get('code') ?? ''));
+	if (done === 'ok') return null;
+	return fail(done === 'locked' ? 429 : 400, {
+		twoFactorProblem:
+			done === 'locked'
+				? 'Demasiados intentos: espera un cuarto de hora'
+				: 'Ese código no vale: el de ahora en tu app, o uno de recuperación'
+	});
+}
+
 async function sessionsConfirmed(
 	request: Request,
 	user: { id: string; twoFactorEnabled?: boolean | null },
@@ -444,7 +457,7 @@ async function sessionsConfirmed(
 			done === 'locked'
 				? 'Demasiados intentos: espera un cuarto de hora'
 				: user.twoFactorEnabled
-					? 'Ese código no vale: mira el de ahora en tu app'
+					? 'Ese código no vale: el de ahora en tu app, o uno de recuperación'
 					: 'Esa no es tu contraseña'
 	});
 }
@@ -1438,8 +1451,32 @@ export const actions: Actions = {
 		}
 		return { saved: 'twoFactor' };
 	},
-	disableTwoFactor: async ({ request }) => {
-		const password = String((await request.formData()).get('password') ?? '');
+	/**
+	 * New recovery codes (#657), the old ones no longer valid: with the password and a code, so that
+	 * a thief with the session and the password cannot keep them.
+	 */
+	newBackupCodes: async ({ request, locals }) => {
+		const form = await request.formData();
+		const problem = await secondStepConfirmed(request, locals.user!.id, form);
+		if (problem) return problem;
+		try {
+			const { backupCodes } = await auth.api.generateBackupCodes({
+				body: { password: String(form.get('password') ?? '') },
+				headers: request.headers
+			});
+			return { newBackupCodes: backupCodes };
+		} catch (error) {
+			if (error instanceof APIError)
+				return fail(400, { twoFactorProblem: 'Contraseña incorrecta' });
+			throw error;
+		}
+	},
+	/** With the password and a code (#657): with the password alone, a thief could take it away. */
+	disableTwoFactor: async ({ request, locals }) => {
+		const form = await request.formData();
+		const problem = await secondStepConfirmed(request, locals.user!.id, form);
+		if (problem) return problem;
+		const password = String(form.get('password') ?? '');
 		try {
 			await auth.api.disableTwoFactor({ body: { password }, headers: request.headers });
 		} catch (error) {

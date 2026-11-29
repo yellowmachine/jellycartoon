@@ -48,6 +48,10 @@ mock.module('#lib/server/auth.ts', () => ({
 				checked.push(`código ${body.code}`);
 				if (body.code !== '123456') throw new APIError('UNAUTHORIZED');
 			},
+			verifyBackupCode: async ({ body }: { body: { code: string } }) => {
+				checked.push(`recuperación ${body.code}`);
+				if (body.code !== 'abcde-12345') throw new APIError('UNAUTHORIZED');
+			},
 			verifyPassword: async ({ body }: { body: { password: string } }) => {
 				checked.push(`clave ${body.password}`);
 				if (body.password !== 'buena') throw new APIError('BAD_REQUEST');
@@ -60,7 +64,7 @@ mock.module('#lib/server/trusted-devices.ts', () => ({
 	forgetTrustedDevices: async (userId: string) => void forgotten.push(userId)
 }));
 
-const { closeOtherSessions, closeSession, confirmOwner, openSessions } =
+const { closeOtherSessions, closeSession, confirmOwner, confirmSecondStep, openSessions } =
 	await import('./sessions.ts');
 const headers = new Headers();
 
@@ -100,7 +104,14 @@ describe('dónde tienes la sesión abierta (#657)', () => {
 		expect(await confirmOwner(headers, without, '123456')).toBe('wrong');
 		expect(await confirmOwner(headers, without, 'buena')).toBe('ok');
 		expect(await confirmOwner(headers, without, '')).toBe('wrong');
-		expect(checked).toEqual(['código buena', 'código 123456', 'clave 123456', 'clave buena']);
+		expect(await confirmOwner(headers, withCode, 'abcde-12345')).toBe('ok');
+		expect(checked).toEqual([
+			'recuperación buena',
+			'código 123456',
+			'clave 123456',
+			'clave buena',
+			'recuperación abcde-12345'
+		]);
 	});
 
 	test('cinco mal y nada en un cuarto de hora, ni el bueno', async () => {
@@ -110,5 +121,12 @@ describe('dónde tienes la sesión abierta (#657)', () => {
 			expect(await confirmOwner(headers, user, '000000', at)).toBe('wrong');
 		expect(await confirmOwner(headers, user, '123456', at + 1000)).toBe('locked');
 		expect(await confirmOwner(headers, user, '123456', at + 16 * 60_000)).toBe('ok');
+	});
+
+	test('quitar el segundo paso o códigos nuevos: el de la app o uno de recuperación', async () => {
+		expect(await confirmSecondStep(headers, 'otra', '123456')).toBe('ok');
+		expect(await confirmSecondStep(headers, 'otra', 'ABCDE-12345')).toBe('wrong');
+		expect(await confirmSecondStep(headers, 'otra', 'abcde-12345')).toBe('ok');
+		expect(await confirmSecondStep(headers, 'otra', '')).toBe('wrong');
 	});
 });

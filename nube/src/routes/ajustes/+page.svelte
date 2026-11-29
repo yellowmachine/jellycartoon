@@ -1032,12 +1032,13 @@
 				</ul>
 				{#if data.sessions.length > 1}
 					<label class="mb-3 block text-sm text-zinc-300">
-						{data.twoFactor ? 'Para cerrar, el código de tu app' : 'Para cerrar, tu contraseña'}
+						{data.twoFactor
+							? 'Para cerrar, el código de tu app (o uno de recuperación)'
+							: 'Para cerrar, tu contraseña'}
 						{#if data.twoFactor}
 							<input
 								name="confirm"
 								required
-								inputmode="numeric"
 								autocomplete="one-time-code"
 								placeholder="123456"
 								class="{field} mt-1"
@@ -1075,21 +1076,38 @@
 
 			{#if data.twoFactor}
 				<p class="mb-3 text-sm text-green-400">✓ Activada</p>
-				<form
-					method="post"
-					action="?seccion={tab}&/disableTwoFactor"
-					use:enhance
-					class="flex gap-2"
-				>
+				{#if form && 'newBackupCodes' in form}
+					<p class="mb-2 text-sm">
+						Tus códigos de recuperación nuevos, uno por cada vez sin el móvil. Los de antes ya no
+						valen. Guárdalos fuera del móvil (en papel, o en otro aparato):
+					</p>
+					<ul class="mb-4 grid grid-cols-2 gap-1 font-mono text-sm text-amber-300 select-all">
+						{#each form.newBackupCodes as code (code)}<li>{code}</li>{/each}
+					</ul>
+				{/if}
+				<p class="mb-2 text-sm text-zinc-400">
+					Para generar códigos de recuperación nuevos o quitarla: tu contraseña y el código de ahora
+					en tu app (o uno de recuperación, si no tienes la app).
+				</p>
+				<form method="post" action="?seccion={tab}&/newBackupCodes" use:enhance class="space-y-2">
 					<PasswordInput
 						name="password"
 						required
 						placeholder="Tu contraseña"
 						autocomplete="current-password"
-						box="flex-1"
 						class={field}
 					/>
-					<button class={secondary}>Quitar</button>
+					<input
+						name="code"
+						required
+						autocomplete="one-time-code"
+						placeholder="Código de la app o de recuperación"
+						class="{field} font-mono"
+					/>
+					<div class="flex flex-wrap gap-2">
+						<button class={secondary}>Generar códigos de recuperación nuevos</button>
+						<button class={secondary} formaction="?seccion={tab}&/disableTwoFactor">Quitar</button>
+					</div>
 				</form>
 			{:else if form && 'totpQr' in form}
 				<p class="mb-2 text-sm">1. Escanea el código con tu app:</p>

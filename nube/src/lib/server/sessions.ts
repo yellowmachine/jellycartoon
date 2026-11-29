@@ -55,8 +55,8 @@ const wrong = new Map<string, number[]>();
 export type Confirmed = 'ok' | 'wrong' | 'locked';
 
 /**
- * Whether it is really the owner: the code from the app if the second step is on, else the
- * password. Checked by Better Auth (verifyTOTP with a session only checks it; verifyPassword).
+ * Whether it is really the owner: a code of the second step if it is on (`confirmSecondStep`),
+ * else the password. Checked by Better Auth (verifyTOTP with a session only checks it; verifyPassword).
  */
 export async function confirmOwner(
 	headers: Headers,
@@ -64,16 +64,44 @@ export async function confirmOwner(
 	given: string,
 	now = Date.now()
 ): Promise<Confirmed> {
+	// With the second step, its code (or a recovery one: the app may be on the stolen phone).
+	if (user.twoFactorEnabled) return confirmSecondStep(headers, user.id, given, now);
 	const recent = (wrong.get(user.id) ?? []).filter((t) => t > now - LOCKED_MS);
 	wrong.set(user.id, recent);
 	if (recent.length >= MAX_WRONG) return 'locked';
 	const text = given.trim();
 	try {
 		if (!text) throw new APIError('BAD_REQUEST');
-		if (user.twoFactorEnabled)
-			await auth.api.verifyTOTP({ body: { code: text.replace(/\s+/g, '') }, headers });
-		else await auth.api.verifyPassword({ body: { password: text }, headers });
+		await auth.api.verifyPassword({ body: { password: text }, headers });
 		wrong.delete(user.id);
+		return 'ok';
+	} catch (error) {
+		if (!(error instanceof APIError)) throw error;
+		recent.push(now);
+		return 'wrong';
+	}
+}
+
+/**
+ * The second step, for what would let a thief with the session and the password keep the account
+ * (#657): taking the second step away, or new recovery codes. The code from the app, or one of the
+ * recovery codes (with its «-»: then used up), for whoever lost the app. The same limit as above.
+ */
+export async function confirmSecondStep(
+	headers: Headers,
+	userId: string,
+	given: string,
+	now = Date.now()
+): Promise<Confirmed> {
+	const recent = (wrong.get(userId) ?? []).filter((t) => t > now - LOCKED_MS);
+	wrong.set(userId, recent);
+	if (recent.length >= MAX_WRONG) return 'locked';
+	const code = given.replace(/\s+/g, '');
+	try {
+		if (!code) throw new APIError('BAD_REQUEST');
+		if (/^\d{6}$/.test(code)) await auth.api.verifyTOTP({ body: { code }, headers });
+		else await auth.api.verifyBackupCode({ body: { code }, headers });
+		wrong.delete(userId);
 		return 'ok';
 	} catch (error) {
 		if (!(error instanceof APIError)) throw error;
