@@ -5,6 +5,7 @@ import {
 	hearingLanguage,
 	heardLanguages,
 	languageLine,
+	ownLanguage,
 	saidIn,
 	withAnswerLanguage
 } from './satellite-language.ts';
@@ -81,5 +82,11 @@ describe('idiomas del satélite (#647)', () => {
 		});
 		// The original, untouched: shared by every order.
 		expect(tool.function.parameters.required).toEqual(['text']);
+	});
+
+	test('lo suyo, en el que contesta; «como le hablen», en el primero que oye', () => {
+		expect(ownLanguage(['es', 'fr'], 'fr')).toBe('fr');
+		expect(ownLanguage(['es', 'fr'], 'auto')).toBe('es');
+		expect(ownLanguage(['en', 'it'], 'auto')).toBe('en');
 	});
 });

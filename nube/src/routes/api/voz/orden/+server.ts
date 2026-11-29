@@ -64,6 +64,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 	const withHouse = order !== null;
 	order ??= orderWithoutHouse(command, locals.user!.name);
+	// From a phone or the car, never a satellite's, whatever the house says (#657): what only a
+	// satellite at home may do (closing sessions, locking the plugs) is not for a stolen phone.
+	order = { ...order, satellite: null };
 	const note = withHouse
 		? command.car
 			? null

@@ -78,6 +78,7 @@ const {
 	answeredIn,
 	fillerSpeech,
 	languageToSay,
+	voiceKey,
 	lastAnsweredIn,
 	greetingsOf,
 	phrasesState,
@@ -353,5 +354,15 @@ describe('a voice for each language (#647)', () => {
 		expect(languageToSay('sat-1', 'Aviso: la pasta.')).toBe('es');
 		expect(languageToSay('sat-2', 'Sono le quattro.')).toBe('es');
 		expect(lastAnsweredIn('sat-1')).toBe('it');
+		// Its own words, in the language it says they are in.
+		expect(languageToSay('sat-1', 'Rappel : la pâte.', 'fr')).toBe('fr');
+		expect(languageToSay('sat-1', 'Sono le quattro.', 'fr')).toBe('it');
+	});
+
+	test('the voice its own phrases are in changes with their language, but Spanish as before', () => {
+		const spoken = { voice: 'grok:eve', tone: '', fillers: [] };
+		expect(voiceKey(spoken)).toBe(voiceKey(spoken, 'es'));
+		expect(voiceKey(spoken, 'fr')).not.toBe(voiceKey(spoken, 'es'));
+		expect(voiceKey(spoken, 'fr')).not.toBe(voiceKey(spoken, 'it'));
 	});
 });

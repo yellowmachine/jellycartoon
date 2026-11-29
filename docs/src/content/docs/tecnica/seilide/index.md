@@ -18,6 +18,31 @@ Varias familias en una sola app, cada una aislada por la seguridad por filas de 
 
 - El mismo stack que jellycartoon: SvelteKit 3, Svelte 5, Bun, Drizzle, Postgres y Better Auth
   (con verificación en dos pasos).
+- **Sesiones** (#657): en Ajustes → Cuenta, «Dónde tienes la sesión abierta» las lista (navegador y
+  sistema, cuándo se abrió y se usó, la IP) y deja cerrar una o todas las demás sin cambiar la
+  contraseña (`src/lib/server/sessions.ts`). Los tokens no salen del servidor: cada sesión se
+  cierra por su id. Al cerrar sesiones, al cambiar la contraseña y al recuperarla por email, se
+  olvidan también los aparatos «de confianza», los que no vuelven a pedir el código del segundo
+  paso en 90 días (filas `trust-device-…` de `verification`, `trusted-devices.ts`). Si no, un móvil
+  robado que fuera de confianza volvería a entrar solo con la contraseña.
+  La lista sale de la tabla `session`, solo las de esa persona, porque `listSessions` de Better
+  Auth exige una sesión abierta hace menos de un día. Para cerrar se pide el código del segundo paso
+  o, sin él, la contraseña, con 5 intentos cada cuarto de hora. Así, quien tenga un móvil con la
+  sesión abierta no puede cerrar la del dueño, y el dueño sí la suya.
+- **Segundo paso** (#657): quitarlo o generar códigos de recuperación nuevos (los de antes dejan de
+  valer) pide la contraseña y un código, el de la app o uno de recuperación. Con la contraseña sola,
+  un ladrón con la sesión abierta podría quitarlo o quedarse con los códigos. Para cerrar sesiones
+  también vale un código de recuperación, porque la app puede ir en el móvil robado.
+- **Aviso de entrada desde un aparato nuevo** (#657): al terminar de entrar (después del código, si
+  lo hay), un correo si ese navegador no tiene la cookie `seilide-aparato-conocido` de esa cuenta,
+  firmada con `BETTER_AUTH_SECRET` (`new-device.ts`). No se manda a las cuentas de los peques.
+- **«Cierra las sesiones de Ana»**, dicho a un satélite (#657), para cuando el móvil robado llevaba
+  también el autenticador: cierra todas las sesiones de esa persona y olvida sus aparatos de
+  confianza (`voice/close-sessions.ts`). Solo desde un satélite, que entra con su clave: la voz del
+  móvil o del coche nunca cuenta como de un satélite, diga lo que diga la casa, así que un ladrón con
+  la sesión abierta no puede usarlo contra el dueño. Antes pregunta, y solo un «sí» dicho al mismo
+  satélite en menos de un minuto lo hace. A esa persona le llega un correo. Cualquiera en casa
+  puede pedirlo para cualquiera de la familia con cuenta: solo quita acceso.
 - **Familias:** todas sus tablas llevan `family_id` y una política de Postgres que solo deja ver y
   tocar las filas de la familia de quien pregunta (`src/lib/server/db/family.schema.ts`). La app
   entra como `nube_app`, un rol que no es el dueño de las tablas, y `withFamily`

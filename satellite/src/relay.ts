@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { isHomeIp, RELAY_PATH, RELAY_PORT } from './plugs.ts';
-import type { Trust } from './trust.ts';
+import { LOCKED_WHY, type Trust } from './trust.ts';
 import { PlugWatch, switchReading, type CycleEvent } from '../../packages/comun/src/plug-watch.ts';
 import {
 	planJobs,
@@ -277,7 +277,12 @@ export function decide(text: string, trust: Trust, shellyId: string | null): Dec
 		return { toPlug: inner, change: w.kind === 'change', by: signed.device };
 	}
 	if (v.kind === 'read') return { toPlug: text, change: false };
-	if (shellyId && trust.auto(shellyId)) return { toPlug: text, change: true };
+	if (shellyId && trust.auto(shellyId)) {
+		// Locked (#657): not even with the family's permission.
+		if (trust.lockedSince())
+			return { toSeilide: refusal(rpc.id, rpc.src, LOCKED_WHY), why: 'bloqueado' };
+		return { toPlug: text, change: true };
+	}
 	const why = 'hace falta un aparato dado de alta (o el permiso «Seilide puede hacerlo solo»)';
 	return { toSeilide: refusal(rpc.id, rpc.src, why), why: `${rpc.method} sin firma` };
 }

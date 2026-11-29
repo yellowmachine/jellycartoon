@@ -6,6 +6,7 @@ import { creditProblem } from '#lib/server/ai-block.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { sayableError } from '#lib/server/openrouter.ts';
 import { languagesOf, satelliteRequest } from '#lib/server/satellites.ts';
+import { isSatelliteLanguage } from '#lib/satellite-language.ts';
 import {
 	fillerSpeech,
 	languageToSay,
@@ -24,8 +25,9 @@ const MAX_CHARS = 2500;
  * /api/voice/speak): as a WAV, in the family's voice (Ajustes → Familia, satellite-voice.ts), with
  * its key; with `chime`, a timer's «din-don» before it. With `filler` instead of `text`, one of the
  * phrases said while the AI thinks, if it is already recorded; nothing (204) if not. Each in its
- * language's voice (#647): an answer, in the one it was given in; Seilide's own words (an alarm's,
- * its phrases for when it cannot), in Spanish's; the phrases, in the language it answers in, or,
+ * language's voice (#647): an answer, in the one it was given in; the satellite's own words (an
+ * alarm's, its phrases for when Seilide cannot), in the `language` it says (none, Spanish); the
+ * phrases, in the language it answers in, or,
  * «como le hablen», in that of its last answer. Without credit, a 402: the satellite says its own
  * phrase for it.
  */
@@ -41,7 +43,13 @@ export const POST: RequestHandler = async ({ request }) => {
 		const started = performance.now();
 		const wav = body.filler
 			? await fillerSpeech(k, apiKey, await fillerLanguage(k, satellite.id))
-			: await satelliteSpeech(k, apiKey, text, { language: languageToSay(satellite.id, text) });
+			: await satelliteSpeech(k, apiKey, text, {
+					language: languageToSay(
+						satellite.id,
+						text,
+						isSatelliteLanguage(body.language) ? body.language : 'es'
+					)
+				});
 		// The phrases are kept: only the answers are worth timing.
 		if (!body.filler)
 			console.info(

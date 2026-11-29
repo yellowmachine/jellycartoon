@@ -256,3 +256,14 @@ describe('Compañía', () => {
 		old();
 	});
 });
+
+describe('lo que dicen los satélites, en su idioma (#647)', () => {
+	test('lo que va en cada idioma, en el de cada uno; lo demás, tal cual', async () => {
+		const { sayOnSatellites, saidOn } = await import('./satellite-live.ts');
+		sayOnSatellites(['s-fr'], (l) => (l === 'fr' ? 'Rappel : x' : 'Aviso: x'));
+		sayOnSatellites(['s-fr'], 'Hola');
+		expect(saysFor('s-fr', 'fr').map((s) => s.text)).toEqual(['Rappel : x', 'Hola']);
+		expect(saysFor('s-fr').map((s) => s.text)).toEqual(['Aviso: x', 'Hola']);
+		for (const s of saysFor('s-fr')) saidOn('s-fr', s.id);
+	});
+});

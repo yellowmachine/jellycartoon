@@ -1,4 +1,5 @@
 import type { MusicTrack } from 'comun/music.ts';
+import { OWN_WORDS } from './own-words.ts';
 import type { Recipe } from 'comun/recipe.ts';
 import type { LngLat, Place } from 'comun/road.ts';
 
@@ -37,8 +38,13 @@ export interface DirectHearing {
 export type PlugTask =
 	| { id: string; kind: 'buscar' }
 	| { id: string; kind: 'configurar'; ip: string; deviceId: string; server: string }
-	/** «Añade un aparato» (#643): the satellite's page shows a code for five minutes. */
-	| { id: string; kind: 'abrir-alta' }
+	/**
+	 * «Añade un aparato» (#643): the satellite's page shows a code for five minutes. `manage`,
+	 * «administra los aparatos» (#657): the devices first, to take some out; the code if asked for.
+	 */
+	| { id: string; kind: 'abrir-alta'; manage?: boolean }
+	/** «Bloquea los enchufes» (#657): nothing new on them until it is undone on its page. */
+	| { id: string; kind: 'bloquear' }
 	/** A device given to the satellite with that code: its key, its name, and a MAC made with it. */
 	| { id: string; kind: 'alta'; publicKey: string; name: string; mac: string }
 	/** A device that leaves (#643): «Satelite.Olvidar», signed by itself; only it can say so. */
@@ -74,6 +80,8 @@ export interface PlugTaskResult {
 	enrolled?: { fp: string; satellite: string; ack: string };
 	/** For «olvidar»: it is no longer on the satellite's list. */
 	forgotten?: boolean;
+	/** For «bloquear»: since when (ms), and its page to undo it. */
+	locked?: number;
 }
 
 /** Voice commands (#33), shared by the server and /voz. */
@@ -290,11 +298,10 @@ export const MAX_VOICE_STYLE = 500;
  * Said when the family's AI has no credit left: by Seilide's voice, and kept recorded by each
  * satellite (#296), which cannot have it said then.
  */
-export const SAID_NO_CREDIT =
-	'Se ha acabado el crédito de la inteligencia artificial de la familia. Hay que recargarlo en OpenRouter.';
+export const SAID_NO_CREDIT = OWN_WORDS.es.noCredit;
 
 /** Said when the family's key has expired: as `SAID_NO_CREDIT`, kept recorded by each satellite. */
-export const SAID_KEY_EXPIRED = 'La clave de OpenRouter ha caducado: pon otra en Ajustes';
+export const SAID_KEY_EXPIRED = OWN_WORDS.es.keyExpired;
 
 /** The turns before that are kept: the last exchanges are enough. */
 export const HISTORY_TURNS = 6;

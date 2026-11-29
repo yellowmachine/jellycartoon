@@ -16,6 +16,9 @@
  * «Bonjour, Alizée», ours too (2026-11-27, 100.000 examples, with French voices too): below
  * «Kusanagi» in that comparison (84 % against 94 % without music); with voices it was not trained on,
  * said as here («bonyur alisé»), 92 % and 100 %, by a French one only 17 %; never by half of it.
+ * «Ciao, Alizée», ours too (2026-11-29, 100.000 examples, half of them Italian): weak in that
+ * comparison (67 % without music, 51 % with it), by an Italian voice it was not trained on 48 %;
+ * no false wakes with music, by half of it or by «ciao Alice». Put on the satellite to try by voice.
  */
 export const WAKE_WORDS = {
 	hola_casita: 'hola casita',
@@ -25,7 +28,8 @@ export const WAKE_WORDS = {
 	kusanagi: 'Kusanagi',
 	makoto: 'Makoto',
 	oye_alizee: 'Oye, Alizée',
-	bonjour_alizee: 'Bonjour, Alizée'
+	bonjour_alizee: 'Bonjour, Alizée',
+	ciao_alizee: 'Ciao, Alizée'
 } as const;
 
 export type WakeWordModel = keyof typeof WAKE_WORDS;

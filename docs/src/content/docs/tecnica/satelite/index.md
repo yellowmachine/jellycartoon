@@ -93,14 +93,14 @@ La privada, `cosign.key`, nunca va al repositorio; la pública, `satellite/cosig
 | `MIC_RATE`, `MIC_CHANNELS` | `48000`, `2`        | Lo que da el micrófono tal cual (`/proc/asound/cardN/stream0`), para que ALSA no tenga que convertir. Un micrófono de un canal: `MIC_CHANNELS=1`.                                                                          |
 | `SPEAKER`                  | (el de por defecto) | El altavoz, por su nombre en ALSA (`aplay -L`).                                                                                                                                                                            |
 | `SNAPCLIENT_SOUNDCARD`     | (el de `SPEAKER`)   | Otro altavoz para la música de la casa.                                                                                                                                                                                    |
-| `WAKE_WORD`                | `hola_casita`       | Su palabra, hasta que la familia elija una en Seilide: `hola_casita`, `alexa`, `okapi`, `ocarina`, `kusanagi`, `makoto`, `oye_alizee` o `bonjour_alizee`.                                                                  |
+| `WAKE_WORD`                | `hola_casita`       | Su palabra, hasta que la familia elija una en Seilide: `hola_casita`, `alexa`, `okapi`, `ocarina`, `kusanagi`, `makoto`, `oye_alizee`, `bonjour_alizee` o `ciao_alizee`.                                                   |
 | `WAKE_THRESHOLD`           | `0.3`               | Cuánto tiene que parecerse lo que oye a la palabra (0 a 1). Más bajo, la oye mejor, pero también se despierta más sin que se la digan.                                                                                     |
 | `WAKE_MARGIN_DB`           | `15`                | Cuánto más fuerte que el ruido de fondo tiene que ser la voz para contar como que se habla, como el «Margen» del móvil.                                                                                                    |
 | `WAKE_SILENCE_MS`          | `800`               | Cuánto silencio, en milisegundos, da la orden por acabada. Más corto contesta antes, pero corta a quien hace una pausa.                                                                                                    |
 | `WAKE_EARLY_MS`            | `300`               | Con este silencio manda ya lo dicho a oír, sin esperar al final, y contesta antes; `0`, no.                                                                                                                                |
 | `BARGE_IN`                 | `0`                 | `1`: también oye la palabra mientras piensa o contesta, y le corta para oír la nueva orden (#373). Solo con un micrófono que cancele el eco (un reSpeaker XVF3800, con el altavoz en su salida): si no, se oye a sí mismo. |
 | `PLUG_PORT`                | `8790`              | El puerto donde se conectan los enchufes Shelly ([por el satélite](#los-enchufes-por-el-satélite)). En la red de casa; no se publica fuera.                                                                                |
-| `ALTA_CLAVE`               | (vacía)             | Opcional: con ella, su página `/alta` abre el alta de aparatos, como «añade un aparato». Solo en el satélite, nunca en Seilide.                                                                                            |
+| `ALTA_CLAVE`               | (vacía)             | Opcional: con ella, su página `/alta` se abre para administrar los aparatos, como «administra los aparatos». Solo en el satélite, nunca en Seilide.                                                                        |
 | `TZ`                       | `Europe/Madrid`     | Su hora.                                                                                                                                                                                                                   |
 | `COMPOSE_PROFILES`         | (vacío)             | `dns` en uno solo de los satélites: el [DNS de la casa](#el-dns-de-la-casa-adguard-home).                                                                                                                                  |
 
@@ -136,8 +136,21 @@ habla» es solo del español, porque describe un acento.
 
 Con «Como le hablen», la IA dice en qué idioma contesta (`answer_language`, junto a su respuesta),
 y la respuesta se dice con la voz de ese idioma. Las frases de espera van en el idioma de su última
-respuesta. Lo que Seilide dice por su cuenta (los avisos, «Compañía» y las frases del satélite para
-cuando no hay conexión o saldo) sigue en español, con la voz del español.
+respuesta.
+
+Lo que el satélite dice por su cuenta va en el idioma en que contesta, con su voz. Con «Como le
+hablen», en el primero en que le hablan (el español, si es uno de ellos). Son estas frases:
+
+- el «Aviso: …» de alarmas y temporizadores («Reminder: …», «Rappel : …», «Promemoria: …»);
+- el comienzo de los avisos de las reglas («Aviso para Ana: …»), aunque el texto del aviso va tal
+  como se escribió;
+- los avisos de los enchufes («La lavadora ha terminado»);
+- sus frases para cuando no hay conexión, saldo o voz (`comun/own-words.ts`). Cada satélite las
+  graba otra vez al cambiar de idioma.
+
+Para esto hace falta la imagen del satélite de la versión 2.183 o posterior, que avisa a Seilide con
+`x-satelite-puede: idiomas`. Una anterior lo sigue diciendo todo en español. «Compañía» pregunta
+siempre en español.
 
 ## Con la música de la casa (Snapcast)
 
@@ -271,6 +284,18 @@ una orden firmada. Leer el estado baja siempre. Además, como mucho 30 órdenes 
   Enchufes: firma `Satelite.Olvidar` (sin enchufe) y el satélite solo quita al que lo firma.
 - **Cada código, un aparato**: el alta se cierra al usarla, o a los cinco minutos. Para otro, se
   vuelve a pedir. La página de Enchufes enlaza la del satélite, que manda su dirección con el latido.
+- **Un aparato perdido o robado** (#657): «bloquea los enchufes», dicho al satélite, se acepta con
+  la misma condición que el alta (que acabe de oír él mismo una orden), porque solo quita poder.
+  Mientras dura, el satélite no acepta ninguna orden firmada ni reglas nuevas, y Seilide no puede
+  encender ni apagar nada aunque tenga el permiso. Lo que ya tenía (sus horarios y sus reglas) sigue
+  funcionando, y un aparato puede seguir quitándose a sí mismo. Se guarda en `seguridad.json` y
+  sobrevive a un reinicio. Se desbloquea solo en su página, con el alta abierta. Cada satélite
+  tiene su propio bloqueo: si hay dos con enchufes, hay que decírselo a los dos.
+- **«Administra los aparatos»** abre la misma ventana, pero su página enseña primero la lista, con
+  «Quitar», «Quitar todos», «Quitar a Seilide el permiso» y «Desbloquear». El código de alta solo
+  sale con «Dar de alta uno nuevo». La `ALTA_CLAVE` también la abre así. Al quitar el aparato que
+  firmó las reglas, se quitan todas, también las que se añadieron después por voz, porque no se
+  distinguen. La versión no baja, así que una lista firmada antes no puede volver.
 
 Lo que no cubre: el JavaScript de la app lo sirve Seilide. Un Seilide hackeado podría servir uno que
 firme órdenes con la clave del aparato mientras la app está abierta. Por eso los límites los pone

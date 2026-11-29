@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { SAID_KEY_EXPIRED, SAID_NO_CREDIT } from '../../packages/comun/src/voice.ts';
+import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { ServerError, speech } from './server.ts';
 import { beep, play } from './sound.ts';
 
@@ -14,16 +15,13 @@ import { beep, play } from './sound.ts';
  * and kept in memory too, to be said at once.
  */
 
-const PHRASES = {
-	offline: 'No tengo conexión con Seilide. Prueba dentro de un rato.',
-	noCredit: SAID_NO_CREDIT,
-	keyExpired: SAID_KEY_EXPIRED,
-	noVoice: 'Hecho, pero ahora no puedo hablar.',
-	/** Its answer did nothing (a question, the time): not «hecho». */
-	noVoiceNothingDone: 'Ahora no puedo hablar. Prueba dentro de un rato.'
-} as const;
+const FALLBACKS = ['offline', 'noCredit', 'keyExpired', 'noVoice', 'noVoiceNothingDone'] as const;
 
-export type Fallback = keyof typeof PHRASES;
+export type Fallback = (typeof FALLBACKS)[number];
+
+/** Its language, as Seilide told it (#647): its phrases are recorded and said in it. */
+let language: string | undefined;
+const phrase = (which: Fallback) => ownWords(language)[which];
 
 const DIR = process.env.FALLBACK_DIR ?? '/data/frases';
 /** Which voice they were recorded in, as Seilide told it. */
@@ -51,11 +49,13 @@ const greetingWavs = new Map<string, Uint8Array>();
 async function record(all: boolean, voice: string | null) {
 	await mkdir(DIR, { recursive: true }).catch(() => {});
 	let failed = false;
-	const texts = [...Object.values(PHRASES), ...greetings];
+	// The greetings are Seilide's, in Spanish.
+	const own = FALLBACKS.map(phrase);
+	const texts = [...own, ...greetings];
 	for (const text of texts) {
 		if (!all && (await exists(fileOf(text)))) continue;
 		try {
-			const wav = await speech(text);
+			const wav = await speech(text, own.includes(text) ? { language } : {});
 			if (wav) await writeFile(fileOf(text), wav);
 		} catch (err) {
 			failed = true;
@@ -75,20 +75,22 @@ async function record(all: boolean, voice: string | null) {
 
 let recording = false;
 /** Asked again while recording: once more after it, with what was asked last. */
-let again: { voice: string | null; greetings: string[] } | null = null;
+let again: { voice: string | null; greetings: string[]; language?: string } | null = null;
 
 /**
  * With each state of its notices: `voice`, the family's voice as Seilide tells it (none, a
- * house's): recorded again if it is not the one they were recorded in; else only those missing.
- * `said`, what it says on hearing its word (none, the beep).
+ * house's; it changes with the language too): recorded again if it is not the one they were
+ * recorded in; else only those missing. `said`, what it says on hearing its word (none, the beep).
+ * `saidIn`, the language of its own words (#647; none, Spanish).
  */
-export async function keepFallbacks(voice: string | null, said: string[] = []) {
+export async function keepFallbacks(voice: string | null, said: string[] = [], saidIn?: string) {
 	if (recording) {
-		again = { voice, greetings: said };
+		again = { voice, greetings: said, language: saidIn };
 		return;
 	}
 	recording = true;
 	greetings = said;
+	language = saidIn;
 	try {
 		const recordedIn = await readFile(VOICE_FILE, 'utf8').catch(() => null);
 		await record(Boolean(voice) && recordedIn?.trim() !== voice, voice);
@@ -98,7 +100,7 @@ export async function keepFallbacks(voice: string | null, said: string[] = []) {
 	if (again) {
 		const next = again;
 		again = null;
-		await keepFallbacks(next.voice, next.greetings);
+		await keepFallbacks(next.voice, next.greetings, next.language);
 	}
 }
 
@@ -120,7 +122,7 @@ export function greeting(): Uint8Array | null {
 /** That one said, as it was recorded; a low beep if it never was. */
 export async function sayFallback(which: Fallback) {
 	try {
-		await play(new Uint8Array(await readFile(fileOf(PHRASES[which]))));
+		await play(new Uint8Array(await readFile(fileOf(phrase(which)))));
 	} catch {
 		await beep(440);
 	}

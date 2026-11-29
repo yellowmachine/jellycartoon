@@ -29,8 +29,8 @@ export const isAiVoice = (value: unknown): value is (typeof AI_VOICES)[number]['
 const GEMINI_LITE = 'google/gemini-3.8-flash-lite-tts';
 
 /** The languages the satellites answer in (#647, nube's satellite-language.ts), Spanish first. */
-export const VOICE_LANGUAGES = ['es', 'en', 'fr', 'it'] as const;
-export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
+import { VOICE_LANGUAGES, type VoiceLanguage } from './own-words.ts';
+export { VOICE_LANGUAGES, type VoiceLanguage };
 const ALL: readonly VoiceLanguage[] = VOICE_LANGUAGES;
 
 /** A voice of Microsoft's (MAI), each in its own language and accent. */

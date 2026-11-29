@@ -1,4 +1,12 @@
 import { fail, redirect } from '@sveltejs/kit';
+import {
+	closeOtherSessions,
+	closeSession,
+	confirmOwner,
+	confirmSecondStep,
+	openSessions
+} from '#lib/server/sessions.ts';
+import { forgetTrustedDevices } from '#lib/server/trusted-devices.ts';
 import { OAUTH_COOKIE, openRouterAuth } from 'comun/openrouter-oauth.ts';
 import { keyLimit } from '#lib/server/ai-spend.ts';
 import { fileQuota } from '#lib/server/file-quota.ts';
@@ -206,6 +214,8 @@ export const load: PageServerLoad = async ({ locals, request, cookies, url }) =>
 		/** How they speak (#296): Gemini's voice, its tone, what they say while the AI thinks. */
 		satelliteVoice: admin ? await satelliteVoiceOf(k) : null,
 		twoFactor: Boolean(locals.user!.twoFactorEnabled),
+		/** Where this person is signed in (#657), this one first. */
+		sessions: await openSessions(locals.user!.id, locals.session!.id),
 		people: await familyPeople(k),
 		/** How much the family keeps in the storage, and may (#480). */
 		storage: storageReady ? await fileQuota.usage(membership.familyId) : null,
@@ -418,6 +428,39 @@ const sentBucket = (form: FormData) => {
 	const b = bucketFrom(form);
 	return 'problem' in b ? b.problem : b;
 };
+
+/**
+ * Closing sessions (#657) asks for the code of the second step, or the password: a fail to show,
+ * or null if it is the owner.
+ */
+/** A code of the second step (#657): a fail to show, or null if it is right. */
+async function secondStepConfirmed(request: Request, userId: string, form: FormData) {
+	const done = await confirmSecondStep(request.headers, userId, String(form.get('code') ?? ''));
+	if (done === 'ok') return null;
+	return fail(done === 'locked' ? 429 : 400, {
+		twoFactorProblem:
+			done === 'locked'
+				? 'Demasiados intentos: espera un cuarto de hora'
+				: 'Ese código no vale: el de ahora en tu app, o uno de recuperación'
+	});
+}
+
+async function sessionsConfirmed(
+	request: Request,
+	user: { id: string; twoFactorEnabled?: boolean | null },
+	form: FormData
+) {
+	const done = await confirmOwner(request.headers, user, String(form.get('confirm') ?? ''));
+	if (done === 'ok') return null;
+	return fail(done === 'locked' ? 429 : 400, {
+		sessionsProblem:
+			done === 'locked'
+				? 'Demasiados intentos: espera un cuarto de hora'
+				: user.twoFactorEnabled
+					? 'Ese código no vale: el de ahora en tu app, o uno de recuperación'
+					: 'Esa no es tu contraseña'
+	});
+}
 
 export const actions: Actions = {
 	/**
@@ -1333,6 +1376,23 @@ export const actions: Actions = {
 	},
 	/** The second step: the password, then its QR and recovery codes, then a code to turn it on. */
 	/** Another password: every other session ends, and this one goes on (its cookie is new). */
+	/** One of one's sessions closed (#657): a phone lost or stolen. Not this one. */
+	closeSession: async ({ request, locals }) => {
+		const form = await request.formData();
+		const problem = await sessionsConfirmed(request, locals.user!, form);
+		if (problem) return problem;
+		const id = String(form.get('id') ?? '');
+		if (!(await closeSession(request.headers, id, locals.session!.id, locals.user!.id)))
+			return fail(400, { sessionsProblem: 'Esa sesión ya no está abierta' });
+		return { saved: 'session' };
+	},
+	/** All but this one (#657), without changing the password. */
+	closeOtherSessions: async ({ request, locals }) => {
+		const problem = await sessionsConfirmed(request, locals.user!, await request.formData());
+		if (problem) return problem;
+		await closeOtherSessions(request.headers, locals.user!.id);
+		return { saved: 'sessions' };
+	},
 	changePassword: async ({ request, locals }) => {
 		const form = await request.formData();
 		try {
@@ -1344,6 +1404,8 @@ export const actions: Actions = {
 				},
 				headers: request.headers
 			});
+			// The other sessions are closed: their «no volver a pedir el código», too (#657).
+			await forgetTrustedDevices(locals.user!.id);
 		} catch (error) {
 			if (!(error instanceof APIError)) throw error;
 			const code = String(error.body?.code ?? '');
@@ -1389,8 +1451,32 @@ export const actions: Actions = {
 		}
 		return { saved: 'twoFactor' };
 	},
-	disableTwoFactor: async ({ request }) => {
-		const password = String((await request.formData()).get('password') ?? '');
+	/**
+	 * New recovery codes (#657), the old ones no longer valid: with the password and a code, so that
+	 * a thief with the session and the password cannot keep them.
+	 */
+	newBackupCodes: async ({ request, locals }) => {
+		const form = await request.formData();
+		const problem = await secondStepConfirmed(request, locals.user!.id, form);
+		if (problem) return problem;
+		try {
+			const { backupCodes } = await auth.api.generateBackupCodes({
+				body: { password: String(form.get('password') ?? '') },
+				headers: request.headers
+			});
+			return { newBackupCodes: backupCodes };
+		} catch (error) {
+			if (error instanceof APIError)
+				return fail(400, { twoFactorProblem: 'Contraseña incorrecta' });
+			throw error;
+		}
+	},
+	/** With the password and a code (#657): with the password alone, a thief could take it away. */
+	disableTwoFactor: async ({ request, locals }) => {
+		const form = await request.formData();
+		const problem = await secondStepConfirmed(request, locals.user!.id, form);
+		if (problem) return problem;
+		const password = String(form.get('password') ?? '');
 		try {
 			await auth.api.disableTwoFactor({ body: { password }, headers: request.headers });
 		} catch (error) {

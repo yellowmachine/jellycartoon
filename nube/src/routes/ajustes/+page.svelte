@@ -53,6 +53,14 @@
 	import SiguesAhi from './SiguesAhi.svelte';
 	import SettingsSearch from 'comun/components/SettingsSearch.svelte';
 	import { field, group, primary, secondary, section } from '#lib/styles.ts';
+
+	/** For «Dónde tienes la sesión abierta» (#657): «3 de noviembre, 18:20». */
+	const sessionDay = new Intl.DateTimeFormat('es-ES', {
+		day: 'numeric',
+		month: 'long',
+		hour: '2-digit',
+		minute: '2-digit'
+	});
 	import { SETTINGS_INDEX, TAB_LABELS } from '#lib/settings-index.ts';
 	import type { PageProps } from './$types';
 
@@ -994,6 +1002,71 @@
 			{/if}
 		</section>
 
+		<section class={section} id="sesiones">
+			<h2 class="mb-1 font-semibold">Dónde tienes la sesión abierta</h2>
+			<p class="mb-4 text-sm text-zinc-400">
+				Si pierdes un móvil o te lo roban, cierra aquí su sesión: deja de entrar en Seilide al
+				momento, sin cambiar la contraseña. Si tenía los enchufes, dile también al satélite «bloquea
+				los enchufes».
+			</p>
+			<form method="post" action="?seccion={tab}&/closeSession" use:enhance>
+				<ul class="mb-3 divide-y divide-zinc-800">
+					{#each data.sessions as s (s.id)}
+						<li class="flex items-center justify-between gap-3 py-2">
+							<div class="min-w-0 text-sm">
+								<p class="text-zinc-200">
+									{s.device}
+									{#if s.current}<span class="ml-1 text-xs text-green-400">· este</span>{/if}
+								</p>
+								<p class="text-xs text-zinc-500">
+									Desde el {sessionDay.format(s.createdAt)} · usada el {sessionDay.format(
+										s.updatedAt
+									)}{s.ip ? ` · ${s.ip}` : ''}
+								</p>
+							</div>
+							{#if !s.current}
+								<button class={secondary} name="id" value={s.id}>Cerrar</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if data.sessions.length > 1}
+					<label class="mb-3 block text-sm text-zinc-300">
+						{data.twoFactor
+							? 'Para cerrar, el código de tu app (o uno de recuperación)'
+							: 'Para cerrar, tu contraseña'}
+						{#if data.twoFactor}
+							<input
+								name="confirm"
+								required
+								autocomplete="one-time-code"
+								placeholder="123456"
+								class="{field} mt-1"
+							/>
+						{:else}
+							<PasswordInput
+								name="confirm"
+								required
+								autocomplete="current-password"
+								placeholder="Tu contraseña"
+								class="{field} mt-1"
+							/>
+						{/if}
+					</label>
+					<button class={secondary} formaction="?seccion={tab}&/closeOtherSessions"
+						>Cerrar todas las demás</button
+					>
+				{/if}
+			</form>
+			{#if form && 'sessionsProblem' in form}
+				<p class="mt-3 text-sm text-red-400">{form.sessionsProblem}</p>
+			{:else if form && 'saved' in form && (form.saved === 'session' || form.saved === 'sessions')}
+				<p role="status" class="mt-3 text-sm text-green-400">
+					✓ {form.saved === 'session' ? 'Sesión cerrada' : 'Cerradas las demás sesiones'}
+				</p>
+			{/if}
+		</section>
+
 		<section class={section} id="dos-pasos">
 			<h2 class="mb-1 font-semibold">Verificación en dos pasos</h2>
 			<p class="mb-4 text-sm text-zinc-400">
@@ -1003,21 +1076,38 @@
 
 			{#if data.twoFactor}
 				<p class="mb-3 text-sm text-green-400">✓ Activada</p>
-				<form
-					method="post"
-					action="?seccion={tab}&/disableTwoFactor"
-					use:enhance
-					class="flex gap-2"
-				>
+				{#if form && 'newBackupCodes' in form}
+					<p class="mb-2 text-sm">
+						Tus códigos de recuperación nuevos, uno por cada vez sin el móvil. Los de antes ya no
+						valen. Guárdalos fuera del móvil (en papel, o en otro aparato):
+					</p>
+					<ul class="mb-4 grid grid-cols-2 gap-1 font-mono text-sm text-amber-300 select-all">
+						{#each form.newBackupCodes as code (code)}<li>{code}</li>{/each}
+					</ul>
+				{/if}
+				<p class="mb-2 text-sm text-zinc-400">
+					Para generar códigos de recuperación nuevos o quitarla: tu contraseña y el código de ahora
+					en tu app (o uno de recuperación, si no tienes la app).
+				</p>
+				<form method="post" action="?seccion={tab}&/newBackupCodes" use:enhance class="space-y-2">
 					<PasswordInput
 						name="password"
 						required
 						placeholder="Tu contraseña"
 						autocomplete="current-password"
-						box="flex-1"
 						class={field}
 					/>
-					<button class={secondary}>Quitar</button>
+					<input
+						name="code"
+						required
+						autocomplete="one-time-code"
+						placeholder="Código de la app o de recuperación"
+						class="{field} font-mono"
+					/>
+					<div class="flex flex-wrap gap-2">
+						<button class={secondary}>Generar códigos de recuperación nuevos</button>
+						<button class={secondary} formaction="?seccion={tab}&/disableTwoFactor">Quitar</button>
+					</div>
 				</form>
 			{:else if form && 'totpQr' in form}
 				<p class="mb-2 text-sm">1. Escanea el código con tu app:</p>

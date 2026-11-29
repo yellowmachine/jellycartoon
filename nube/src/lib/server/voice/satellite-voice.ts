@@ -109,11 +109,12 @@ export const greetingsOf = (voice: SatelliteVoice) =>
 	GREETINGS_ON && voice.greet ? voice.greetings : [];
 
 /**
- * Which voice it is, in a few letters (its voice and tone): told to the satellites with their
- * notices (Spanish's, the language of their own phrases), for them to record their own phrases
- * again only when it changes.
+ * Which voice it is, in a few letters (its voice and tone, and its language but Spanish's, as
+ * before): told to the satellites with their notices, that of the language of their own phrases,
+ * for them to record those again only when it changes.
  */
-export const voiceKey = (voice: Spoken) => hash(`${voice.voice}|${voice.tone}`);
+export const voiceKey = (voice: Spoken, language: VoiceLanguage = 'es') =>
+	hash(`${voice.voice}|${voice.tone}${language === 'es' ? '' : `|${language}`}`);
 
 /** Saved; an empty tone or no phrases, the default ones. Their recordings, made meanwhile. */
 export async function setSatelliteVoice(
@@ -426,12 +427,16 @@ export function answeredIn(satelliteId: string, text: string, language: VoiceLan
 
 /**
  * The language `text` is said in, for that satellite: its last answer's if it is that one;
- * anything else (an alarm's «Aviso: …», «Compañía»'s questions, its own phrases for when Seilide
- * cannot), Spanish, as Seilide writes them.
+ * anything else (an alarm's notice, its own phrases for when Seilide cannot), the one it says it is
+ * in (`otherwise`: Spanish, from a satellite before #647's, or «Compañía»'s questions).
  */
-export function languageToSay(satelliteId: string, text: string): VoiceLanguage {
+export function languageToSay(
+	satelliteId: string,
+	text: string,
+	otherwise: VoiceLanguage = 'es'
+): VoiceLanguage {
 	const last = answered.get(satelliteId);
-	return last?.text === text.trim() ? last.language : 'es';
+	return last?.text === text.trim() ? last.language : otherwise;
 }
 
 /** The language of its last answer, if any since Seilide started. */

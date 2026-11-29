@@ -4,7 +4,7 @@
 FROM oven/bun:1 AS build
 WORKDIR /app
 COPY package.json ./
-COPY packages/comun/src/vad.ts packages/comun/src/wakeword.ts packages/comun/src/wakeword-recorder.ts packages/comun/src/wake-words.ts packages/comun/src/voice.ts packages/comun/src/plug-watch.ts packages/comun/src/plug-rules.ts packages/comun/src/
+COPY packages/comun/src/vad.ts packages/comun/src/wakeword.ts packages/comun/src/wakeword-recorder.ts packages/comun/src/wake-words.ts packages/comun/src/voice.ts packages/comun/src/own-words.ts packages/comun/src/plug-watch.ts packages/comun/src/plug-rules.ts packages/comun/src/
 COPY satellite/package.json satellite/bun.lock satellite/
 RUN cd satellite && bun install --frozen-lockfile --production
 COPY satellite/src satellite/src
@@ -21,7 +21,7 @@ COPY satellite/package.json ./
 COPY --from=build /app/satellite/node_modules ./node_modules
 COPY --from=build /app/satellite/dist/main.js ./
 COPY static/wakeword/melspectrogram.onnx static/wakeword/embedding_model.onnx static/wakeword/hola_casita.onnx \
-	static/wakeword/alexa.onnx static/wakeword/okapi.onnx static/wakeword/ocarina.onnx static/wakeword/kusanagi.onnx static/wakeword/makoto.onnx static/wakeword/oye_alizee.onnx static/wakeword/bonjour_alizee.onnx \
+	static/wakeword/alexa.onnx static/wakeword/okapi.onnx static/wakeword/ocarina.onnx static/wakeword/kusanagi.onnx static/wakeword/makoto.onnx static/wakeword/oye_alizee.onnx static/wakeword/bonjour_alizee.onnx static/wakeword/ciao_alizee.onnx \
 	static/wakeword/silero_vad.onnx ./models/
 RUN mkdir -p /data && chown node:node /data
 USER node
