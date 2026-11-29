@@ -18,6 +18,13 @@ Varias familias en una sola app, cada una aislada por la seguridad por filas de 
 
 - El mismo stack que jellycartoon: SvelteKit 3, Svelte 5, Bun, Drizzle, Postgres y Better Auth
   (con verificación en dos pasos).
+- **Sesiones** (#657): en Ajustes → Cuenta, «Dónde tienes la sesión abierta» las lista (navegador y
+  sistema, cuándo se abrió y se usó, la IP) y deja cerrar una o todas las demás sin cambiar la
+  contraseña (`src/lib/server/sessions.ts`). Los tokens no salen del servidor: cada sesión se
+  cierra por su id. Al cerrar sesiones, al cambiar la contraseña y al recuperarla por email, se
+  olvidan también los aparatos «de confianza», los que no vuelven a pedir el código del segundo
+  paso en 90 días (filas `trust-device-…` de `verification`, `trusted-devices.ts`). Si no, un móvil
+  robado que fuera de confianza volvería a entrar solo con la contraseña.
 - **Familias:** todas sus tablas llevan `family_id` y una política de Postgres que solo deja ver y
   tocar las filas de la familia de quien pregunta (`src/lib/server/db/family.schema.ts`). La app
   entra como `nube_app`, un rol que no es el dueño de las tablas, y `withFamily`

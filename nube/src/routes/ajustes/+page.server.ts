@@ -1,4 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { closeOtherSessions, closeSession, openSessions } from '#lib/server/sessions.ts';
+import { forgetTrustedDevices } from '#lib/server/trusted-devices.ts';
 import { OAUTH_COOKIE, openRouterAuth } from 'comun/openrouter-oauth.ts';
 import { keyLimit } from '#lib/server/ai-spend.ts';
 import { fileQuota } from '#lib/server/file-quota.ts';
@@ -206,6 +208,8 @@ export const load: PageServerLoad = async ({ locals, request, cookies, url }) =>
 		/** How they speak (#296): Gemini's voice, its tone, what they say while the AI thinks. */
 		satelliteVoice: admin ? await satelliteVoiceOf(k) : null,
 		twoFactor: Boolean(locals.user!.twoFactorEnabled),
+		/** Where this person is signed in (#657), this one first. */
+		sessions: await openSessions(request.headers, locals.session!.id),
 		people: await familyPeople(k),
 		/** How much the family keeps in the storage, and may (#480). */
 		storage: storageReady ? await fileQuota.usage(membership.familyId) : null,
@@ -1333,6 +1337,18 @@ export const actions: Actions = {
 	},
 	/** The second step: the password, then its QR and recovery codes, then a code to turn it on. */
 	/** Another password: every other session ends, and this one goes on (its cookie is new). */
+	/** One of one's sessions closed (#657): a phone lost or stolen. Not this one. */
+	closeSession: async ({ request, locals }) => {
+		const id = String((await request.formData()).get('id') ?? '');
+		if (!(await closeSession(request.headers, id, locals.session!.id, locals.user!.id)))
+			return fail(400, { sessionsProblem: 'Esa sesión ya no está abierta' });
+		return { saved: 'session' };
+	},
+	/** All but this one (#657), without changing the password. */
+	closeOtherSessions: async ({ request, locals }) => {
+		await closeOtherSessions(request.headers, locals.user!.id);
+		return { saved: 'sessions' };
+	},
 	changePassword: async ({ request, locals }) => {
 		const form = await request.formData();
 		try {
@@ -1344,6 +1360,8 @@ export const actions: Actions = {
 				},
 				headers: request.headers
 			});
+			// The other sessions are closed: their «no volver a pedir el código», too (#657).
+			await forgetTrustedDevices(locals.user!.id);
 		} catch (error) {
 			if (!(error instanceof APIError)) throw error;
 			const code = String(error.body?.code ?? '');

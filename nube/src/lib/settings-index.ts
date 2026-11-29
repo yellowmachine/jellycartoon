@@ -358,6 +358,12 @@ export const SETTINGS_INDEX: SettingsEntry<SettingsTab, SettingsShown>[] = [
 		words: 'cambiar clave olvidada seguridad'
 	},
 	{
+		id: 'sesiones',
+		tab: 'cuenta',
+		title: 'Dónde tienes la sesión abierta',
+		words: 'sesiones cerrar sesión aparatos móvil robado perdido seguridad salir dispositivos'
+	},
+	{
 		id: 'dos-pasos',
 		tab: 'cuenta',
 		title: 'Verificación en dos pasos',

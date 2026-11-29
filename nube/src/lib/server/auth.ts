@@ -16,6 +16,7 @@ import {
 	sendPasswordResetMail
 } from '#lib/server/emails.ts';
 import { mayMailReset } from '#lib/server/password-reset.ts';
+import { forgetTrustedDevices } from '#lib/server/trusted-devices.ts';
 import { invitations } from '#lib/server/invitations.ts';
 import {
 	clientPrivileges,
@@ -41,6 +42,9 @@ export const auth = betterAuth({
 			);
 		},
 		onPasswordReset: async ({ user }) => {
+			// Its sessions are closed (above): the devices trusted to skip the code are forgotten too
+			// (#657), so that a stolen one does not come back in with the new password alone.
+			await forgetTrustedDevices(user.id);
 			void sendPasswordChanged(user.email).catch((e) =>
 				console.error('[cuentas] No se pudo avisar del cambio de contraseña', e)
 			);

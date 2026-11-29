@@ -53,6 +53,14 @@
 	import SiguesAhi from './SiguesAhi.svelte';
 	import SettingsSearch from 'comun/components/SettingsSearch.svelte';
 	import { field, group, primary, secondary, section } from '#lib/styles.ts';
+
+	/** For «Dónde tienes la sesión abierta» (#657): «3 de noviembre, 18:20». */
+	const sessionDay = new Intl.DateTimeFormat('es-ES', {
+		day: 'numeric',
+		month: 'long',
+		hour: '2-digit',
+		minute: '2-digit'
+	});
 	import { SETTINGS_INDEX, TAB_LABELS } from '#lib/settings-index.ts';
 	import type { PageProps } from './$types';
 
@@ -991,6 +999,50 @@
 				<p class="mt-3 text-sm text-red-400">{form.passwordProblem}</p>
 			{:else if form && 'saved' in form && form.saved === 'password'}
 				<p role="status" class="mt-3 text-sm text-green-400">✓ Contraseña cambiada</p>
+			{/if}
+		</section>
+
+		<section class={section} id="sesiones">
+			<h2 class="mb-1 font-semibold">Dónde tienes la sesión abierta</h2>
+			<p class="mb-4 text-sm text-zinc-400">
+				Si pierdes un móvil o te lo roban, cierra aquí su sesión: deja de entrar en Seilide al
+				momento, sin cambiar la contraseña. Si tenía los enchufes, dile también al satélite «bloquea
+				los enchufes».
+			</p>
+			<ul class="mb-3 divide-y divide-zinc-800">
+				{#each data.sessions as s (s.id)}
+					<li class="flex items-center justify-between gap-3 py-2">
+						<div class="min-w-0 text-sm">
+							<p class="text-zinc-200">
+								{s.device}
+								{#if s.current}<span class="ml-1 text-xs text-green-400">· este</span>{/if}
+							</p>
+							<p class="text-xs text-zinc-500">
+								Desde el {sessionDay.format(s.createdAt)} · usada el {sessionDay.format(
+									s.updatedAt
+								)}{s.ip ? ` · ${s.ip}` : ''}
+							</p>
+						</div>
+						{#if !s.current}
+							<form method="post" action="?seccion={tab}&/closeSession" use:enhance>
+								<input type="hidden" name="id" value={s.id} />
+								<button class={secondary}>Cerrar</button>
+							</form>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if data.sessions.length > 1}
+				<form method="post" action="?seccion={tab}&/closeOtherSessions" use:enhance>
+					<button class={secondary}>Cerrar todas las demás</button>
+				</form>
+			{/if}
+			{#if form && 'sessionsProblem' in form}
+				<p class="mt-3 text-sm text-red-400">{form.sessionsProblem}</p>
+			{:else if form && 'saved' in form && (form.saved === 'session' || form.saved === 'sessions')}
+				<p role="status" class="mt-3 text-sm text-green-400">
+					✓ {form.saved === 'session' ? 'Sesión cerrada' : 'Cerradas las demás sesiones'}
+				</p>
 			{/if}
 		</section>
 
