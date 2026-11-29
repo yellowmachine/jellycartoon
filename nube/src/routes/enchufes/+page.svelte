@@ -175,12 +175,6 @@
 	<p class="mb-4 rounded-md bg-red-950 px-3 py-2 text-sm text-red-200">{form.problem}</p>
 {/if}
 
-{#if data.satellites && plugs.some((p) => p.relayed)}
-	<AltaAparato {devices} enrolment={data.enrolment} pages={data.pages} onchange={loadDevices} />
-{/if}
-
-<ReglasSatelite states={data.satelliteRules} {devices} />
-
 {#if form && 'address' in form && form.address}
 	{@const a = form.address}
 	<section class="{section} border-amber-500/50">
@@ -782,6 +776,12 @@
 		</p>
 	</form>
 {/if}
+
+{#if data.satellites && plugs.some((p) => p.relayed)}
+	<AltaAparato {devices} enrolment={data.enrolment} pages={data.pages} onchange={loadDevices} />
+{/if}
+
+<ReglasSatelite states={data.satelliteRules} {devices} />
 
 {#snippet byHand()}
 	<form method="post" action="?/add" use:enhance class="space-y-2">
