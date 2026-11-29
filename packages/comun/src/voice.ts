@@ -38,8 +38,13 @@ export interface DirectHearing {
 export type PlugTask =
 	| { id: string; kind: 'buscar' }
 	| { id: string; kind: 'configurar'; ip: string; deviceId: string; server: string }
-	/** «Añade un aparato» (#643): the satellite's page shows a code for five minutes. */
-	| { id: string; kind: 'abrir-alta' }
+	/**
+	 * «Añade un aparato» (#643): the satellite's page shows a code for five minutes. `manage`,
+	 * «administra los aparatos» (#657): the devices first, to take some out; the code if asked for.
+	 */
+	| { id: string; kind: 'abrir-alta'; manage?: boolean }
+	/** «Bloquea los enchufes» (#657): nothing new on them until it is undone on its page. */
+	| { id: string; kind: 'bloquear' }
 	/** A device given to the satellite with that code: its key, its name, and a MAC made with it. */
 	| { id: string; kind: 'alta'; publicKey: string; name: string; mac: string }
 	/** A device that leaves (#643): «Satelite.Olvidar», signed by itself; only it can say so. */
@@ -75,6 +80,8 @@ export interface PlugTaskResult {
 	enrolled?: { fp: string; satellite: string; ack: string };
 	/** For «olvidar»: it is no longer on the satellite's list. */
 	forgotten?: boolean;
+	/** For «bloquear»: since when (ms), and its page to undo it. */
+	locked?: number;
 }
 
 /** Voice commands (#33), shared by the server and /voz. */

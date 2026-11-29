@@ -275,7 +275,7 @@ describe('signed orders (phase 2)', () => {
 		).toMatchObject({ ok: false });
 		expect(trust.devices().map((x) => x.fp)).toEqual([d.fp]);
 		// Its page: the code only while open, never after.
-		expect(pageHtml(trust)).toContain('El alta está cerrada');
+		expect(pageHtml(trust)).toContain('«administra los aparatos»');
 		expect(pageHtml(trust)).not.toContain(w.secret);
 	});
 
@@ -759,6 +759,116 @@ describe('its password (ALTA_CLAVE)', () => {
 			redirect: 'manual'
 		});
 		expect(other.status).toBe(403);
+		relay.close();
+	});
+});
+
+describe('a device lost or stolen (#657)', () => {
+	test('«bloquea los enchufes»: only said to it; then nothing signed nor by permission, but a device may leave', async () => {
+		const { trust, d } = await enrolled();
+		trust.setAuto(PLUG, true);
+		const task = { id: 'b', kind: 'bloquear' as const };
+		expect(doEnrolTask(task, trust, () => 5 * 60_000)?.problem).toContain('diciéndoselo');
+		expect(trust.lockedSince()).toBeNull();
+		const done = doEnrolTask(
+			task,
+			trust,
+			() => 2000,
+			() => '192.168.68.61'
+		);
+		expect(done).toMatchObject({ url: 'http://192.168.68.61:8790/alta' });
+		expect(done?.locked).toBeGreaterThan(0);
+
+		const on = await signed(d, trust, 'Switch.Set', { id: 0, on: true });
+		expect(decide(on, trust, PLUG)).toMatchObject({ why: expect.stringContaining('bloqueados') });
+		const permission = await signed(d, trust, 'Satelite.Permiso', { auto: true });
+		expect(decide(permission, trust, PLUG)).toMatchObject({
+			why: expect.stringContaining('bloqueados')
+		});
+		// Its permission, kept, but not used while locked.
+		expect(decide(ask('Switch.Set', { id: 0, on: true }), trust, PLUG)).toMatchObject({
+			why: 'bloqueado'
+		});
+		// Reading, as ever.
+		expect(decide(ask('Switch.GetStatus', { id: 0 }), trust, PLUG)).toMatchObject({
+			change: false
+		});
+		expect(trust.check(JSON.parse(on).params.envelope, 'x', PLUG).ok).toBe(false);
+		expect(pageHtml(trust)).toContain('Enchufes bloqueados');
+		expect(pageHtml(trust)).not.toContain('/alta/desbloquear');
+	});
+
+	test('undone only with the window open; kept across a restart', async () => {
+		const file = join(mkdtempSync(join(tmpdir(), 'trust-')), 'seguridad.json');
+		const { trust } = await enrolled(createTrust(file));
+		trust.lock();
+		expect(createTrust(file).lockedSince()).not.toBeNull();
+		expect(trust.unlock()).toBe(false);
+		trust.openEnrolment(true);
+		expect(pageHtml(trust)).toContain('/alta/desbloquear');
+		expect(trust.unlock()).toBe(true);
+		expect(createTrust(file).lockedSince()).toBeNull();
+	});
+
+	test('«administra los aparatos»: the devices first, the code only if asked for', async () => {
+		const { trust } = await enrolled();
+		const opened = doEnrolTask({ id: 'a', kind: 'abrir-alta', manage: true }, trust, () => 2000);
+		expect(opened?.problem).toBeUndefined();
+		const w = trust.enrolment()!;
+		expect(pageHtml(trust)).not.toContain(w.secret);
+		expect(pageHtml(trust)).toContain('/alta/quitar-todos');
+		expect(pageHtml(trust)).toContain('Dar de alta uno nuevo');
+		trust.showCode();
+		expect(pageHtml(trust)).toContain(trust.code(w));
+	});
+
+	test("all taken out, and Seilide's permission, only with the window open", async () => {
+		const { trust } = await enrolled();
+		trust.setAuto(PLUG, true);
+		expect(trust.removeAll()).toBeNull();
+		expect(trust.clearAuto()).toBe(false);
+		trust.openEnrolment(true);
+		expect(pageHtml(trust)).toContain('Quitar a Seilide el permiso');
+		expect(trust.removeAll()).toHaveLength(1);
+		expect(trust.devices()).toEqual([]);
+		expect(trust.clearAuto()).toBe(true);
+		expect(trust.auto(PLUG)).toBe(false);
+	});
+
+	test('its page: taking one out forgets the rules it signed', async () => {
+		const { altaPage } = await import('./alta.ts');
+		const { trust, d } = await enrolled();
+		const forgotten: string[][] = [];
+		const rules = {
+			signer: () => ({ fp: d.fp, by: 'Móvil', count: 2 }),
+			forgetSigned: (fps: string[]) => (forgotten.push(fps), true)
+		};
+		const port = 19800 + Math.floor(Math.random() * 90);
+		const relay = startRelay({
+			port,
+			upstream: 'ws://127.0.0.1:1/api/enchufe/',
+			key: 'k',
+			trust,
+			log: () => {},
+			fromHome: () => true,
+			page: altaPage(trust, undefined, rules)
+		});
+		const post = (path: string, body: Record<string, string> = {}) =>
+			fetch(`http://127.0.0.1:${port}${path}`, {
+				method: 'POST',
+				body: new URLSearchParams(body),
+				redirect: 'manual'
+			});
+		// Closed: nothing.
+		expect((await post('/alta/quitar', { fp: d.fp })).status).toBe(303);
+		expect(trust.devices()).toHaveLength(1);
+		trust.openEnrolment(true);
+		expect(await (await fetch(`http://127.0.0.1:${port}/alta`)).text()).toContain(
+			'firmó las reglas'
+		);
+		await post('/alta/quitar', { fp: d.fp });
+		expect(trust.devices()).toEqual([]);
+		expect(forgotten).toEqual([[d.fp]]);
 		relay.close();
 	});
 });

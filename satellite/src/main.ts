@@ -708,7 +708,13 @@ const relay =
 				key: process.env.SATELLITE_KEY,
 				trust,
 				log,
-				page: altaPage(trust, passwordGate(process.env.ALTA_CLAVE || null)),
+				page: altaPage(
+					trust,
+					passwordGate(process.env.ALTA_CLAVE || null),
+					// Made below: asked when the page is used.
+					{ signer: () => plugRules.signer(), forgetSigned: (fps) => plugRules.forgetSigned(fps) },
+					log
+				),
 				// Called once a plug is here, after plugRules below exists.
 				guardOf: (id) => plugRules.guard(id),
 				clockOk: () => clockOk()
@@ -761,9 +767,11 @@ function doPlugTasks(tasks: PlugTask[]) {
 			log(
 				task.kind === 'abrir-alta'
 					? `Alta de aparatos: ${enrol.problem ?? `abierta en ${enrol.url ?? 'su página'}`}`
-					: task.kind === 'olvidar'
-						? `Un aparato se va: ${enrol.problem ?? 'quitado'}`
-						: `Alta de un aparato: ${enrol.problem ?? 'hecha'}`
+					: task.kind === 'bloquear'
+						? `Enchufes: ${enrol.problem ?? 'bloqueados'}`
+						: task.kind === 'olvidar'
+							? `Un aparato se va: ${enrol.problem ?? 'quitado'}`
+							: `Alta de un aparato: ${enrol.problem ?? 'hecha'}`
 			);
 			void reportPlugTask(enrol).catch(() => {});
 			continue;

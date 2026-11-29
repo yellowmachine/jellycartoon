@@ -90,10 +90,16 @@
 							onchange();
 						}}>Olvidarlo solo aquí</button
 					>
-					(seguirá en la lista del satélite: quítalo en su página con el alta abierta).
+					(seguirá en la lista del satélite: quítalo en su página, diciéndole «administra los aparatos»).
 				</p>
 			{/if}
 		{/each}
+		<p class="mt-3 text-xs text-zinc-400">
+			¿Has perdido un móvil o una tablet dados de alta? Dile al satélite <b
+				>«bloquea los enchufes»</b
+			>
+			y luego <b>«administra los aparatos»</b>: en su página lo quitas y los desbloqueas.
+		</p>
 	{:else}
 		<p class="mb-3 text-sm text-zinc-300">
 			Los enchufes van por el satélite de casa, que solo obedece a los aparatos dados de alta. Para

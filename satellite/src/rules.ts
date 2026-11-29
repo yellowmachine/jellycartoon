@@ -41,6 +41,13 @@ interface Kept {
 	/** Who: the device's name, or «voz». */
 	by: string;
 	at: string;
+	/**
+	 * The fingerprint of the device that signed the list last (#657): kept through the changes by
+	 * voice, which leave its rules as they are. If it is taken out, its rules go with it.
+	 */
+	signedFp?: string;
+	/** Its name then. */
+	signedBy?: string;
 	guards?: Record<string, PlugGuard>;
 	/** «<rule id>|<key>»: done, not again. */
 	done?: string[];
@@ -129,6 +136,8 @@ export function createRules({ file, trust, orderAgo, ownPlug, log, now = Date.no
 				return { taken: false };
 			let list: { version: number; rules: SatelliteRule[] };
 			let by: string;
+			let signedFp = kept.signedFp;
+			let signedBy = kept.signedBy;
 			if (o.envelope && o.sig) {
 				const c = trust.check(o.envelope, o.sig, ANY_PLUG, { fresh: false });
 				if (!c.ok) return { taken: false, why: c.why };
@@ -138,6 +147,8 @@ export function createRules({ file, trust, orderAgo, ownPlug, log, now = Date.no
 				if (params.version <= kept.version) return { taken: false, why: 'reglas más antiguas' };
 				list = params;
 				by = c.device;
+				signedFp = c.fp;
+				signedBy = c.device;
 			} else {
 				const unsigned = { version: o.version, rules: o.rules };
 				if (!validRules(unsigned)) return { taken: false, why: 'reglas sin sentido' };
@@ -145,6 +156,9 @@ export function createRules({ file, trust, orderAgo, ownPlug, log, now = Date.no
 					list = unsigned;
 					by = 'encargos hechos';
 				} else {
+					// Locked (#657): none new, signed (trust.ts) or not.
+					if (trust.lockedSince())
+						return { taken: false, why: 'los enchufes están bloqueados en el satélite' };
 					if (orderAgo() > VOICE_RULES_MS)
 						return { taken: false, why: 'sin firmar y sin una orden oída aquí' };
 					if (!voiceChangeOk(kept.rules, unsigned.rules, ownPlug))
@@ -158,10 +172,28 @@ export function createRules({ file, trust, orderAgo, ownPlug, log, now = Date.no
 				version: list.version,
 				rules: canonicalRules(list.rules),
 				by,
-				at: new Date(now()).toISOString()
+				at: new Date(now()).toISOString(),
+				...(signedFp ? { signedFp, signedBy } : {})
 			});
 			log(`Reglas de enchufes: versión ${list.version}, ${list.rules.length}, de ${by}`);
 			return { taken: true };
+		},
+		/** Who signed them last, and how many there are now: for its page. */
+		signer: () =>
+			kept.signedFp
+				? { fp: kept.signedFp, by: kept.signedBy ?? '', count: kept.rules.length }
+				: null,
+		/**
+		 * Devices taken out (#657): if one of them signed the list, all of it goes (those added by
+		 * voice too, which cannot be told apart). The version stays: an older list, signed before,
+		 * cannot come back.
+		 */
+		forgetSigned(fps: string[]) {
+			if (!kept.signedFp || !fps.includes(kept.signedFp)) return false;
+			const { signedFp: _fp, signedBy: _by, ...rest } = kept;
+			save({ ...rest, rules: [], by: 'aparato quitado', at: new Date(now()).toISOString() });
+			log(`Reglas de enchufes quitadas: las firmó un aparato que ya no está`);
+			return true;
 		}
 	};
 }

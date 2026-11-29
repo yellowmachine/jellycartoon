@@ -149,11 +149,19 @@ const openings = new Map<string, { satellite: string; url: string | null; until:
 
 /**
  * «Añade un aparato», said to a satellite (#643): it opens its window for five minutes, only if it
- * heard the order itself. Its page's address, for the voice and for Enchufes; or why not.
+ * heard the order itself. Its page's address, for the voice and for Enchufes; or why not. With
+ * `manage` («administra los aparatos», #657), its page shows the devices first, to take some out.
  */
-export async function openEnrolment(familyId: string, satellite: { id: string; name: string }) {
+export async function openEnrolment(
+	familyId: string,
+	satellite: { id: string; name: string },
+	{ manage = false } = {}
+) {
 	try {
-		const done = await tasks.ask(satellite.id, { kind: 'abrir-alta' });
+		const done = await tasks.ask(satellite.id, {
+			kind: 'abrir-alta',
+			...(manage ? { manage: true } : {})
+		});
 		if (done.problem) return { problem: done.problem };
 		const until = done.until ?? Date.now() + 5 * 60_000;
 		openings.set(familyId, { satellite: satellite.name, url: done.url ?? null, until });
@@ -227,6 +235,57 @@ export const deviceEnrolTool: Tool = {
 		parameters: { type: 'object', properties: {}, additionalProperties: false }
 	}
 };
+
+export const deviceManageTool: Tool = {
+	type: 'function',
+	function: {
+		name: 'device_manage',
+		description:
+			'Abre durante cinco minutos la página de este satélite con sus aparatos dados de alta (#657), para quitar uno o todos (un móvil perdido o robado), quitarle a Seilide el permiso de encender y apagar solo, o desbloquear los enchufes: «administra los aparatos», «quita un aparato», «revoca el móvil», «desbloquea los enchufes». Solo dicho a un satélite. Para dar uno de alta, device_enrol.',
+		parameters: { type: 'object', properties: {}, additionalProperties: false }
+	}
+};
+
+export const plugsLockTool: Tool = {
+	type: 'function',
+	function: {
+		name: 'plugs_lock',
+		description:
+			'Bloquea los enchufes en este satélite (#657), para cuando se pierde o roban un móvil o una tablet dados de alta: no acepta ninguna orden firmada, Seilide no los enciende ni apaga por su cuenta y no toma reglas nuevas; los horarios y las reglas que ya tiene siguen. Se desbloquea solo en la página del satélite, en casa (device_manage). «Bloquea los enchufes», «me han robado el móvil», «he perdido la tablet». Solo dicho a un satélite. No es pausar un enchufe (plug_pause).',
+		parameters: { type: 'object', properties: {}, additionalProperties: false }
+	}
+};
+
+/** What `device_manage` did, in words for the model. */
+export async function manageByVoice(
+	familyId: string,
+	satellite: { id: string; name: string }
+): Promise<{ result: string; done: boolean }> {
+	const opened = await openEnrolment(familyId, satellite, { manage: true });
+	if ('problem' in opened) return { result: `No se ha abierto: ${opened.problem}.`, done: false };
+	return {
+		result: `Abierta cinco minutos la página del satélite con sus aparatos${opened.url ? ` (${opened.url})` : ''}: desde un móvil o un ordenador en la wifi de casa (en Seilide, Enchufes tiene el enlace), «Quitar» en el que sea, o «Quitar todos»; ahí también se desbloquean los enchufes. Lo que firmó un aparato quitado se quita con él. Dilo corto, sin leer la dirección.`,
+		done: true
+	};
+}
+
+/** What `plugs_lock` did, in words for the model. */
+export async function lockByVoice(satellite: { id: string; name: string }) {
+	try {
+		const done = await tasks.ask(satellite.id, { kind: 'bloquear' });
+		if (done.problem) return { result: `No se han bloqueado: ${done.problem}.`, done: false };
+		return {
+			result: `Bloqueados los enchufes de este satélite (${satellite.name}): ningún aparato ni Seilide puede encenderlos ni apagarlos hasta desbloquearlos en su página, en casa («administra los aparatos»); los horarios y las reglas que tenía siguen. Si otro satélite también lleva enchufes, hay que decírselo a él. Para quitar el aparato perdido, «administra los aparatos». Dilo corto.`,
+			done: true
+		};
+	} catch (e) {
+		if (!(e instanceof SatelliteSilent)) throw e;
+		return {
+			result: 'No se han bloqueado: el satélite no contesta; puede que esté sin actualizar.',
+			done: false
+		};
+	}
+}
 
 /** What `device_enrol` did, in words for the model. */
 export async function enrolByVoice(

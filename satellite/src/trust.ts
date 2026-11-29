@@ -44,6 +44,11 @@ interface Saved {
 	jobs?: Record<string, number[]>;
 	/** By the Shelly's id: its schedules' signed plan (#651, phase 5), to put back as it ends. */
 	plans?: Record<string, KeptPlan>;
+	/**
+	 * «Bloquea los enchufes» (#657), since then: no signed order, no switching by Seilide alone, no
+	 * new rules; what is kept goes on. Undone only on its page, in the home's wifi.
+	 */
+	locked?: { at: string } | null;
 }
 
 /** Its jobs on a normal day, and what changes them for a while (comun/plug-rules.ts). */
@@ -60,6 +65,10 @@ export const ORDER_SKEW_MS = 2 * 60_000;
 export const ANY_PLUG = Symbol('ningún enchufe');
 const MAX_DEVICES = 50;
 const MAX_NAME = 40;
+
+/** Why, when locked: said by Seilide too. */
+export const LOCKED_WHY =
+	'los enchufes están bloqueados en el satélite: se desbloquean en su página, en la wifi de casa';
 
 export const fingerprint = (spki: string) =>
 	createHash('sha256').update(Buffer.from(spki, 'base64url')).digest('base64url').slice(0, 22);
@@ -108,7 +117,8 @@ export function createTrust(file: string, now: () => number = Date.now) {
 	let saved: Saved = load();
 	const privateKey = createPrivateKey(saved.key.pem);
 	const ownFp = fingerprint(saved.key.spki);
-	let window: { secret: string; until: number } | null = null;
+	/** `manage` (#657): its page shows the devices first, the code only if asked for. */
+	let window: { secret: string; until: number; manage: boolean } | null = null;
 	/** Nonces seen, by when they stop counting: an order is taken once. */
 	const seen = new Map<string, number>();
 
@@ -121,7 +131,8 @@ export function createTrust(file: string, now: () => number = Date.now) {
 					devices: s.devices,
 					auto: s.auto ?? {},
 					jobs: s.jobs ?? {},
-					plans: s.plans ?? {}
+					plans: s.plans ?? {},
+					locked: s.locked ?? null
 				};
 		} catch {
 			// None yet: made now.
@@ -158,10 +169,42 @@ export function createTrust(file: string, now: () => number = Date.now) {
 		spki: saved.key.spki,
 		devices: () => saved.devices,
 		auto: (shellyId: string) => saved.auto[shellyId] === true,
-		/** The window, opened (a new code) for ENROLL_MS. */
-		openEnrolment() {
-			window = { secret: randomBytes(16).toString('base64url'), until: now() + ENROLL_MS };
+		/** How many plugs Seilide may switch by itself. */
+		autoCount: () => Object.values(saved.auto).filter(Boolean).length,
+		/**
+		 * The window, opened (a new code) for ENROLL_MS; `manage` («administra los aparatos», #657),
+		 * its page with the devices first.
+		 */
+		openEnrolment(manage = false) {
+			window = {
+				secret: randomBytes(16).toString('base64url'),
+				until: now() + ENROLL_MS,
+				manage
+			};
 			return window;
+		},
+		/** Its code shown after all, while the window is open: one more device to add. */
+		showCode() {
+			const w = open();
+			if (w) w.manage = false;
+		},
+		/** Since when its plugs are locked (#657); null, they are not. */
+		lockedSince: () => (saved.locked ? saved.locked.at : null),
+		/** Locked: also by voice, as it only takes power away. */
+		lock() {
+			if (!saved.locked) save((s) => ({ ...s, locked: { at: new Date(now()).toISOString() } }));
+		},
+		/** Only while the window is open: whoever opened it is in the room. */
+		unlock() {
+			if (!open()) return false;
+			save((s) => ({ ...s, locked: null }));
+			return true;
+		},
+		/** Seilide may not switch any plug by itself any more: only while the window is open. */
+		clearAuto() {
+			if (!open()) return false;
+			save((s) => ({ ...s, auto: {} }));
+			return true;
 		},
 		enrolment: open,
 		/** What the device pastes: the secret, and the satellite's fingerprint to check its answer. */
@@ -210,6 +253,13 @@ export function createTrust(file: string, now: () => number = Date.now) {
 			if (!open()) return false;
 			save((s) => ({ ...s, devices: s.devices.filter((d) => d.fp !== fp) }));
 			return true;
+		},
+		/** All of them, the same way: their fingerprints, to forget what they signed. */
+		removeAll() {
+			if (!open()) return null;
+			const gone = saved.devices.map((d) => d.fp);
+			save((s) => ({ ...s, devices: [] }));
+			return gone;
 		},
 		/** A device that asked itself to leave, signed: no window needed, only it can. */
 		leave(fp: string) {
@@ -273,6 +323,9 @@ export function createTrust(file: string, now: () => number = Date.now) {
 			}
 			if (!verifies(keyOf(device.spki), text, sig))
 				return { ok: false as const, why: 'la firma no vale' };
+			// Locked (#657): nothing signed is taken, but a device may still leave.
+			if (saved.locked && e.method !== 'Satelite.Olvidar')
+				return { ok: false as const, why: LOCKED_WHY };
 			if (fresh) seen.set(e.nonce, at + 2 * ORDER_SKEW_MS);
 			return {
 				ok: true as const,

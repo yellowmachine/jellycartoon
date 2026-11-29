@@ -159,3 +159,35 @@ describe('las reglas de enchufes del satélite (#651, fase 2)', () => {
 		expect(rules.offer({ version: 3, rules: [] }).taken).toBe(false);
 	});
 });
+
+describe('un aparato perdido o robado (#657)', () => {
+	test('bloqueado: ni firmadas ni por voz; las que tenía, se quedan', async () => {
+		const { trust, rules, sign, heard } = await setup();
+		rules.offer(await sign(1, [termo()]));
+		trust.lock();
+		expect(rules.offer(await sign(2, [termo({ on: true })]))).toMatchObject({ taken: false });
+		heard(1000);
+		expect(
+			rules.offer({ version: 3, rules: [termo(), termo({ id: 2, plug: PLUG })] })
+		).toMatchObject({ taken: false, why: expect.stringContaining('bloqueados') });
+		expect(rules.rules()).toEqual([termo()]);
+	});
+
+	test('quitado el aparato que las firmó, se van con él, también tras cambios por voz', async () => {
+		const { trust, rules, sign, heard } = await setup();
+		rules.offer(await sign(1, [termo()]));
+		const fp = trust.devices()[0]!.fp;
+		heard(1000);
+		expect(rules.offer({ version: 2, rules: [termo(), termo({ id: 2 })] })).toEqual({
+			taken: true
+		});
+		expect(rules.signer()).toEqual({ fp, by: 'Móvil', count: 2 });
+		expect(rules.forgetSigned(['otro'])).toBe(false);
+		expect(rules.forgetSigned([fp])).toBe(true);
+		expect(rules.rules()).toEqual([]);
+		expect(rules.signer()).toBeNull();
+		// The version stays: the old list, signed before, does not come back.
+		expect(rules.version()).toBe(2);
+		expect(rules.offer(await sign(2, [termo()]))).toMatchObject({ taken: false });
+	});
+});

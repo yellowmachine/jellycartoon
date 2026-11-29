@@ -100,7 +100,7 @@ La privada, `cosign.key`, nunca va al repositorio; la pública, `satellite/cosig
 | `WAKE_EARLY_MS`            | `300`               | Con este silencio manda ya lo dicho a oír, sin esperar al final, y contesta antes; `0`, no.                                                                                                                                |
 | `BARGE_IN`                 | `0`                 | `1`: también oye la palabra mientras piensa o contesta, y le corta para oír la nueva orden (#373). Solo con un micrófono que cancele el eco (un reSpeaker XVF3800, con el altavoz en su salida): si no, se oye a sí mismo. |
 | `PLUG_PORT`                | `8790`              | El puerto donde se conectan los enchufes Shelly ([por el satélite](#los-enchufes-por-el-satélite)). En la red de casa; no se publica fuera.                                                                                |
-| `ALTA_CLAVE`               | (vacía)             | Opcional: con ella, su página `/alta` abre el alta de aparatos, como «añade un aparato». Solo en el satélite, nunca en Seilide.                                                                                            |
+| `ALTA_CLAVE`               | (vacía)             | Opcional: con ella, su página `/alta` se abre para administrar los aparatos, como «administra los aparatos». Solo en el satélite, nunca en Seilide.                                                                        |
 | `TZ`                       | `Europe/Madrid`     | Su hora.                                                                                                                                                                                                                   |
 | `COMPOSE_PROFILES`         | (vacío)             | `dns` en uno solo de los satélites: el [DNS de la casa](#el-dns-de-la-casa-adguard-home).                                                                                                                                  |
 
@@ -284,6 +284,18 @@ una orden firmada. Leer el estado baja siempre. Además, como mucho 30 órdenes 
   Enchufes: firma `Satelite.Olvidar` (sin enchufe) y el satélite solo quita al que lo firma.
 - **Cada código, un aparato**: el alta se cierra al usarla, o a los cinco minutos. Para otro, se
   vuelve a pedir. La página de Enchufes enlaza la del satélite, que manda su dirección con el latido.
+- **Un aparato perdido o robado** (#657): «bloquea los enchufes», dicho al satélite, se acepta con
+  la misma condición que el alta (que acabe de oír él mismo una orden), porque solo quita poder.
+  Mientras dura, el satélite no acepta ninguna orden firmada ni reglas nuevas, y Seilide no puede
+  encender ni apagar nada aunque tenga el permiso. Lo que ya tenía (sus horarios y sus reglas) sigue
+  funcionando, y un aparato puede seguir quitándose a sí mismo. Se guarda en `seguridad.json` y
+  sobrevive a un reinicio. Se desbloquea solo en su página, con el alta abierta. Cada satélite
+  tiene su propio bloqueo: si hay dos con enchufes, hay que decírselo a los dos.
+- **«Administra los aparatos»** abre la misma ventana, pero su página enseña primero la lista, con
+  «Quitar», «Quitar todos», «Quitar a Seilide el permiso» y «Desbloquear». El código de alta solo
+  sale con «Dar de alta uno nuevo». La `ALTA_CLAVE` también la abre así. Al quitar el aparato que
+  firmó las reglas, se quitan todas, también las que se añadieron después por voz, porque no se
+  distinguen. La versión no baja, así que una lista firmada antes no puede volver.
 
 Lo que no cubre: el JavaScript de la app lo sirve Seilide. Un Seilide hackeado podría servir uno que
 firme órdenes con la clave del aparato mientras la app está abierta. Por eso los límites los pone
