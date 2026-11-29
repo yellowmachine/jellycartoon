@@ -128,10 +128,15 @@ async function post<T>(path: string, body: Uint8Array | string, type: string): P
 
 /**
  * The answer read aloud by the server's Piper, as a WAV; null if the server said it through
- * Snapcast (Ajustes → Casa), once heard. With `chime`, a timer's «din-don» before it.
+ * Snapcast (Ajustes → Casa), once heard. With `chime`, a timer's «din-don» before it. With
+ * `language`, its own words, said in that language's voice (Seilide's, #647); an answer goes
+ * without, as Seilide knows the language it gave it in.
  */
-export async function speech(text: string, { chime = false } = {}) {
-	const body = JSON.stringify({ text, chime });
+export async function speech(
+	text: string,
+	{ chime = false, language }: { chime?: boolean; language?: string } = {}
+) {
+	const body = JSON.stringify({ text, chime, ...(language ? { language } : {}) });
 	const res = await request('/api/voice/speak', body, 'application/json', SPEECH_TIMEOUT_MS);
 	if (res.status === 204) return null;
 	return new Uint8Array(await res.arrayBuffer());
@@ -229,6 +234,8 @@ export interface Ringing {
 	 * a question of «Compañía» (#469): listened for after it, the answer sent (`answerCompanion`).
 	 */
 	say?: { id: string; text: string; listen?: boolean }[];
+	/** Seilide's (#647): the language it says its own words in (own-words.ts); none, Spanish. */
+	language?: string;
 	/** Seilide's: which voice the family has, for its own phrases (fallback.ts). */
 	voice?: string;
 	/** Seilide's: what it says on hearing its word instead of the beep (fallback.ts); none, the beep. */
@@ -257,11 +264,12 @@ export async function followAlarms(onState: (state: Ringing) => void): Promise<n
 	for (;;) {
 		try {
 			const res = await fetch(`${SERVER_URL}/api/satelite/avisos`, {
-				// What it can do: Seilide asks «Compañía»'s questions (#469) only to those that say so.
+				// What it can do: Seilide asks «Compañía»'s questions (#469) only to those that say so,
+				// and tells its language (#647) to those that say its own words in it.
 				headers: {
 					'x-api-key': KEY!,
 					accept: 'text/event-stream',
-					[SATELLITE_CAN_HEADER]: 'compania'
+					[SATELLITE_CAN_HEADER]: 'compania,idiomas'
 				}
 			});
 			if (!res.ok || !res.body) throw new Error(`${res.status}`);

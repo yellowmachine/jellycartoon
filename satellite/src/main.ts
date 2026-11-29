@@ -35,6 +35,7 @@ import {
 } from './server.ts';
 import { beep, hush, play, speakerName } from './sound.ts';
 import { fallbackFor, greeting, keepFallbacks, sayFallback } from './fallback.ts';
+import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { followSnapserver } from './snapclient.ts';
 import { doPlugTask } from './plugs.ts';
 import { altaPage, doEnrolTask, homeAddress, pageAddress, passwordGate } from './alta.ts';
@@ -671,8 +672,13 @@ if (serverReady)
 		// And what it says on hearing its word, if it changed.
 		const greetingsChanged =
 			(state.greetings ?? []).join('\n') !== (was.greetings ?? []).join('\n');
-		if (state.voice !== was.voice || greetingsChanged || was === firstAlarms)
-			void keepFallbacks(state.voice ?? null, state.greetings ?? []);
+		if (
+			state.voice !== was.voice ||
+			state.language !== was.language ||
+			greetingsChanged ||
+			was === firstAlarms
+		)
+			void keepFallbacks(state.voice ?? null, state.greetings ?? [], state.language);
 		if ('hearing' in state) setHearing(state.hearing ?? null);
 		// Only Seilide says it: a house's satellite keeps the snapclient it has, if any.
 		if ('snapserver' in state)
@@ -799,7 +805,7 @@ async function sayOnce() {
 			said.add(next.id);
 			log(`Dice una vez: ${next.text}`);
 			try {
-				const voice = await speech(next.text, { chime: true });
+				const voice = await speech(next.text, { chime: true, language: alarms.language });
 				if (voice) await play(voice);
 				// A question of «Compañía» (#469): its answer listened for, without the word.
 				if (next.listen && !order) {
@@ -833,12 +839,16 @@ async function ring() {
 	try {
 		while (alarms.play.length && Date.now() - started < RING_MAX_MS) {
 			if (!order && !busy) {
-				const text = `Aviso: ${alarms.play.join(' y ')}.`;
+				const text = ownWords(alarms.language).ringing(alarms.play);
 				const again =
 					said?.text === text && (said.voice || Date.now() - said.failedAt < RING_RETRY_MS);
 				if (!again) {
 					try {
-						said = { text, voice: await speech(text, { chime: true }), failedAt: 0 };
+						said = {
+							text,
+							voice: await speech(text, { chime: true, language: alarms.language }),
+							failedAt: 0
+						};
 					} catch (err) {
 						log(`Sin voz para el aviso: ${err instanceof Error ? err.message : String(err)}`);
 						said = { text, voice: null, failedAt: Date.now() };

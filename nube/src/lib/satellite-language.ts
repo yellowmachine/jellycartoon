@@ -53,6 +53,16 @@ export function answeredLanguages(
 }
 
 /**
+ * What it says on its own (an alarm's notice, a rule's or a plug's, its phrases for when Seilide
+ * cannot) in: the one it answers in; «como le hablen», the first it is spoken to in (Spanish, if
+ * it is one), as these are not said after an order.
+ */
+export const ownLanguage = (
+	heard: SatelliteLanguage[],
+	answer: AnswerLanguage
+): SatelliteLanguage => (answer === 'auto' ? heard[0]! : answer);
+
+/**
  * The language to hear in: the only one it is spoken to in, which hears best; with several,
  * none, for the speech to text to find out (a short order may come out in the wrong one).
  */

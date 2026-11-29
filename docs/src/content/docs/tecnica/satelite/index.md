@@ -136,8 +136,21 @@ habla» es solo del español, porque describe un acento.
 
 Con «Como le hablen», la IA dice en qué idioma contesta (`answer_language`, junto a su respuesta),
 y la respuesta se dice con la voz de ese idioma. Las frases de espera van en el idioma de su última
-respuesta. Lo que Seilide dice por su cuenta (los avisos, «Compañía» y las frases del satélite para
-cuando no hay conexión o saldo) sigue en español, con la voz del español.
+respuesta.
+
+Lo que el satélite dice por su cuenta va en el idioma en que contesta, con su voz. Con «Como le
+hablen», en el primero en que le hablan (el español, si es uno de ellos). Son estas frases:
+
+- el «Aviso: …» de alarmas y temporizadores («Reminder: …», «Rappel : …», «Promemoria: …»);
+- el comienzo de los avisos de las reglas («Aviso para Ana: …»), aunque el texto del aviso va tal
+  como se escribió;
+- los avisos de los enchufes («La lavadora ha terminado»);
+- sus frases para cuando no hay conexión, saldo o voz (`comun/own-words.ts`). Cada satélite las
+  graba otra vez al cambiar de idioma.
+
+Para esto hace falta la imagen del satélite de la versión 2.183 o posterior, que avisa a Seilide con
+`x-satelite-puede: idiomas`. Una anterior lo sigue diciendo todo en español. «Compañía» pregunta
+siempre en español.
 
 ## Con la música de la casa (Snapcast)
 

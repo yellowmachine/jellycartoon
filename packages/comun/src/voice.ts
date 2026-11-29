@@ -1,4 +1,5 @@
 import type { MusicTrack } from 'comun/music.ts';
+import { OWN_WORDS } from './own-words.ts';
 import type { Recipe } from 'comun/recipe.ts';
 import type { LngLat, Place } from 'comun/road.ts';
 
@@ -290,11 +291,10 @@ export const MAX_VOICE_STYLE = 500;
  * Said when the family's AI has no credit left: by Seilide's voice, and kept recorded by each
  * satellite (#296), which cannot have it said then.
  */
-export const SAID_NO_CREDIT =
-	'Se ha acabado el crédito de la inteligencia artificial de la familia. Hay que recargarlo en OpenRouter.';
+export const SAID_NO_CREDIT = OWN_WORDS.es.noCredit;
 
 /** Said when the family's key has expired: as `SAID_NO_CREDIT`, kept recorded by each satellite. */
-export const SAID_KEY_EXPIRED = 'La clave de OpenRouter ha caducado: pon otra en Ajustes';
+export const SAID_KEY_EXPIRED = OWN_WORDS.es.keyExpired;
 
 /** The turns before that are kept: the last exchanges are enough. */
 export const HISTORY_TURNS = 6;

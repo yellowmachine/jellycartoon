@@ -11,6 +11,7 @@ import { inQuietHours } from '../voice/quiet-check.ts';
 import { voiceSettings } from '../voice/settings.ts';
 import { ruleEvent } from '../rule-events.ts';
 import { isPlugKind, PLUG_KINDS, type PlugKind } from '#lib/plugs.ts';
+import type { SatelliteLanguage } from '#lib/satellite-language.ts';
 import { setPlugWatcher } from './plugs.ts';
 import { isSensorDevice } from './shelly.ts';
 import { PlugWatch, SENSOR_SILENT_MS, type CycleEvent, type WatchEvent } from './watch.ts';
@@ -38,19 +39,36 @@ interface Watched {
 
 const watched = new Map<string, Watched>();
 
+/** Said by the satellites in each one's language (#647); the name, as given. */
+type SaidIn = (language: SatelliteLanguage) => string;
+const saidIn =
+	(by: Record<SatelliteLanguage, string>): SaidIn =>
+	(language) =>
+		by[language];
+
 const NOTICES: Record<
 	WatchEvent,
-	(w: Watched) => { title: string; body: string; said: string; urgent?: boolean }
+	(w: Watched) => { title: string; body: string; said: SaidIn; urgent?: boolean }
 > = {
 	done: (w) => ({
 		title: `Ha terminado: ${w.name}`,
 		body: `${w.name} ha acabado.`,
-		said: `${w.name} ha terminado.`
+		said: saidIn({
+			es: `${w.name} ha terminado.`,
+			en: `${w.name} has finished.`,
+			fr: `${w.name} a terminé.`,
+			it: `${w.name} ha finito.`
+		})
 	}),
 	stopped: (w) => ({
 		title: `${w.name} no funciona`,
 		body: `Lleva 3 horas sin gastar nada. Mira si sigue enfriando.`,
-		said: `Atención: ${w.name} lleva tres horas sin funcionar.`,
+		said: saidIn({
+			es: `Atención: ${w.name} lleva tres horas sin funcionar.`,
+			en: `Attention: ${w.name} hasn't been working for three hours.`,
+			fr: `Attention : ${w.name} ne fonctionne plus depuis trois heures.`,
+			it: `Attenzione: ${w.name} non funziona da tre ore.`
+		}),
 		urgent: true
 	}),
 	offline: (w) =>
@@ -58,17 +76,32 @@ const NOTICES: Record<
 			? {
 					title: `${w.name}, sin noticias`,
 					body: 'Lleva más de dos horas sin mandar la temperatura: puede que se haya quedado sin pilas o sin wifi.',
-					said: `${w.name} lleva dos horas sin mandar la temperatura.`
+					said: saidIn({
+						es: `${w.name} lleva dos horas sin mandar la temperatura.`,
+						en: `${w.name} hasn't sent the temperature for two hours.`,
+						fr: `${w.name} n'a pas envoyé la température depuis deux heures.`,
+						it: `${w.name} non manda la temperatura da due ore.`
+					})
 				}
 			: {
 					title: `${w.name}, sin conexión`,
 					body: 'Lleva media hora sin conectar: puede que se haya ido la luz o la wifi en casa.',
-					said: `${w.name} lleva media hora sin conexión.`
+					said: saidIn({
+						es: `${w.name} lleva media hora sin conexión.`,
+						en: `${w.name} has been offline for half an hour.`,
+						fr: `${w.name} est hors ligne depuis une demi-heure.`,
+						it: `${w.name} è offline da mezz'ora.`
+					})
 				},
 	longOn: (w) => ({
 		title: `${w.name} sigue encendido`,
 		body: `Lleva más de ${w.hours === 1 ? 'una hora' : `${w.hours} horas`} encendido.`,
-		said: `${w.name} lleva mucho rato encendido.`
+		said: saidIn({
+			es: `${w.name} lleva mucho rato encendido.`,
+			en: `${w.name} has been on for a long time.`,
+			fr: `${w.name} est allumé depuis longtemps.`,
+			it: `${w.name} è acceso da molto tempo.`
+		})
 	})
 };
 

@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { addDays, dayName, localDay, localTime } from 'comun/agenda.ts';
+import { OWN_WORDS } from 'comun/own-words.ts';
 import { rule } from '#lib/server/db/schema.ts';
 import {
 	agendaBetween,
@@ -935,9 +936,10 @@ async function sayAtHome(k: Kitchen, r: Rule, to: string[]) {
 	const out = await aloud(k, r, to, worldNow(k.familyId));
 	if (!out?.satellites.length) return;
 	const names = r.spec.notice.to === 'personas' ? r.spec.notice.names : [];
+	// Its words as written; the «Aviso para…» in each satellite's language (#647).
 	sayOnSatellites(
 		out.satellites,
-		`${names.length ? `Aviso para ${names.join(' y ')}: ` : 'Aviso: '}${r.spec.notice.text}`
+		(language) => `${OWN_WORDS[language].noticeFor(names)}${r.spec.notice.text}`
 	);
 }
 

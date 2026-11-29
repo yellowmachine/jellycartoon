@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { SatelliteLanguage } from '#lib/satellite-language.ts';
 
 /**
  * What lives only in the server's memory about each satellite of Seilide (#296): its open channel
@@ -27,9 +28,12 @@ export const tellSatellite = nudgeSatellite;
 
 /** Said once (#331): what each satellite is to say, kept a while for it to come and say it. */
 const SAY_MS = 10 * 60_000;
+/** Said as it is, or in each satellite's language (#647, `ownLanguage`). */
+export type SayText = string | ((language: SatelliteLanguage) => string);
+
 interface ToSay {
 	id: string;
-	text: string;
+	text: SayText;
 	until: number;
 	/** Listened for after it, without the word, and the answer sent back (#469). */
 	listen?: boolean;
@@ -41,7 +45,7 @@ const toSay = new Map<string, ToSay[]>();
 /** For these satellites to say once, out loud: told to them at once. */
 export function sayOnSatellites(
 	ids: string[],
-	text: string,
+	text: SayText,
 	{ listen, tag }: { listen?: boolean; tag?: string } = {}
 ) {
 	const until = Date.now() + SAY_MS;
@@ -62,11 +66,15 @@ export function unsay(tag: string) {
 	}
 }
 
-/** What it has still to say, oldest first. */
-export const saysFor = (id: string) =>
+/** What it has still to say, oldest first, in `language`. */
+export const saysFor = (id: string, language: SatelliteLanguage = 'es') =>
 	(toSay.get(id) ?? [])
 		.filter((s) => s.until > Date.now())
-		.map(({ id, text, listen }) => ({ id, text, ...(listen ? { listen } : {}) }));
+		.map(({ id, text, listen }) => ({
+			id,
+			text: typeof text === 'string' ? text : text(language),
+			...(listen ? { listen } : {})
+		}));
 
 /** Said: not again. */
 export function saidOn(id: string, sayId: string) {

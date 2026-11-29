@@ -22,7 +22,7 @@ import {
 import { sseResponse } from '#lib/server/sse.ts';
 import { familyWords, heardPath } from '#lib/server/voice/heard-words.ts';
 import { hearsByHouse } from '#lib/server/voice/settings.ts';
-import { hearingLanguage } from '#lib/satellite-language.ts';
+import { hearingLanguage, ownLanguage, type SatelliteLanguage } from '#lib/satellite-language.ts';
 import {
 	greetingsOf,
 	satelliteVoiceOf,
@@ -33,7 +33,8 @@ import {
 /**
  * A satellite of Seilide's alarms and timers (#296), live, the house's path (its
  * /api/satelite/avisos): what rings where it is (in it or in the whole house), which its wake word
- * stops, and what it says itself; what it is to say once (a rule's notice, #331, `say`); which
+ * stops, and what it says itself; what it is to say once (a rule's notice, #331, `say`), and the
+ * language it says its own words in (`language`, #647, to those that can: `idiomas`); which
  * voice the family has (`voice`, for it to record its own phrases again only when it changes); what
  * it says on hearing its word instead of the beep (`greetings`, none for the beep); the word
  * itself (`wakeWord`, the same for all; none, each its own); and the snapserver it plays from (Ajustes), for its own snapclient, with its name and its id there.
@@ -53,6 +54,7 @@ export const GET: RequestHandler = async ({ request }) => {
 		name: string;
 		snapclientId: string;
 		say: { id: string; text: string; listen?: boolean }[];
+		language?: SatelliteLanguage;
 		voice: string;
 		greetings: string[];
 		wakeWord: string | null;
@@ -61,10 +63,10 @@ export const GET: RequestHandler = async ({ request }) => {
 		plugRules: OfferedPlugRules | null;
 		plugGuards: Record<string, PlugGuard>;
 	};
-	const canAsk = (request.headers.get(SATELLITE_CAN_HEADER) ?? '')
-		.split(',')
-		.map((c) => c.trim())
-		.includes('compania');
+	const can = (request.headers.get(SATELLITE_CAN_HEADER) ?? '').split(',').map((c) => c.trim());
+	const canAsk = can.includes('compania');
+	// Says its own words in its language (#647): before, only in Spanish.
+	const canLanguages = can.includes('idiomas');
 	return sseResponse<State>(request, (listener) => {
 		const send = () =>
 			void Promise.all([
@@ -72,6 +74,7 @@ export const GET: RequestHandler = async ({ request }) => {
 				snapserverOf(k, satellite.id),
 				satelliteVoiceOf(k),
 				// None when the family hears by OpenRouter always: then through here.
+				languagesOf(k, satellite.id).catch(() => null),
 				Promise.all([hearsByHouse(k), familyWords(k), languagesOf(k, satellite.id)])
 					.then(([byHouse, words, { heard }]) =>
 						byHouse
@@ -87,23 +90,26 @@ export const GET: RequestHandler = async ({ request }) => {
 				offeredRulesOf(k, satellite.id).catch(() => null),
 				guardsFor(k, satellite.id).catch(() => ({}))
 			])
-				.then(([ringing, snapserver, voice, hearing, plugRules, plugGuards]) =>
+				.then(([ringing, snapserver, voice, languages, hearing, plugRules, plugGuards]) => {
+					const language =
+						canLanguages && languages ? ownLanguage(languages.heard, languages.answer) : 'es';
 					listener({
 						...ringing,
 						snapserver,
 						name: satellite.name,
 						snapclientId: snapclientIdOf(satellite.id),
-						say: saysFor(satellite.id),
-						// Its own phrases are Seilide's words, in Spanish (#647): Spanish's voice.
-						voice: voiceKey(spokenIn(voice, 'es')),
+						say: saysFor(satellite.id, language),
+						// Its own words in its language (#647), recorded again when its voice changes.
+						...(canLanguages ? { language } : {}),
+						voice: voiceKey(spokenIn(voice, language), language),
 						greetings: greetingsOf(voice),
 						wakeWord: voice.wakeWord,
 						hearing,
 						plugTasks: plugTasksFor(satellite.id),
 						plugRules,
 						plugGuards
-					})
-				)
+					});
+				})
 				.catch((err) => console.warn('[avisos] Para el satélite', err));
 		send();
 		// Its plugs' padlock, pause or long heat changed (#651): again, but only then; their watts
