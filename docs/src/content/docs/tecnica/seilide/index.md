@@ -32,6 +32,13 @@ Varias familias en una sola app, cada una aislada por la seguridad por filas de 
 - **Aviso de entrada desde un aparato nuevo** (#657): al terminar de entrar (después del código, si
   lo hay), un correo si ese navegador no tiene la cookie `seilide-aparato-conocido` de esa cuenta,
   firmada con `BETTER_AUTH_SECRET` (`new-device.ts`). No se manda a las cuentas de los peques.
+- **«Cierra las sesiones de Ana»**, dicho a un satélite (#657), para cuando el móvil robado llevaba
+  también el autenticador: cierra todas las sesiones de esa persona y olvida sus aparatos de
+  confianza (`voice/close-sessions.ts`). Solo desde un satélite, que entra con su clave: la voz del
+  móvil o del coche nunca cuenta como de un satélite, diga lo que diga la casa, así que un ladrón con
+  la sesión abierta no puede usarlo contra el dueño. Antes pregunta, y solo un «sí» dicho al mismo
+  satélite en menos de un minuto lo hace. A esa persona le llega un correo. Cualquiera en casa
+  puede pedirlo para cualquiera de la familia con cuenta: solo quita acceso.
 - **Familias:** todas sus tablas llevan `family_id` y una política de Postgres que solo deja ver y
   tocar las filas de la familia de quien pregunta (`src/lib/server/db/family.schema.ts`). La app
   entra como `nube_app`, un rol que no es el dueño de las tablas, y `withFamily`

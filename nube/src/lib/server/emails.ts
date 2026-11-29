@@ -160,6 +160,18 @@ export function sendNewSignIn(to: string, i: { device: string; ip: string | null
 	});
 }
 
+/** All one's sessions closed by voice, at a satellite at home (#657). */
+export function sendSessionsClosed(to: string, satellite: string) {
+	return sendMail({
+		to,
+		subject: `Se han cerrado tus sesiones de ${NAME}`,
+		html: page([
+			`Alguien en casa ha pedido al satélite «${escape(satellite)}» que cierre todas tus sesiones de ${NAME}. Ya están cerradas en todos tus aparatos: para volver a entrar, tu contraseña y, si lo tienes activado, el código de tu app.`,
+			`Si no lo esperabas, entra y mira en <a href="${ORIGIN}/ajustes?seccion=cuenta#sesiones">Ajustes → Cuenta</a> dónde tienes la sesión abierta.`
+		])
+	});
+}
+
 /** It is done (#315). */
 export function sendAccountDeleted(to: string) {
 	return sendMail({

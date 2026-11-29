@@ -133,6 +133,7 @@ import {
 import { doseText } from 'comun/medication.ts';
 import { languagesOf } from '#lib/server/satellites.ts';
 import { offerSaidRule } from '#lib/server/plugs/satellite-rules.ts';
+import { closeSessionsByVoice, closeSessionsTool } from '#lib/server/voice/close-sessions.ts';
 import {
 	isSatelliteLanguage,
 	languageLine,
@@ -1655,6 +1656,18 @@ async function runTool(
 			if (done) ctx.outcome.done++;
 			return result;
 		}
+		case 'close_sessions': {
+			// Only a satellite (#657): never a phone's voice, which a thief may have.
+			if (!ctx.order.satellite) return 'Solo se cierran diciéndoselo a un satélite, en casa.';
+			const { result, done } = await closeSessionsByVoice(
+				ctx.order.satellite,
+				await familyPeople(ctx.k),
+				args,
+				sameName
+			);
+			if (done) ctx.outcome.done++;
+			return result;
+		}
 		case 'plugs_lock': {
 			if (!ctx.order.satellite) return 'Solo se bloquean diciéndoselo a un satélite, en casa.';
 			const { result, done } = await lockByVoice(ctx.order.satellite);
@@ -2690,6 +2703,7 @@ export async function runVoiceCommand(
 		...(plugs ? [plugSwitchTool, plugPauseTool, plugSkipTool] : []),
 		// Only to a satellite (#643): it opens its own window, and only having heard it.
 		...(plugs && satellite ? [deviceEnrolTool, deviceManageTool, plugsLockTool] : []),
+		...(satellite ? [closeSessionsTool] : []),
 		...(companion ? [companionAwayTool] : []),
 		...(callable.length ? [callTool(callable), shareLocationTool(callable)] : []),
 		...(k.userId && !satellite && sharing(k.userId) ? [stopSharingTool] : []),
