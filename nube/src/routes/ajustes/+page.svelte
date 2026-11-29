@@ -37,6 +37,7 @@
 	import FuenteJuegos from './FuenteJuegos.svelte';
 	import AparatosMensajes from './AparatosMensajes.svelte';
 	import Coches from './Coches.svelte';
+	import CodigosRecuperacion from './CodigosRecuperacion.svelte';
 	import Resumen from './Resumen.svelte';
 	import CargosQueVienen from './CargosQueVienen.svelte';
 	import Peso from './Peso.svelte';
@@ -1081,9 +1082,7 @@
 						Tus códigos de recuperación nuevos, uno por cada vez sin el móvil. Los de antes ya no
 						valen. Guárdalos fuera del móvil (en papel, o en otro aparato):
 					</p>
-					<ul class="mb-4 grid grid-cols-2 gap-1 font-mono text-sm text-amber-300 select-all">
-						{#each form.newBackupCodes as code (code)}<li>{code}</li>{/each}
-					</ul>
+					<CodigosRecuperacion codes={[form.newBackupCodes ?? []].flat()} />
 				{/if}
 				<p class="mb-2 text-sm text-zinc-400">
 					Para generar códigos de recuperación nuevos o quitarla: tu contraseña y el código de ahora
@@ -1120,9 +1119,7 @@
 				<p class="mb-2 text-sm">
 					2. Guarda estos códigos de recuperación, uno por cada vez sin el móvil:
 				</p>
-				<ul class="mb-4 grid grid-cols-2 gap-1 font-mono text-sm text-amber-300 select-all">
-					{#each form.backupCodes as code (code)}<li>{code}</li>{/each}
-				</ul>
+				<CodigosRecuperacion codes={[form.backupCodes ?? []].flat()} />
 				<p class="mb-2 text-sm">3. Escribe el código que da ahora la app:</p>
 				<form
 					method="post"
