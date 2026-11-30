@@ -7,7 +7,9 @@ import { isKidAccount } from '#lib/server/kids.ts';
 import { addWebNote } from '#lib/server/notes.ts';
 import { subscribe, userPodcasts } from '#lib/server/podcasts/podcasts.ts';
 import { linkKinds } from '#lib/server/shared-link.ts';
-import { linkOrder } from '#lib/shared-link.ts';
+import { isLightCompany, linkOrder } from '#lib/shared-link.ts';
+import { readTariffOfferText } from '#lib/server/expenses/receipt.ts';
+import { offerFieldsFromAnswer } from '#lib/server/energy/offer-parse.ts';
 import {
 	addWish,
 	linkOf,
@@ -81,8 +83,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			canWish: people.some((p) => p.writes),
 			canNote: !kid
 		}),
-		/** «Analizar con IA»: the grown-ups', with the family's key. */
+		/** «Analizar con IA», and a light offer to Simulación: the grown-ups', with the family's key. */
 		ai: Boolean(read) && !kid && Boolean(await openRouterKey(k)),
+		/** A light company's (a phone's share brings no text): to read it in Simulación by a screenshot. */
+		lightCompany: !kid && isLightCompany(new URL(link).hostname.replace(/^www\./, '')),
 		/** Mensajes is the grown-ups' (#551). */
 		messages: !kid
 	};
@@ -99,6 +103,29 @@ export const actions: Actions = {
 		const read = await analyzeWish(await kitchenOf(userId), text);
 		if ('problem' in read) return fail(503, { message: read.problem });
 		return { analysis: read };
+	},
+	/**
+	 * «Calcularla en Energía»: a light offer's page, its text from the bookmark, read by the AI into
+	 * Simulación's offer A, calculated with the family's bills. Nothing kept.
+	 */
+	offer: async ({ request, locals }) => {
+		const userId = locals.user!.id;
+		if (await isKidAccount(userId)) return fail(403, { message: 'Esto es de los mayores' });
+		const text = (await request.formData()).get('pagina');
+		if (typeof text !== 'string' || !text.trim() || text.length > 2 * MAX_PAGE_TEXT)
+			return fail(400, { message: 'No ha llegado el texto de la página' });
+		let fields: Record<string, string>;
+		try {
+			fields = offerFieldsFromAnswer(
+				await readTariffOfferText(await kitchenOf(userId), text),
+				'a_'
+			);
+		} catch (err) {
+			return fail(502, {
+				message: err instanceof Error ? err.message : 'La IA no ha podido leer la oferta'
+			});
+		}
+		redirect(303, `/enchufes/simulacion?${new URLSearchParams(fields)}#resultados`);
 	},
 	/** «Suscribirme» (#633): followed in Radio → Podcasts; already, the same. */
 	podcast: async ({ request, locals }) => {

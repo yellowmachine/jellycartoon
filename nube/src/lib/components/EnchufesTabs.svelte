@@ -1,12 +1,18 @@
 <script lang="ts">
-	/** Energía's views (#396, #508, #513): the plugs, what they use, the temperature, what is to come. */
-	let { current }: { current: 'enchufes' | 'consumo' | 'temperatura' | 'prevision' } = $props();
+	/**
+	 * Energía's views (#396, #508, #513): the plugs, what they use, the temperature, what is to come,
+	 * and what the light bills would have been with another tariff (#232).
+	 */
+	let {
+		current
+	}: { current: 'enchufes' | 'consumo' | 'temperatura' | 'prevision' | 'simulacion' } = $props();
 
 	const TABS = [
 		{ id: 'enchufes', href: '/enchufes', label: 'Enchufes' },
 		{ id: 'consumo', href: '/enchufes/consumo', label: 'Consumo' },
 		{ id: 'temperatura', href: '/enchufes/temperatura', label: 'Temperatura' },
-		{ id: 'prevision', href: '/enchufes/prevision', label: 'Previsión' }
+		{ id: 'prevision', href: '/enchufes/prevision', label: 'Previsión' },
+		{ id: 'simulacion', href: '/enchufes/simulacion', label: 'Simulación' }
 	] as const;
 </script>
 

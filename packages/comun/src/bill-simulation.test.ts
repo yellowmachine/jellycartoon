@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { parseBillDetails } from './bills.ts';
-import { offerFromBill, simulate, simulateBill, type SimBill } from './bill-simulation.ts';
+import {
+	highestDemand,
+	offerFromBill,
+	promoShare,
+	simulate,
+	simulateBill,
+	type SimBill
+} from './bill-simulation.ts';
 
 /** Pepeenergy, September 2026, «Precio estable», 2.0TD: 83,09 € paid. */
 const SEPT: SimBill = {
@@ -83,5 +90,66 @@ describe('¿Y si…?', () => {
 		expect(sim.year.offers[0]).toBe(
 			sim.bills[0]!.offers[0]!.cents! + sim.bills[1]!.offers[0]!.cents!
 		);
+	});
+});
+
+describe('¿Y si…? with what the companies play with', () => {
+	const periods = {
+		name: 'Tres periodos',
+		energy: { kind: 'periodos' as const, P1: 0.25, P2: 0.18, P3: 0.12 },
+		powerPrice: { P1: 0.075902, P2: 0.0019875 },
+		power: null,
+		monthlyFee: 0
+	};
+
+	test('moving punta to valle: cheaper by periods, the same with one price', () => {
+		const before = simulateBill(SEPT, periods).cents!;
+		const after = simulateBill(SEPT, periods, { shift: 50 }).cents!;
+		// 45,5 kWh from 0,25 to 0,12 €: 5,915 € of energy, with its taxes.
+		expect(Math.abs(before - after - 5.915 * 1.051127 * 1.21 * 100)).toBeLessThanOrEqual(1);
+		const own = offerFromBill(SEPT)!;
+		expect(simulateBill(SEPT, own, { shift: 50 })).toEqual(simulateBill(SEPT, own));
+	});
+
+	test('a promotion: off the energy of the months it lasts, as if taken at the year’s start', () => {
+		const oct = { ...SEPT, id: 3, periodStart: '2026-10-01', periodEnd: '2026-10-31' };
+		const offer = { ...periods, promo: { percent: 20, months: 1 } };
+		const sim = simulate([oct, SEPT], [periods, offer]);
+		expect(sim.year.withPromo[0]).toBeNull();
+		const full = simulateBill(SEPT, offer).cents!;
+		const off = simulateBill(SEPT, offer, { discount: 0.2 }).cents!;
+		expect(off).toBeLessThan(full);
+		// September is the first month; October, already without it.
+		expect(sim.year.withPromo[1]).toBe(off + simulateBill(oct, offer).cents!);
+		expect(sim.year.offers[1]).toBe(full + simulateBill(oct, offer).cents!);
+	});
+
+	test('the share of a bill in a promotion, by days', () => {
+		expect(promoShare(SEPT, '2026-09-01', 1)).toBe(1);
+		expect(
+			promoShare({ periodStart: '2026-09-16', periodEnd: '2026-10-15' }, '2026-08-01', 2)
+		).toBe(0.5);
+		expect(promoShare(SEPT, '2026-06-01', 3)).toBe(0);
+	});
+
+	test('the highest power demanded: by period, or one for both', () => {
+		const said = (maxPower: { name: string; value: number }[]) => ({
+			...SEPT,
+			details: parseBillDetails({ ...SEPT.details, maxPower })
+		});
+		expect(highestDemand([SEPT])).toBeNull();
+		expect(
+			highestDemand([
+				said([
+					{ name: 'P1', value: 2.9 },
+					{ name: 'P2', value: 1.2 }
+				]),
+				said([{ name: 'P1 (Punta)', value: 3.1 }])
+			])
+		).toEqual({ P1: 3.1, P2: 1.2 });
+		expect(highestDemand([said([{ name: 'Maxímetro', value: 2.5 }])])).toEqual({
+			P1: 2.5,
+			P2: 2.5
+		});
 	});
 });

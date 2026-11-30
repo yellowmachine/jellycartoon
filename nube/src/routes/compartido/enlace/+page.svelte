@@ -13,6 +13,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
+	import { looksLikeLightOffer } from '#lib/shared-link.ts';
 	import { field, primary, secondary, select } from '#lib/styles.ts';
 	import Espera from '#lib/components/Espera.svelte';
 	import type { WishAnalysis } from '#lib/server/wish-analysis.ts';
@@ -123,11 +124,17 @@
 		closing = setTimeout(() => void goto(list), 400);
 	}
 	const card = 'rounded-lg border p-4 flex flex-col gap-3';
+
+	/** A light offer, from its site or its text: first, to calculate it with the bills. */
+	const lightOffer = $derived(
+		(data.ai && pageText !== null && looksLikeLightOffer(host, pageText)) || data.lightCompany
+	);
+	let readingOffer = $state(false);
 </script>
 
 <svelte:head><title>Enlace compartido</title></svelte:head>
 
-{#if analyzing}<Espera>La IA está leyendo la página…</Espera>{/if}
+{#if analyzing || readingOffer}<Espera>La IA está leyendo la página…</Espera>{/if}
 
 {#if kept}
 	{@const list = kept.list}
@@ -237,6 +244,40 @@
 {#if form?.message}<p class="mb-4 text-sm text-red-400" role="alert">{form.message}</p>{/if}
 
 <div class="flex flex-col gap-4">
+	{#if lightOffer}
+		<div class="{card} border-amber-500/60 bg-amber-500/5">
+			<h2 class="flex items-center gap-2 font-semibold">
+				<SectionIcon name="enchufes" class="h-6 w-6" />Es una oferta de luz
+			</h2>
+			{#if data.ai && pageText}
+				<form
+					method="post"
+					action="?/offer"
+					use:enhance={() => {
+						readingOffer = true;
+						return async ({ update }) => {
+							await update();
+							readingOffer = false;
+						};
+					}}
+				>
+					<input type="hidden" name="pagina" value={pageText} />
+					<button class={primary} disabled={readingOffer}>Calcularla con mis facturas</button>
+					<p class="mt-1 text-xs text-zinc-400">
+						La IA lee sus precios en el texto de la página y se abre Energía → Simulación con ella,
+						para ver lo que habrías pagado el último año. Compruébalos allí.
+					</p>
+				</form>
+			{:else}
+				<div>
+					<a href="/enchufes/simulacion" class="inline-block {primary}">Abrir la Simulación</a>
+					<p class="mt-1 text-xs text-zinc-400">
+						Haz una captura de la oferta y, allí, «📷 Leer la oferta»: la IA rellena sus precios.
+					</p>
+				</div>
+			{/if}
+		</div>
+	{/if}
 	{#each data.order as place (place)}
 		{#if place === 'deseos'}
 			<form

@@ -117,6 +117,13 @@
 	let editing = $state<Editing | null>(null);
 	/** The form, at the top of the page: brought into view when an expense down the list opens in it. */
 	let editForm = $state<HTMLElement>();
+	/** «Guardar», where a read one is taken to: all filled in, what is left is to save it. */
+	let saveButton = $state<HTMLButtonElement>();
+	/** The total on «Guardar», as it will be saved: « · 23,45 €», nothing while not valid. */
+	function totalOnButton(text: string) {
+		const cents = parseEuros(text);
+		return cents === null ? '' : ` · ${euros(cents)}`;
+	}
 	let problem = $state<string | null>(null);
 	/** What went wrong on one of the list (its id) or in the fixed one's form: said there. */
 	let problemAt = $state<{ at: number | 'fijo'; text: string } | null>(null);
@@ -354,11 +361,12 @@
 			merge: into ? null : draft.merge,
 			income: !into && draft.income === true
 		};
-		if (!into) return;
-		onFixed(into);
-		// Opened from down the list: the form, up there.
+		if (into) onFixed(into);
+		// Everything filled in: down to «Guardar», with the total on it, to check and save.
 		await tick();
-		editForm?.scrollIntoView({ block: 'start' });
+		// Unless it looks like an income: its question, at the top of the form, comes first.
+		if (editing.income) editForm?.scrollIntoView({ block: 'start' });
+		else saveButton?.scrollIntoView({ block: 'center' });
 	}
 
 	/**
@@ -1079,13 +1087,12 @@
 							value={asInput && 'expense' in asInput ? JSON.stringify(asInput.expense) : ''}
 						/>
 						<button
+							bind:this={saveButton}
 							class="{button} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400"
 							disabled={saving}
 							>{saving
 								? 'Guardando…'
-								: e.repeated && !e.gathers
-									? 'Guardar igual'
-									: 'Guardar'}</button
+								: `${e.repeated && !e.gathers ? 'Guardar igual' : 'Guardar'}${totalOnButton(e.total)}`}</button
 						>
 						<button type="button" class="{button} hover:bg-zinc-800" onclick={cancel}
 							>Cancelar</button

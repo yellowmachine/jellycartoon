@@ -32,3 +32,4 @@ vite.config.ts.timestamp-*
 # WUD's copies of the database before each update (compose.prod.yaml).
 /update-backups
 /tmp
+radio-aviso.txt

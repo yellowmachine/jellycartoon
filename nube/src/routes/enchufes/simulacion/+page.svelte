@@ -1,14 +1,20 @@
 <script lang="ts">
-	import ExpenseTabs from '#lib/components/ExpenseTabs.svelte';
+	import EnchufesTabs from '#lib/components/EnchufesTabs.svelte';
+	import Espera from '#lib/components/Espera.svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { billDays } from 'comun/bills.ts';
+	import { smallerPhoto } from 'comun/receipt-photo.ts';
 	import { euros } from 'comun/expenses.ts';
 	import type { TariffOffer } from 'comun/bill-simulation.ts';
 	import { primary, select } from '#lib/styles.ts';
 	import type { PageProps } from './$types';
 
 	/**
-	 * «¿Y si…?» (#232): each light bill with the tariff it says and with up to two typed in, and the
-	 * last year's sums (bill-simulation.ts).
+	 * Energía → Simulación (#232, «¿Y si…?» in Dinero before): each light bill with the tariff it
+	 * says and with up to two typed in or read from the offer, what the companies play with (a
+	 * promotion, the power, a monthly fee) and moving punta to valle; the last year's sums
+	 * (bill-simulation.ts).
 	 */
 	let { data }: PageProps = $props();
 	const sim = $derived(data.simulation);
@@ -51,25 +57,69 @@
 	let kinds = $state<Record<string, string>>({});
 	const kindOf = (prefix: string) => kinds[prefix] ?? (asked[`${prefix}tipo`] || 'fijo');
 
+	/** The power an offer asks for, under what the bills say was demanded: it would have tripped. */
+	function trips(offer: TariffOffer) {
+		const d = data.demand;
+		if (!offer.power || !d) return null;
+		const over = (['P1', 'P2'] as const).filter((p) => d[p] !== null && offer.power![p] < d[p]!);
+		return over.length ? Math.max(...over.map((p) => d[p]!)) : null;
+	}
+
+	/** «📷 Leer la oferta»: what the AI reads in it, into that offer's fields, and calculated. */
+	let reading = $state(false);
+	let readProblem = $state<string | null>(null);
+	async function readOffer(prefix: string, input: HTMLInputElement) {
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		reading = true;
+		readProblem = null;
+		const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+		const body = new FormData();
+		body.set(
+			'fichero',
+			isPdf ? file : await smallerPhoto(file),
+			isPdf ? 'oferta.pdf' : 'oferta.jpg'
+		);
+		body.set('oferta', prefix);
+		const res = await fetch('/enchufes/simulacion/leer', { method: 'POST', body }).catch(
+			() => null
+		);
+		const read = await res?.json().catch(() => null);
+		reading = false;
+		if (!res?.ok) return void (readProblem = read?.message ?? 'Sin conexión');
+		const q = new URLSearchParams(page.url.search);
+		for (const key of [...q.keys()]) if (key.startsWith(prefix)) q.delete(key);
+		for (const [key, v] of Object.entries(read as Record<string, string>)) q.set(key, v);
+		delete kinds[prefix];
+		await goto(`?${q}`, { reset: false });
+		document.getElementById('resultados')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	}
+
+	/** The slider: what was calculated, until it is moved. */
+	let shift = $derived(data.shift);
+
 	const input =
 		'w-full rounded-md border-zinc-700 bg-zinc-900 py-1 text-sm text-zinc-100 focus:border-amber-400 focus:ring-amber-400';
 </script>
 
 <svelte:head>
-	<title>¿Y si…? · Facturas · Seilide</title>
+	<title>Simulación · Energía · Seilide</title>
 </svelte:head>
 
-<ExpenseTabs current="facturas" />
+{#if reading}<Espera>Leyendo la oferta…</Espera>{/if}
+
+<EnchufesTabs current="simulacion" />
 
 <div class="mx-auto max-w-3xl">
-	<p class="mb-2 text-sm">
-		<a href="/gastos/facturas" class="text-zinc-400 hover:text-white">← Facturas</a>
-	</p>
 	<h1 class="mb-1 text-2xl font-bold">¿Y si…?</h1>
 	<p class="mb-6 text-sm text-zinc-400">
-		Cuánto habrías pagado de luz con otra tarifa, con lo que dicen tus facturas: lo consumido (en
-		punta, llano y valle) y la potencia contratada, con el contador, el bono social y los impuestos.
-		Pon los precios de una oferta sin impuestos, como vienen en las comparativas.
+		Cuánto habrías pagado de luz con otra tarifa, con lo que dicen tus <a
+			href="/gastos/facturas?tipo=Luz"
+			class="text-amber-400 hover:underline">facturas</a
+		>: lo consumido (en punta, llano y valle) y la potencia contratada, con el contador, el bono
+		social y los impuestos. Pon los precios de una oferta sin impuestos, como vienen en las
+		comparativas, o haz una foto o una captura de la oferta y la IA los rellena.
 	</p>
 
 	{#if !sim.bills.length}
@@ -104,6 +154,18 @@
 			{#each ['a_', 'b_'] as prefix (prefix)}
 				<fieldset class="space-y-2 rounded-lg border border-zinc-800 p-4 text-sm">
 					<legend class="px-1 font-semibold">{prefix === 'a_' ? 'Oferta A' : 'Oferta B'}</legend>
+					{#if data.canRead}
+						<label
+							class="inline-flex cursor-pointer items-center rounded-md bg-zinc-800 px-3 py-1.5 text-sm hover:bg-zinc-700"
+							>📷 Leer la oferta
+							<input
+								type="file"
+								accept="image/*,application/pdf,.pdf"
+								class="sr-only"
+								onchange={(e) => readOffer(prefix, e.currentTarget)}
+							/></label
+						>
+					{/if}
 					<input
 						name="{prefix}nombre"
 						value={value(`${prefix}nombre`)}
@@ -206,19 +268,63 @@
 								inputmode="decimal"
 								value={value(`${prefix}cuota`)}
 								placeholder="0"
+								title="De la tarifa, y de lo que venden con ella: un mantenimiento, un seguro"
+								class={input}
+							/></label
+						>
+					</div>
+					<div class="grid grid-cols-3 items-end gap-2">
+						<label class="col-span-2 text-xs text-zinc-400"
+							>Promoción: % menos en la energía
+							<input
+								name="{prefix}promo"
+								inputmode="decimal"
+								value={value(`${prefix}promo`)}
+								placeholder="0"
+								class={input}
+							/></label
+						>
+						<label class="text-xs text-zinc-400"
+							>Los primeros meses
+							<input
+								name="{prefix}meses"
+								inputmode="numeric"
+								value={value(`${prefix}meses`)}
+								placeholder="12"
 								class={input}
 							/></label
 						>
 					</div>
 				</fieldset>
 			{/each}
-			<div class="sm:col-span-2">
+			<fieldset class="space-y-2 rounded-lg border border-zinc-800 p-4 text-sm sm:col-span-2">
+				<legend class="px-1 font-semibold">Mover consumo al valle</legend>
+				<label class="flex items-center gap-3">
+					<input
+						type="range"
+						name="mover"
+						min="0"
+						max="100"
+						step="5"
+						bind:value={shift}
+						class="flex-1 accent-amber-500"
+					/>
+					<span class="w-12 text-right tabular-nums">{shift} %</span>
+				</label>
+				<p class="text-xs text-zinc-500">
+					Lo que gastas en punta (de 10 a 14 y de 18 a 22 entre semana) que pasarías al valle (de
+					noche y los fines de semana): la lavadora, el lavavajillas, el termo. Solo cambia las
+					tarifas por periodos: con un precio fijo, el kWh cuesta lo mismo a cualquier hora.
+				</p>
+			</fieldset>
+			<div class="flex flex-wrap items-center gap-3 sm:col-span-2">
 				<button class={primary}>Calcular</button>
+				{#if readProblem}<span class="text-sm text-red-400">{readProblem}</span>{/if}
 			</div>
 		</form>
 
 		{#if data.offers.length}
-			<section class="mb-8">
+			<section class="mb-8 scroll-mt-[calc(var(--header-h,0px)+1rem)]" id="resultados">
 				<h2 class="mb-2 font-semibold">El último año</h2>
 				<p class="mb-3 text-sm text-zinc-400">
 					{sim.year.bills}
@@ -241,9 +347,40 @@
 							{:else if total === null}
 								<span class="text-xs text-zinc-500">alguna factura no dice lo necesario</span>
 							{/if}
+							{#if sim.year.withPromo[i] != null && offer.promo}
+								{@const promo = sim.year.withPromo[i]!}
+								{@const pd = diff(promo, sim.year.offers[ownIndex] ?? null)}
+								<span class="mt-2 block text-xs text-zinc-400"
+									>El primer año, con el {offer.promo.percent} % {offer.promo.months}
+									{offer.promo.months === 1 ? 'mes' : 'meses'}:
+									<span class="text-zinc-200 tabular-nums">{euros(promo)}</span>{#if pd}, <span
+											class={pd.cheaper ? 'text-green-400' : 'text-amber-400'}>{pd.text}</span
+										>{/if}. Después, lo de arriba.</span
+								>
+							{/if}
+							{#if trips(offer) !== null}
+								{@const kw = trips(offer)!}
+								<span class="mt-2 block text-xs text-amber-400"
+									>⚠ Tus facturas dicen que llegaste a {price(kw, 2)} kW: con {price(
+										offer.power!.P1,
+										2
+									)} y {price(offer.power!.P2, 2)} kW habría saltado la luz alguna vez.</span
+								>
+							{/if}
 						</li>
 					{/each}
 				</ul>
+				{#if data.ownUnmoved !== null && sim.year.offers[ownIndex] != null}
+					{@const saved = data.ownUnmoved - sim.year.offers[ownIndex]!}
+					<p class="mt-3 text-sm text-zinc-400">
+						Con tu tarifa, mover el {data.shift} % de la punta al valle te ahorra
+						<span class="text-green-400">{euros(saved)}</span> al año.
+					</p>
+				{:else if data.shift}
+					<p class="mt-3 text-sm text-zinc-400">
+						Con el {data.shift} % movido al valle en las tarifas por periodos.
+					</p>
+				{/if}
 			</section>
 
 			<section class="mb-8 overflow-x-auto">
