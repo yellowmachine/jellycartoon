@@ -32,3 +32,42 @@ export function linkOrder(is: {
 					: 'receta';
 	return [first, ...LINK_PLACES.filter((p) => p !== first)].filter((p) => can[p]);
 }
+
+/**
+ * Spanish light companies' sites (Energía → Simulación): one of theirs, maybe an offer. Each by the
+ * end of its address, so its subdomains too.
+ */
+const LIGHT_COMPANIES = [
+	'iberdrola.es',
+	'endesa.com',
+	'naturgy.es',
+	'totalenergies.es',
+	'repsol.es',
+	'octopusenergy.es',
+	'holaluz.com',
+	'somenergia.coop',
+	'pepeenergy.com',
+	'lucera.es',
+	'imaginaenergia.com',
+	'factorenergia.com',
+	'audaxrenovables.es',
+	'energiaxxi.com',
+	'curenergia.es',
+	'eniplenitude.es',
+	'nexusenergia.com',
+	'ganaenergia.com',
+	'aldroenergia.com',
+	'visalia.es',
+	'podoenergia.com',
+	'escandinavaelectricidad.es',
+	'bassols.es'
+];
+
+export const isLightCompany = (host: string) =>
+	LIGHT_COMPANIES.some((d) => host === d || host.endsWith(`.${d}`));
+
+/** A light offer: from a company's site, or a page that gives prices per kWh and the power's. */
+export function looksLikeLightOffer(host: string, text: string | null) {
+	if (isLightCompany(host)) return true;
+	return Boolean(text && /kWh/i.test(text) && /potencia/i.test(text) && /€/.test(text));
+}

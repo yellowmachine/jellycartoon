@@ -5,7 +5,7 @@
 
 	/**
 	 * «📥 A Seilide» (#586, #633): the computer's bookmark, for any page. A shop's product to the
-	 * wishes, a recipe, a podcast, a note to read later, or sent to someone: «¿Qué hago con este
+	 * wishes, a recipe, a podcast, a light offer to Simulación, a note to read later, or sent to someone: «¿Qué hago con este
 	 * enlace?» asks, the likeliest first. On a phone, sharing the link with Seilide does the same.
 	 */
 </script>
@@ -19,8 +19,9 @@
 		<p class="mb-3 text-sm text-zinc-400">
 			Arrastra este botón a la barra de marcadores. En cualquier web, púlsalo y Seilide te pregunta
 			qué hacer con ella: un producto, a la lista de deseos (con su nombre, foto, precio y envío,
-			también en Amazon); una receta, a Recetas; un podcast, suscribirte; cualquier otra, guardarla
-			en Notas para leerla luego, o mandársela a alguien.
+			también en Amazon); una receta, a Recetas; un podcast, suscribirte; una oferta de luz,
+			calcularla con tus facturas en Energía → Simulación; cualquier otra, guardarla en Notas para
+			leerla luego, o mandársela a alguien.
 		</p>
 		<!-- Its text is the bookmark's name: a bookmark of code has no icon of its own, so the emoji
 		is what tells it apart in the bar. -->
@@ -64,8 +65,8 @@
 					Este lee el nombre, la foto, el precio, el envío y la dirección de la página, si tiene una
 					receta y el feed de su podcast, y abre Seilide con ellos. También recoge el texto visible
 					del producto y las opciones elegidas (nunca lo que escribes), que no salen de tu ordenador
-					si no pulsas «Analizar con IA». Su código se puede ver con el botón derecho sobre el
-					marcador → Editar.
+					si no pulsas «Analizar con IA» o, en una oferta de luz, «Calcularla con mis facturas». Su
+					código se puede ver con el botón derecho sobre el marcador → Editar.
 				</li>
 			</ul>
 		</div>

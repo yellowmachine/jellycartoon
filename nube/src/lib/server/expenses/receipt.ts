@@ -172,6 +172,16 @@ export function readTariffOffer(k: Kitchen, file: Buffer, mime: string) {
 	return readDocument(k, file, mime, OFFER_PROMPT, OFFER_SCHEMA, OFFER);
 }
 
+/** A light offer's web page, as the computer's bookmark took its text («📥 A Seilide»). */
+export function readTariffOfferText(k: Kitchen, text: string) {
+	return read(k, {
+		prompt: `${OFFER_PROMPT}\n\nEl texto de la página de la oferta:\n\n${text}`,
+		schema: OFFER_SCHEMA,
+		image: null,
+		...OFFER
+	});
+}
+
 /** A PDF by its text, without what identifies the family; a scanned one or a picture, as an image. */
 async function readDocument(
 	k: Kitchen,
