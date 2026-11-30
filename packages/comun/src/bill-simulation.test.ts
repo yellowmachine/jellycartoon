@@ -152,4 +152,17 @@ describe('¿Y si…? with what the companies play with', () => {
 			P2: 2.5
 		});
 	});
+
+	test('appliances to valle: as much as the bill has, before the slider', () => {
+		const before = simulateBill(SEPT, periods).cents!;
+		const moved = simulateBill(SEPT, periods, { toValley: { P1: 10, P2: 6 } }).cents!;
+		// 10 kWh from 0,25 and 6 from 0,18 to 0,12 €: 1,66 € of energy, with its taxes.
+		expect(Math.abs(before - moved - 1.66 * 1.051127 * 1.21 * 100)).toBeLessThanOrEqual(1);
+		// More than the bill has in punta: only what it has (91 kWh).
+		expect(simulateBill(SEPT, periods, { toValley: { P1: 500, P2: 0 } })).toEqual(
+			simulateBill(SEPT, periods, { shift: 100 })
+		);
+		const sim = simulate([SEPT], [periods], { shift: 0, toValley: () => ({ P1: 10, P2: 6 }) });
+		expect(sim.year.offers[0]).toBe(moved);
+	});
 });

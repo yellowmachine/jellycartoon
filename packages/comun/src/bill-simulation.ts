@@ -39,12 +39,18 @@ export interface Promo {
  */
 export interface Scenario {
 	shift: number;
+	/**
+	 * The kWh of punta and llano that go to valle in a bill (the appliances moved, from their plugs):
+	 * as much as the bill has. Before `shift`, which takes from what is left.
+	 */
+	toValley?: (bill: SimBill) => { P1: number; P2: number } | null;
 }
 
 /** In each bill: the scenario, and how much is taken off the energy (0 to 1), by a promotion. */
 export interface BillOptions {
 	shift?: number;
 	discount?: number;
+	toValley?: { P1: number; P2: number } | null;
 }
 
 /** The meter's rent, € a day (Orden ITC/3860/2007), and the bono social, € a month: regulated. */
@@ -96,7 +102,7 @@ function byPeriod(list: BillPeriod[], need: readonly string[]) {
 export function simulateBill(
 	bill: SimBill,
 	offer: TariffOffer,
-	{ shift = 0, discount = 0 }: BillOptions = {}
+	{ shift = 0, discount = 0, toValley = null }: BillOptions = {}
 ): SimResult {
 	const days = billDays(bill);
 	let energy: number;
@@ -106,8 +112,11 @@ export function simulateBill(
 	} else {
 		const used = byPeriod(bill.details.consumption, PERIODS);
 		if (!used) return { cents: null, missing: 'no dice lo consumido en punta, llano y valle' };
-		const moved = (used.P1! * Math.min(Math.max(shift, 0), 100)) / 100;
-		const kwh = { P1: used.P1! - moved, P2: used.P2!, P3: used.P3! + moved };
+		const fromP1 = Math.min(Math.max(toValley?.P1 ?? 0, 0), used.P1!);
+		const fromP2 = Math.min(Math.max(toValley?.P2 ?? 0, 0), used.P2!);
+		const P1 = used.P1! - fromP1;
+		const moved = (P1 * Math.min(Math.max(shift, 0), 100)) / 100;
+		const kwh = { P1: P1 - moved, P2: used.P2! - fromP2, P3: used.P3! + fromP1 + fromP2 + moved };
 		const prices = offer.energy;
 		energy = PERIODS.reduce((sum, p) => sum + kwh[p] * prices[p], 0);
 	}
@@ -182,14 +191,15 @@ const YEAR_DAYS = 365;
 export function simulate(
 	bills: SimBill[],
 	offers: TariffOffer[],
-	{ shift }: Scenario = { shift: 0 }
+	{ shift, toValley: moves }: Scenario = { shift: 0 }
 ): Simulation {
+	const valley = new Map(bills.map((b) => [b.id, moves?.(b) ?? null]));
 	const rows = bills.map((b) => ({
 		id: b.id,
 		periodStart: b.periodStart,
 		periodEnd: b.periodEnd,
 		paid: b.total,
-		offers: offers.map((o) => simulateBill(b, o, { shift }))
+		offers: offers.map((o) => simulateBill(b, o, { shift, toValley: valley.get(b.id) }))
 	}));
 	const latest = bills[0]?.periodEnd;
 	const from = latest
@@ -219,6 +229,7 @@ export function simulate(
 							yearBills.map((b) =>
 								simulateBill(b, o, {
 									shift,
+									toValley: valley.get(b.id),
 									discount: (o.promo!.percent / 100) * promoShare(b, start, o.promo!.months)
 								})
 							)

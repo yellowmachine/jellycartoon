@@ -60,6 +60,7 @@ try {
 			await sql`
 				insert into expense_line (family_id, expense_id, position, text, amount, tag)
 				values (${family}, ${row!.id}, ${i}, ${text}, ${amount}, ${tag})`;
+		return row!.id as number;
 	};
 	const shop: Line[] = [
 		['Tomate pera', 289, 'Fruta y verdura'],
@@ -97,7 +98,44 @@ try {
 			['Jarabe para la tos', 785, 'Medicamentos'],
 			['Crema solar', 1290, 'Higiene']
 		]);
-		await expense(at(5), 'Compañía de la luz', 'Facturas', 'factura', [], Math.round(6780 * scale));
+		const light = await expense(
+			at(5),
+			'Compañía de la luz',
+			'Facturas',
+			'factura',
+			[],
+			Math.round(6780 * scale)
+		);
+		// Read as a light bill (#232): the month before, by periods, for Energía → Simulación.
+		const start = monthsAgo(back + 1, 1);
+		const end = new Date(`${monthsAgo(back, 1)}T12:00:00Z`);
+		end.setUTCDate(0);
+		const kwh = (n: number) => Math.round(n * scale);
+		const period = (P1: number, P2: number, P3: number) => [
+			{ name: 'P1', value: P1 },
+			{ name: 'P2', value: P2 },
+			{ name: 'P3', value: P3 }
+		];
+		const details = {
+			tariff: 'Tres periodos · 2.0TD',
+			consumption: period(kwh(95), kwh(70), kwh(115)),
+			power: period(4.6, 4.6, 0).slice(0, 2),
+			powerPrice: [
+				{ name: 'P1', value: 0.0857 },
+				{ name: 'P2', value: 0.0022 }
+			],
+			maxPower: [{ name: 'P1', value: 3.9 }],
+			unitPrice: null,
+			pricing: 'periodos',
+			energyPrice: period(0.21, 0.15, 0.11),
+			electricityTax: 5.11269632,
+			vat: 21,
+			areaAverage: null
+		};
+		await sql`
+			insert into bill (family_id, expense_id, kind, period_start, period_end, consumption, unit, details)
+			values (${family}, ${light}, 'Luz', ${start}, ${end.toISOString().slice(0, 10)},
+				${kwh(280)}, 'kWh', ${sql.json(details)})`;
 		await expense(at(13), 'Supermercado El Sol', 'Supermercado', 'ticket', lines.slice(2, 9));
 		await expense(at(1), 'Comunidad de vecinos', 'Casa', 'fijo', [], 6500);
 		await expense(at(4), 'Seguro del coche', 'Seguros', 'fijo', [], 3850);
@@ -193,6 +231,29 @@ try {
 		await sql`
 			insert into plug (id, family_id, name, kind, hash, device_id, output, last_seen_at)
 			values (${id}, ${family}, ${name}, ${kind}, ${id}, ${id}, ${output}, now())`;
+
+	// What they used, hour by hour, the last 120 days (Consumo, Previsión, Simulación): the water
+	// heater 2 kW from 19 to 21 every day; a washing machine, 3 cycles a week at 19, of 2 hours.
+	await sql`
+		insert into plug (id, family_id, name, kind, hash, device_id, output, last_seen_at)
+		values ('capturas-lavadora', ${family}, 'Lavadora', 'lavadora', 'capturas-lavadora',
+			'capturas-lavadora', false, now())`;
+	await sql`
+		insert into plug_energy (plug_id, family_id, hour, wh)
+		select 'capturas-termo', ${family}, (d::date + h) at time zone 'Europe/Madrid', 2000
+		from generate_series(current_date - 120, current_date - 1, interval '1 day') d,
+			unnest(array[time '19:00', time '20:00']) h`;
+	await sql`
+		insert into plug_energy (plug_id, family_id, hour, wh)
+		select 'capturas-lavadora', ${family}, (d::date + h) at time zone 'Europe/Madrid', 600
+		from generate_series(current_date - 120, current_date - 1, interval '1 day') d,
+			unnest(array[time '19:00', time '20:00']) h
+		where extract(isodow from d) in (1, 3, 6)`;
+
+	// Energía → Simulación: one kept, the appliances to valle.
+	await sql`
+		insert into energy_simulation (family_id, name, query)
+		values (${family}, 'Termo y lavadora de noche', 'aparato=capturas-termo&aparato=capturas-lavadora')`;
 
 	// Temperatura (#508): two rooms' Shelly H&T, a reading every 10 minutes for two days.
 	for (const [id, name, base, battery] of [

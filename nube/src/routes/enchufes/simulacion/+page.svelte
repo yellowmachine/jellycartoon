@@ -1,13 +1,16 @@
 <script lang="ts">
 	import EnchufesTabs from '#lib/components/EnchufesTabs.svelte';
 	import Espera from '#lib/components/Espera.svelte';
+	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
+	import { PLUG_KINDS } from '#lib/plugs.ts';
+	import { defaultLoad, movable, PLUG_LOADS, LEARN_DAYS, type PlugLoad } from '#lib/plug-load.ts';
 	import { page } from '$app/state';
 	import { billDays } from 'comun/bills.ts';
 	import { smallerPhoto } from 'comun/receipt-photo.ts';
 	import { euros } from 'comun/expenses.ts';
 	import type { TariffOffer } from 'comun/bill-simulation.ts';
-	import { primary, select } from '#lib/styles.ts';
+	import { primary, secondary, select } from '#lib/styles.ts';
 	import type { PageProps } from './$types';
 
 	/**
@@ -16,7 +19,10 @@
 	 * promotion, the power, a monthly fee) and moving punta to valle; the last year's sums
 	 * (bill-simulation.ts).
 	 */
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+	/** The kept one asked «¿Borrar?» about. */
+	let forgetting = $state<number | null>(null);
+	let saving = $state(false);
 	const sim = $derived(data.simulation);
 	const own = $derived(data.own);
 	/** Where «Tu tarifa» is in the results: first, when the bills say it. */
@@ -96,6 +102,28 @@
 		document.getElementById('resultados')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 	}
 
+	const n1 = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 1 });
+	const hourText = (time: string) => time.replace(/^0(\d)/, '$1');
+	const loads = Object.entries(PLUG_LOADS) as [PlugLoad, (typeof PLUG_LOADS)[PlugLoad]][];
+	/** In Enchufes, that plug's «Añadir horario» with it filled in. */
+	const scheduleLink = (id: string, p: { days: number[]; start: string; end: string }) =>
+		`/enchufes?${new URLSearchParams({ horario: id, dias: p.days.join(','), de: p.start, a: p.end })}`;
+	/** What moving it saves a year with each tariff that it changes: «−32 € con Tu tarifa». */
+	const savings = (saving: (number | null)[]) =>
+		data.offers
+			.map((o, i) => ({ name: o.name, cents: saving[i] ?? null, flat: o.energy.kind === 'fijo' }))
+			.filter((x) => x.cents !== null);
+
+	/** What is moved, as said: «el termo, la lavadora y el 20 % del resto». */
+	const movedText = $derived.by(() => {
+		const names = data.plugs.filter((p) => data.moved.includes(p.id)).map((p) => p.name);
+		if (data.shift)
+			names.push(`el ${data.shift} % ${names.length ? 'del resto de ' : 'de '}la punta`);
+		return names.length < 2
+			? (names[0] ?? '')
+			: `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`;
+	});
+
 	/** The slider: what was calculated, until it is moved. */
 	let shift = $derived(data.shift);
 
@@ -121,6 +149,52 @@
 		social y los impuestos. Pon los precios de una oferta sin impuestos, como vienen en las
 		comparativas, o haz una foto o una captura de la oferta y la IA los rellena.
 	</p>
+
+	{#if data.saved.length}
+		<section class="mb-6">
+			<h2 class="mb-2 text-sm text-zinc-400">Guardadas</h2>
+			<ul class="flex flex-wrap gap-2">
+				{#each data.saved as s (s.id)}
+					<li
+						class={[
+							'flex items-center rounded-full border text-sm',
+							s.query === data.current ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-700'
+						]}
+					>
+						{#if forgetting === s.id}
+							<form
+								method="post"
+								action="?/forget"
+								use:enhance={() =>
+									async ({ update }) => {
+										forgetting = null;
+										await update({ reset: false });
+									}}
+								class="flex items-center gap-1 py-1 pr-1 pl-3"
+							>
+								<input type="hidden" name="id" value={s.id} />
+								¿Borrar «{s.name}»?
+								<button class="rounded-full bg-red-700 px-2 text-claro hover:bg-red-600">Sí</button>
+								<button
+									type="button"
+									class="px-2 text-zinc-400 hover:text-white"
+									onclick={() => (forgetting = null)}>No</button
+								>
+							</form>
+						{:else}
+							<a href="?{s.query}" class="py-1 pr-1 pl-3 hover:text-white">{s.name}</a>
+							<button
+								type="button"
+								class="px-2 py-1 text-zinc-500 hover:text-white"
+								aria-label="Borrar «{s.name}»"
+								onclick={() => (forgetting = s.id)}>✕</button
+							>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 
 	{#if !sim.bills.length}
 		<p class="text-zinc-400">
@@ -297,8 +371,118 @@
 					</div>
 				</fieldset>
 			{/each}
+			{#if data.plugs.length}
+				<fieldset class="space-y-3 rounded-lg border border-zinc-800 p-4 text-sm sm:col-span-2">
+					<legend class="px-1 font-semibold">Tus aparatos</legend>
+					<p class="text-xs text-zinc-500">
+						Lo que ha gastado cada enchufe, hora a hora, en el último año (cada mes con su media).
+						Marca los que pasarías al valle: de 0 a 8 entre semana y todo el fin de semana.
+					</p>
+					<ul class="space-y-3">
+						{#each data.plugs as p (p.id)}
+							{@const l = p.learned}
+							<li class="rounded-md bg-zinc-900 p-3">
+								<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+									<label class="flex min-w-0 flex-1 items-center gap-2 font-medium">
+										<input
+											type="checkbox"
+											name="aparato"
+											value={p.id}
+											checked={data.moved.includes(p.id)}
+											disabled={!p.canMove}
+											class="rounded"
+										/>
+										<span aria-hidden="true">{PLUG_KINDS[p.kind].icon}</span>
+										<span class="truncate">{p.name}</span>
+									</label>
+									<select
+										form="carga-{p.id}"
+										name="load"
+										aria-label="Cómo se puede mover {p.name}"
+										title={PLUG_LOADS[p.load].about}
+										class="{select} w-full py-1 text-sm sm:w-auto"
+										onchange={(e) => e.currentTarget.form?.requestSubmit()}
+									>
+										<option value="" selected={p.chosen === null}
+											>{PLUG_LOADS[defaultLoad(p.kind)].label} (por ser {PLUG_KINDS[
+												p.kind
+											].label.toLowerCase()})</option
+										>
+										{#each loads as [value, info] (value)}
+											<option {value} selected={p.chosen === value}>{info.label}</option>
+										{/each}
+									</select>
+								</div>
+								<div class="mt-1 space-y-1 text-xs text-zinc-400">
+									{#if !l}
+										<p>Sin consumo todavía.</p>
+									{:else if p.learning}
+										<p>Aprendiendo: {l.days} de {LEARN_DAYS} días.</p>
+									{:else}
+										<p>
+											Unos {n1(p.yearKwh)} kWh al año; el {Math.round(p.inValley * 100)} % ya en valle.{#if p.load === 'ciclo' && l.cycles}{' '}
+												{n1(l.cycles.perWeek)} ciclos por semana de {n1(l.cycles.kwh)} kWh y unas
+												{n1(l.cycles.hours)} h, casi siempre a las {l.cycles.usualStart}:00.{/if}
+										</p>
+										{#if p.load === 'fijo'}
+											<p>Fijo: se queda como está.</p>
+										{:else if !p.canMove}
+											<p>
+												{p.load === 'ciclo'
+													? 'Su ciclo dura más que una noche de valle: no cabe.'
+													: 'No se sabe su potencia: hace falta alguna hora encendido.'}
+											</p>
+										{:else}
+											{#if p.load === 'repartible' && movable(l, p.load) < 1}
+												<p class="text-amber-400">
+													No cabe entero en las 8 horas de valle: se mueve el {Math.round(
+														movable(l, p.load) * 100
+													)} %.
+												</p>
+											{/if}
+											{#if p.saving}
+												<p>
+													Al valle:
+													{#each savings(p.saving) as x, i (x.name)}{i ? ' · ' : ''}{#if x.flat}con {x.name},
+															nada (precio fijo){:else}<span class="text-green-400"
+																>−{euros(x.cents!)}</span
+															>
+															al año con {x.name}{/if}{/each}.
+												</p>
+											{/if}
+											{#if p.proposal?.kind === 'horario'}
+												{@const pr = p.proposal}
+												<p class="text-zinc-300">
+													Horario propuesto: todos los días, de {hourText(pr.start)} a {hourText(
+														pr.end
+													)} ({pr.hours} h a {n1(l.maxKw!)} kW, con margen para el mes que más gasta).
+													{#if !p.locked}<a
+															href={scheduleLink(p.id, pr)}
+															class="text-amber-400 hover:underline">Ponerlo en Enchufes</a
+														>{/if}
+												</p>
+												{#if p.schedules.length}
+													<p>Ahora tiene: {p.schedules.join('; ')}. Quita los que sobren allí.</p>
+												{/if}
+											{:else if p.proposal?.kind === 'ciclo'}
+												<p class="text-zinc-300">
+													Con su inicio diferido, que empiece a partir de las 0:00 entre semana: un
+													ciclo de unas {p.proposal.hours} h acaba antes de las 8. El fin de semana, a
+													cualquier hora. Mejor sin horario en el enchufe: cortarlo lo para a medias.
+												</p>
+											{/if}
+										{/if}
+									{/if}
+								</div>
+							</li>
+						{/each}
+					</ul>
+				</fieldset>
+			{/if}
 			<fieldset class="space-y-2 rounded-lg border border-zinc-800 p-4 text-sm sm:col-span-2">
-				<legend class="px-1 font-semibold">Mover consumo al valle</legend>
+				<legend class="px-1 font-semibold"
+					>{data.plugs.length ? 'El resto de la casa, al valle' : 'Mover consumo al valle'}</legend
+				>
 				<label class="flex items-center gap-3">
 					<input
 						type="range"
@@ -322,6 +506,12 @@
 				{#if readProblem}<span class="text-sm text-red-400">{readProblem}</span>{/if}
 			</div>
 		</form>
+		<!-- Each plug's «cómo se mueve», saved apart: its select is in the form above by `form`. -->
+		{#each data.plugs as p (p.id)}
+			<form id="carga-{p.id}" method="post" action="?/load" use:enhance class="hidden">
+				<input type="hidden" name="id" value={p.id} />
+			</form>
+		{/each}
 
 		{#if data.offers.length}
 			<section class="mb-8 scroll-mt-[calc(var(--header-h,0px)+1rem)]" id="resultados">
@@ -373,15 +563,51 @@
 				{#if data.ownUnmoved !== null && sim.year.offers[ownIndex] != null}
 					{@const saved = data.ownUnmoved - sim.year.offers[ownIndex]!}
 					<p class="mt-3 text-sm text-zinc-400">
-						Con tu tarifa, mover el {data.shift} % de la punta al valle te ahorra
+						Con tu tarifa, lo movido al valle ({movedText}) te ahorra
 						<span class="text-green-400">{euros(saved)}</span> al año.
 					</p>
-				{:else if data.shift}
+				{:else if movedText}
 					<p class="mt-3 text-sm text-zinc-400">
-						Con el {data.shift} % movido al valle en las tarifas por periodos.
+						Con lo movido al valle ({movedText}), en las tarifas por periodos.
 					</p>
 				{/if}
 			</section>
+
+			{#if data.current}
+				<form
+					method="post"
+					action="?/save"
+					use:enhance={() => {
+						saving = true;
+						return async ({ update }) => {
+							saving = false;
+							await update();
+						};
+					}}
+					class="mb-8 flex flex-wrap items-end gap-2 rounded-lg border border-zinc-800 p-3"
+				>
+					<input type="hidden" name="query" value={data.current} />
+					<label class="flex min-w-48 flex-1 flex-col gap-1 text-xs text-zinc-400"
+						>Guardar esta simulación, lo calculado ahora, para abrirla otro día
+						<input
+							name="nombre"
+							required
+							maxlength="60"
+							placeholder="Octopus con el termo de noche"
+							class={input}
+						/></label
+					>
+					<button class={secondary} disabled={saving}>Guardar</button>
+					{#if form && 'saveProblem' in form}
+						<p class="w-full text-sm text-red-400">{form.saveProblem}</p>
+					{:else if form && 'savedId' in form}
+						<p class="w-full text-sm text-green-400" role="status">
+							Guardada: está arriba, en «Guardadas». Al abrirla se calcula con las facturas de ese
+							día.
+						</p>
+					{/if}
+				</form>
+			{/if}
 
 			<section class="mb-8 overflow-x-auto">
 				<h2 class="mb-2 font-semibold">Factura a factura</h2>

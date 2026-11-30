@@ -8,6 +8,7 @@
  *   bun scripts/capturas/capturas.ts            (from nube/; builds the app if there is no build/)
  *   bun scripts/capturas/capturas.ts --build    (builds it again first)
  *   bun scripts/capturas/capturas.ts gastos     (only those named)
+ *   bun scripts/capturas/capturas.ts --salida=/tmp/x gastos   (there, not to the site or the guide)
  *
  * Needs Docker, openssl and Chromium (CHROMIUM, /usr/bin/chromium without it).
  */
@@ -51,6 +52,29 @@ const SHOTS: {
 	tablet?: boolean;
 }[] = [
 	{ name: 'gastos', path: '/gastos', to: ['portada', 'guia'] },
+	// Energía → Simulación: not in the site nor the guide yet (only with `--salida`).
+	{
+		name: 'energia-simulacion',
+		path: '/enchufes/simulacion?aparato=capturas-termo&aparato=capturas-lavadora',
+		to: [],
+		steps: `scrollTo(0, document.querySelector('input[name="aparato"]').closest('fieldset').getBoundingClientRect().top + scrollY - 70);`
+	},
+	{
+		name: 'energia-simulacion-resultados',
+		path: '/enchufes/simulacion?aparato=capturas-termo&aparato=capturas-lavadora',
+		to: [],
+		steps: `scrollTo(0, document.getElementById('resultados').getBoundingClientRect().top + scrollY - 70); document.querySelector('input[name="nombre"]').value = 'Con Octopus';`
+	},
+	{
+		name: 'energia-simulacion-guardadas',
+		path: '/enchufes/simulacion?aparato=capturas-termo&aparato=capturas-lavadora',
+		to: []
+	},
+	{
+		name: 'energia-horario-propuesto',
+		path: '/enchufes?horario=capturas-termo&dias=0,1,2,3,4,5,6&de=05:00&a=08:00',
+		to: []
+	},
 	{
 		name: 'gastos-ticket',
 		path: '/gastos',
@@ -224,6 +248,7 @@ const children: Subprocess[] = [];
 const work = await mkdtemp(path.join(tmpdir(), 'seilide-capturas-'));
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const shots = only.length ? SHOTS.filter((s) => only.includes(s.name)) : SHOTS;
+const out = process.argv.find((a) => a.startsWith('--salida='))?.slice('--salida='.length) ?? null;
 
 try {
 	console.log('· base de datos y ficheros');
@@ -396,7 +421,12 @@ try {
 			format: 'webp',
 			quality: 82
 		});
-		for (const place of shot.to) {
+		// `--salida=<dir>`: only there, to look at them, without touching the landing page's nor the guide's.
+		if (out) {
+			await writeFile(path.join(out, `${shot.name}.webp`), Buffer.from(data, 'base64'));
+			console.log(`  ✓ ${path.join(out, shot.name)}.webp`);
+		}
+		for (const place of out ? [] : shot.to) {
 			await writeFile(path.join(PLACES[place], `${shot.name}.webp`), Buffer.from(data, 'base64'));
 			console.log(`  ✓ ${path.relative(path.join(NUBE, '..'), PLACES[place])}/${shot.name}.webp`);
 		}

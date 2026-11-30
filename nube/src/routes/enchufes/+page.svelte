@@ -20,7 +20,14 @@
 	} from '#lib/plugs.ts';
 	import { field, primary, secondary, section, select } from '#lib/styles.ts';
 	import { kwhPriceText } from '#lib/kwh-price.ts';
-	import { MAX_SCHEDULES, scheduleText, WEEK } from '#lib/plug-schedules.ts';
+	import {
+		MAX_SCHEDULES,
+		scheduleText,
+		WEEK,
+		type PlugScheduleInput
+	} from '#lib/plug-schedules.ts';
+	import { page } from '$app/state';
+	import { onMount, tick } from 'svelte';
 	import { causeText } from '#lib/plug-cause.ts';
 	import type { PageProps } from './$types';
 
@@ -106,6 +113,24 @@
 	let adding = $state<string | null>(null);
 	/** The plug whose «Añadir horario» is open. */
 	let scheduling = $state<string | null>(null);
+	/**
+	 * From Energía → Simulación (`?horario=<plug>&dias=…&de=…&a=…`): the schedule it proposes, in
+	 * that plug's form, to save it here as any other (signed by this device if it has to be).
+	 */
+	let proposed = $state<PlugScheduleInput | null>(null);
+	onMount(async () => {
+		const q = page.url.searchParams;
+		const id = q.get('horario');
+		if (!id) return;
+		proposed = {
+			days: (q.get('dias') ?? '').split(',').filter(Boolean).map(Number),
+			start: q.get('de') ?? '07:00',
+			end: q.get('a') ?? '08:00'
+		};
+		scheduling = id;
+		await tick();
+		document.getElementById(`enchufe-${id}`)?.scrollIntoView({ block: 'center' });
+	});
 
 	const euros = (value: number | null) => (value === null ? null : euroText(value));
 	const manualText = $derived(
@@ -220,6 +245,7 @@
 		{#each plugs as p (p.id)}
 			{@const on = p.online && p.output === true}
 			<li
+				id="enchufe-{p.id}"
 				class="rounded-xl border p-4 {on
 					? 'border-amber-500/60 bg-amber-500/10'
 					: 'border-zinc-800 bg-zinc-900/40'}"
@@ -501,6 +527,7 @@
 									async ({ result, update }) => {
 										if (result.type === 'success') {
 											scheduling = null;
+											proposed = null;
 											if (result.data?.sign) await applySigned(result.data.sign as ScheduleTarget);
 										}
 										await update();
@@ -516,7 +543,7 @@
 												type="checkbox"
 												name="days"
 												value={w.day}
-												checked
+												checked={proposed ? proposed.days.includes(w.day) : true}
 												class="peer sr-only"
 											/>
 											<span
@@ -534,7 +561,7 @@
 											type="time"
 											name="start"
 											required
-											value="07:00"
+											value={proposed?.start ?? '07:00'}
 											class="{field} w-auto py-1"
 										/></label
 									>
@@ -544,7 +571,7 @@
 											type="time"
 											name="end"
 											required
-											value="08:00"
+											value={proposed?.end ?? '08:00'}
 											class="{field} w-auto py-1"
 										/></label
 									>
@@ -554,15 +581,23 @@
 								{/if}
 								<div class="flex gap-2">
 									<button class={primary}>Guardar</button>
-									<button type="button" class={secondary} onclick={() => (scheduling = null)}
-										>Cancelar</button
+									<button
+										type="button"
+										class={secondary}
+										onclick={() => {
+											scheduling = null;
+											proposed = null;
+										}}>Cancelar</button
 									>
 								</div>
 							</form>
 						{:else if p.schedules.length < MAX_SCHEDULES && !p.locked}
 							<button
 								class="text-amber-400 hover:text-amber-300"
-								onclick={() => (scheduling = p.id)}>＋ Añadir horario</button
+								onclick={() => {
+									scheduling = p.id;
+									proposed = null;
+								}}>＋ Añadir horario</button
 							>
 						{/if}
 
