@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HourAhead } from 'comun/weather.ts';
+import { localTime } from 'comun/agenda.ts';
+import { sunsetOf } from 'comun/sun.ts';
 import { RULE_TEMPLATES } from '#lib/rule-templates.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import {
@@ -126,6 +128,36 @@ describe('¿Qué pasaría…?', () => {
 		]);
 		expect(out[1]!.said).toContain('la toma de las 09:00 de Ana (Pastilla) sigue sin marcar');
 		expect(out[2]!.said).toContain('va a empezar «Vienen los abuelos»');
+	});
+
+	test('at sunset where the family lives, or a while before it (#666)', async () => {
+		// The process's time zone, as the server: computed, not written here.
+		const sunset = localTime(sunsetOf([-2.1, 37.6], DAY)!);
+		const hourBefore = momentOf(minutesOf(DAY, sunset) - 60).time;
+		const out = await run(
+			[
+				ruleOf({ when: when({ kind: 'anochecer', minutesBefore: 60 }) }),
+				ruleOf({ when: when({ kind: 'anochecer' }) })
+			],
+			'00:00',
+			'23:59'
+		);
+		expect(out.map((o) => [o.at, o.does, o.said])).toEqual([
+			[
+				hourBefore,
+				'avisa',
+				`Te avisaría: «aviso ${ids - 1}». Porque anochece a las ${sunset} y falta 1 hora.`
+			],
+			[sunset, 'avisa', `Te avisaría: «aviso ${ids}». Porque anochece (${sunset}).`]
+		]);
+		const [later] = await run(
+			[ruleOf({ when: when({ kind: 'anochecer', minutesBefore: 30 }) })],
+			'00:00',
+			'00:30'
+		);
+		expect(later!.said).toBe(
+			'Entonces no le toca: se mira cada día 30 minutos antes de anochecer.'
+		);
 	});
 
 	test('out of the span: not its time, said so', async () => {

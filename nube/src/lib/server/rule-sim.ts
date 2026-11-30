@@ -22,7 +22,14 @@ import {
 import { addDays, dayName } from 'comun/agenda.ts';
 import { hasWords } from '#lib/server/voice/learned.ts';
 import type { HourAhead } from 'comun/weather.ts';
-import { expenseSaid, plugSaid, ruleSaid, timerSaid, type RuleSpec } from '#lib/rules.ts';
+import {
+	expenseSaid,
+	plugSaid,
+	ruleSaid,
+	sunsetSaid,
+	timerSaid,
+	type RuleSpec
+} from '#lib/rules.ts';
 
 /**
  * «¿Qué pasaría…?» (#389): a family's rules (#331) looked at in a span of a day to come, in the
@@ -217,6 +224,8 @@ export function whenSaid(when: RuleSpec['when']) {
 			return `cuando se marca como hecho en la Agenda ${about}`;
 		case 'tiempo':
 			return 'cuando cambia el tiempo';
+		case 'anochecer':
+			return `cada día ${sunsetSaid(when.minutesBefore)}`;
 	}
 }
 

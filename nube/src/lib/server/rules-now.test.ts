@@ -25,10 +25,6 @@ const kitchen = (familyId: string, userId: string | null): Kitchen => ({
 	run: (fn) => asFamily(familyId, fn)
 });
 
-class PlugOffline extends Error {}
-const switched: { id: string; on: boolean; backAfterS?: number }[] = [];
-const plugAnswer: 'ok' | 'locked' | 'offline' = 'ok';
-const told: { to: string[]; title: string; body: string; url: string }[] = [];
 type Fact = {
 	id: number;
 	userId: string | null;
@@ -41,51 +37,25 @@ type Fact = {
 let memories: Fact[] = [];
 
 mock.module('#lib/server/plugs/hub.ts', () => ({
-	PlugOffline,
+	PlugOffline: class extends Error {},
 	PlugRefused: class extends Error {}
 }));
-const pauses: { id: string; paused: boolean }[] = [];
 mock.module('#lib/server/plugs/plugs.ts', () => ({
 	askSatellite: async () => null,
 	HEAT_MS: 4 * 3_600_000,
-	setPausedIn: async (_k: Kitchen, id: string, paused: boolean) => {
-		if (plugAnswer === 'locked') return { heats: false, locked: true };
-		pauses.push({ id, paused });
-		return { heats: !paused };
-	},
+	setPausedIn: async () => ({ heats: false }),
 	plugsOf: async () => [],
-	switchIn: async (_k: Kitchen, id: string, on: boolean, backAfterS?: number) => {
-		if (plugAnswer === 'offline') throw new PlugOffline('sin conexión');
-		if (plugAnswer === 'locked') return 'locked';
-		switched.push({ id, on, ...(backAfterS ? { backAfterS } : {}) });
-		return true;
-	}
+	switchIn: async () => true
 }));
-/** The family's sensors as they read now (#508), faked: the last reading and when. */
-const sensorsNow: {
-	id: string;
-	name: string;
-	home: boolean;
-	tempC: number | null;
-	at: string | null;
-}[] = [];
 mock.module('#lib/server/plugs/cause.ts', () => ({
 	expect: () => {},
 	unexpect: () => {},
 	satelliteSwitched: async () => {}
 }));
-mock.module('#lib/server/plugs/sensors.ts', () => ({
-	sensorsIn: async () => sensorsNow
-}));
-/** In the Buzón only, without the phone (#557, phase 3). */
-const kept: { to: string[]; title: string; body: string }[] = [];
+mock.module('#lib/server/plugs/sensors.ts', () => ({ sensorsIn: async () => [] }));
 mock.module('#lib/server/inbox.ts', () => ({
-	keepQuietly: async (_f: string, to: string[], n: { title: string; body: string }) => {
-		kept.push({ to, title: n.title, body: n.body });
-	},
-	tell: async (_f: string, to: string[], n: { title: string; body: string; url: string }) => {
-		told.push({ to, title: n.title, body: n.body, url: n.url });
-	}
+	keepQuietly: async () => {},
+	tell: async () => {}
 }));
 mock.module('#lib/server/fridge.ts', () => ({
 	// calories.ts's (#562), unused here.

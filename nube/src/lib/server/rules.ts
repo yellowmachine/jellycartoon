@@ -324,6 +324,7 @@ Cuándo se mira («when.kind»), solo una:
 - «enchufe»: cuando un aparato enchufado a un enchufe de Enchufes empieza o acaba de funcionar (un lavado, no un momento): «plug» «empieza» o «termina» («cuando acabe la lavadora», «cuando la lavadora termine» → «termina»; «cuando ponga la lavadora», «cuando arranque» → «empieza»; sin decirlo, «termina»); «words», el aparato en una palabra («lavadora», «lavavajillas», «secadora»; vacío: cualquiera). «plug» es «ninguno» en los demás.
 - «lugar»: cuando quien habla llega a uno de sus sitios (arriba) o sale de él, según su móvil con OwnTracks: «place» «llega» («cuando llegue a casa», «al llegar al trabajo») o «sale» («cuando salga del trabajo», «al irme de casa»; sin decirlo, «llega»); «words», el nombre del sitio en una o dos palabras («casa», «trabajo»; vacío: cualquiera). Solo de quien habla: no vale para otra persona («cuando llegue Ana») ni en una regla de la casa; entonces «possible» false. «place» es «ninguno» en los demás.
 - «cita_hecha»: cuando alguien marca como hecha una cita de la Agenda cuyo título tiene «words» («cuando marque como hecha una cita de peluquería», «cuando haya ido a la peluquería» → ["peluquería"]); una vez por cita y día.
+- «anochecer»: cada día al anochecer, cuando se pone el sol donde vive la familia (cambia con las estaciones), o «minutes_before» antes, como mucho 360 («antes de que anochezca», «al atardecer» → 60 si no dice cuánto; «al anochecer», «cuando se haga de noche» → 0). Para «antes de anochecer» o «al anochecer», nunca una hora fija de «cada_dia».
 «words» son pocas palabras clave sueltas, tal como se escribirían en la cita o la nota, sin artículos; «time» es null salvo en «cada_dia».
 «weather» (en «when» y en cada condición; «what» «ninguno» si no hace falta): «what» es «lluvia», «helada», «calor», «viento» o «nieve»; «hours», las próximas horas que mirar («esta tarde» desde ahora, «mañana» hasta mañana por la noche); «threshold», el número si lo dice (lluvia en %, 60 si no; helada y calor en °C, 0 y 35 si no; viento en km/h, 50 si no; nieve, null) o null; «where», «casa» o «donde_este» (donde esté quien habla si está de viaje: «si en Lisboa llueve»).
 
@@ -405,6 +406,12 @@ export async function translateRule(
 		{ plugs, sensors, now: { day: localDay(), time: localTime() } }
 	);
 	if ('problem' in made) return made;
+	// Sunset where the family lives (#666): without it, no time to wait for.
+	if (made.spec.when.kind === 'anochecer' && !(await familyPlace(k)))
+		return {
+			problem:
+				'Para saber cuándo anochece hace falta dónde vivís: ponlo en Ajustes → «Dónde vivís».'
+		};
 	// A place is the person's own (#593): a house's rule never learns where one is.
 	if (made.spec.when.kind === 'lugar' && !who)
 		return {

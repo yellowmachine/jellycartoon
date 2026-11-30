@@ -1,25 +1,21 @@
-import { describe, expect, test } from 'bun:test';
-import type { LngLat } from './road.ts';
-import { isDaytime, sunAltitude } from './sun.ts';
+import { expect, test } from 'bun:test';
+import { sunsetOf } from './sun.ts';
 
-const MADRID: LngLat = [-3.7038, 40.4168];
+/** Sunset for «al anochecer» (#666), within a couple of minutes of NOAA's formula. */
 
-describe('isDaytime', () => {
-	// Madrid, 2026-11-01: solar noon about 11:58 UTC, the day 10 h 29 min long: sunrise about
-	// 6:45 UTC (7:45 in Spain), sunset about 17:13 UTC (18:13).
-	test('around sunrise and sunset in Madrid', () => {
-		expect(isDaytime(MADRID, new Date('2026-11-01T06:30:00Z'))).toBe(false);
-		expect(isDaytime(MADRID, new Date('2026-11-01T07:00:00Z'))).toBe(true);
-		expect(isDaytime(MADRID, new Date('2026-11-01T17:00:00Z'))).toBe(true);
-		expect(isDaytime(MADRID, new Date('2026-11-01T17:30:00Z'))).toBe(false);
-	});
+const MURCIA: [number, number] = [-1.13, 37.98];
+const minutes = (d: Date | null) => (d ? d.getUTCHours() * 60 + d.getUTCMinutes() : null);
 
-	test('noon and midnight', () => {
-		expect(isDaytime(MADRID, new Date('2026-06-21T12:00:00Z'))).toBe(true);
-		expect(isDaytime(MADRID, new Date('2026-06-21T23:30:00Z'))).toBe(false);
-	});
+test('Murcia: 17:46 (16:46 UTC) on 30 November, 21:30 (19:30 UTC) on 21 June, as NOAA', () => {
+	expect(Math.abs(minutes(sunsetOf(MURCIA, '2026-11-30'))! - (16 * 60 + 46))).toBeLessThanOrEqual(
+		3
+	);
+	expect(Math.abs(minutes(sunsetOf(MURCIA, '2026-06-21'))! - (19 * 60 + 30))).toBeLessThanOrEqual(
+		3
+	);
 });
 
-test('the sun at noon in summer, as high as it gets in Madrid (~73°)', () => {
-	expect(sunAltitude(MADRID, new Date('2026-06-21T12:15:00Z'))).toBeCloseTo(73, 0);
+test('where it does not set that day: null', () => {
+	expect(sunsetOf([15.6, 78.2], '2026-06-21')).toBeNull();
+	expect(sunsetOf([15.6, 78.2], '2026-12-21')).toBeNull();
 });

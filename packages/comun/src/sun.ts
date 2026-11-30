@@ -36,3 +36,20 @@ export function sunAltitude([lng, lat]: LngLat, date: Date) {
 
 /** From sunrise to sunset there: the sun above the horizon. */
 export const isDaytime = (at: LngLat, date: Date) => sunAltitude(at, date) > HORIZON;
+
+/**
+ * When the sun sets at `at` on `day` (`YYYY-MM-DD`), to the minute: the first minute after its
+ * noon there with it under the horizon; null where it does not set that day (a polar summer or
+ * winter). Rules' «al anochecer» (#666).
+ */
+export function sunsetOf(at: LngLat, day: string): Date | null {
+	const [y, m, d] = day.split('-').map(Number);
+	// Its noon there, by the longitude: the sun at its highest.
+	const noon = Date.UTC(y!, m! - 1, d!, 12) - (at[0] / 15) * 3_600_000;
+	if (!isDaytime(at, new Date(noon))) return null;
+	for (let minute = 1; minute <= 12 * 60; minute++) {
+		const t = new Date(noon + minute * 60_000);
+		if (!isDaytime(at, t)) return t;
+	}
+	return null;
+}
