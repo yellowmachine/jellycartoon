@@ -457,6 +457,30 @@ describe('y si…', () => {
 		expect([of(pickUp!).at, of(pickUp!).does]).toEqual(['13:00', 'avisa']);
 	});
 
+	test('ready: clothes hung out, an hour before sunset, «recoge la ropa» (#666)', async () => {
+		const [pickUp] = RULE_TEMPLATES.find((t) => t.id === 'ropa-anochecer')!.rules.map((t) =>
+			ruleOf(t.spec)
+		);
+		const [hung] = RULE_TEMPLATES.find((t) => t.id === 'ropa-lluvia')!.rules.map((t) =>
+			ruleOf(t.spec)
+		);
+		const sunset = localTime(sunsetOf([-2.1, 37.6], DAY)!);
+		const hourBefore = momentOf(minutesOf(DAY, sunset) - 60).time;
+		// Nothing hung out: no.
+		let [o] = await run([pickUp!], '07:00', '23:59');
+		expect([o!.at, o!.does]).toEqual([hourBefore, null]);
+		expect(o!.said).toContain('no recuerdo nada con «ropa» y «tendida»');
+		// The washing machine ends at 7:00, dry till 13:00: hung out, and an hour before sunset, told.
+		const out = await run([hung!, pickUp!], '07:00', '23:59', {
+			happens: { kind: 'enchufe_termina', text: 'Lavadora' }
+		});
+		o = out.find((x) => x.id === pickUp!.id)!;
+		expect([o!.at, o!.does]).toEqual([hourBefore, 'avisa']);
+		expect(o!.said).toBe(
+			`Te avisaría: «Recoge la ropa antes de que anochezca». Porque anochece a las ${sunset} y falta 1 hora y recuerdo «Hay ropa tendida» (porque «Lavadora» ha terminado a las 07:00 y no va a llover en casa en las próximas 6 h).`
+		);
+	});
+
 	test('something put on the fridge: there for the conditions too', async () => {
 		const [o] = await run(
 			[

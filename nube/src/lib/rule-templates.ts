@@ -99,6 +99,25 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
 		]
 	},
 	{
+		id: 'ropa-anochecer',
+		title: 'Recoger la ropa antes de anochecer',
+		does: 'Si hay ropa tendida (lo recuerda «Ropa tendida y lluvia» al acabar la lavadora, o cuando le dices a Alexa que la pones), una hora antes de que anochezca te avisa para recogerla, también en voz alta en casa. La hora cambia con las estaciones; hace falta «Dónde vivís» en Ajustes.',
+		rules: [
+			{
+				said: 'Una hora antes de anochecer, si hay ropa tendida, avísame para recogerla',
+				understood:
+					'Cada día 1 hora antes de anochecer, si recuerdo que hay ropa tendida, te avisaré: «Recoge la ropa antes de que anochezca».',
+				spec: {
+					when: { kind: 'anochecer', words: [], minutesBefore: 60, time: null },
+					conditions: [{ kind: 'recuerdo', words: ['ropa', 'tendida'], negate: false }],
+					then: 'avisar',
+					deduce: null,
+					...toMe('Recoge la ropa antes de que anochezca', true)
+				}
+			}
+		]
+	},
+	{
 		id: 'paraguas',
 		title: 'Paraguas por la mañana',
 		does: 'Cada día a las 8:00, si va a llover en las próximas 12 horas, te recuerda el paraguas.',

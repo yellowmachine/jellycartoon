@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { withFamily } from '#lib/server/family.ts';
+import { familyPlace } from '#lib/server/family-settings.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { forgetLearned, listLearned } from '#lib/server/voice/learned.ts';
 import { editMemory, forget, listMemories, remember } from '#lib/server/memory.ts';
@@ -196,6 +197,13 @@ export const actions: Actions = {
 		const template = RULE_TEMPLATES.find((t) => t.id === id);
 		if (!template) return fail(400, { ruleProblem: 'Esa regla lista no existe', ruleId: null });
 		const k = await kitchenOf(locals.user!.id);
+		// At sunset where the family lives (#666): without it, it would never come.
+		if (template.rules.some((r) => r.spec.when.kind === 'anochecer') && !(await familyPlace(k)))
+			return fail(400, {
+				ruleProblem:
+					'Para saber cuándo anochece hace falta dónde vivís: ponlo en Ajustes → «Dónde vivís».',
+				ruleId: null
+			});
 		for (const r of template.rules)
 			if (!(await saveRule(k, locals.user!.id, r.said, r.understood, { ...r.spec, template: id })))
 				return fail(400, { ruleProblem: 'Ya hay demasiadas reglas en la familia', ruleId: null });
