@@ -8,6 +8,7 @@ import {
 import { billDays } from 'comun/bills.ts';
 import { euros } from 'comun/expenses.ts';
 import { movable, PLUG_LOADS, toValley } from '#lib/plug-load.ts';
+import { inUse, SLOTS, slotName, waitingName } from '#lib/simulation-offers.ts';
 import { plugLoadsOf, type PlugLoadView } from '#lib/server/energy/plug-loads.ts';
 import { billsOf } from '#lib/server/expenses/bills.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
@@ -18,6 +19,19 @@ import type { Kitchen } from '#lib/server/fridge.ts';
  * used: plug-load.ts) and `?mover`: how much of the rest of punta. The page shows it; Preguntar is
  * told of it in words (describeSimulation), the same numbers.
  */
+
+/**
+ * The simulation this device last had open (its address' query), for «📥 A Seilide» to add an
+ * offer to it (#669): in a cookie, as each device has its own.
+ */
+export const OPEN_COOKIE = 'simulacion';
+export const MAX_OPEN = 3000;
+export const OPEN_COOKIE_OPTIONS = {
+	path: '/',
+	httpOnly: true,
+	sameSite: 'lax' as const,
+	maxAge: 60 * 60 * 24 * 60
+};
 
 /** Whether a plug's use can be moved: learned, and not fixed. */
 const canMove = (p: PlugLoadView) =>
@@ -69,9 +83,7 @@ function offerOf(q: URLSearchParams, prefix: string): TariffOffer | null {
 	const kw1 = num(q, `${prefix}kw1`);
 	const kw2 = num(q, `${prefix}kw2`);
 	return {
-		name:
-			(q.get(`${prefix}nombre`) ?? '').trim().slice(0, 40) ||
-			(prefix === 'a_' ? 'Oferta A' : 'Oferta B'),
+		name: (q.get(`${prefix}nombre`) ?? '').trim().slice(0, 40) || slotName(prefix),
 		energy,
 		powerPrice: { P1: pp1 * factor, P2: pp2 * factor },
 		power: kw1 && kw2 ? { P1: kw1, P2: kw2 } : null,
@@ -83,15 +95,12 @@ function offerOf(q: URLSearchParams, prefix: string): TariffOffer | null {
 	};
 }
 
-/** Typed by the family, not filled in by the page (the kind, the unit, the power's prices). */
-const TYPED = ['nombre', 'precio', 'p1', 'p2', 'p3', 'kw1', 'kw2', 'cuota', 'promo', 'meses'];
-
 /**
  * An offer begun but not complete enough to work out: what is missing, in words; null if it is
  * complete, or nothing was typed in it. Said, instead of leaving it out without a word.
  */
 export function missingIn(q: URLSearchParams, prefix: string): string | null {
-	if (!TYPED.some((k) => (q.get(`${prefix}${k}`) ?? '').trim())) return null;
+	if (!inUse(q, prefix)) return null;
 	if (offerOf(q, prefix)) return null;
 	const bad = (key: string) => num(q, `${prefix}${key}`) === null || !num(q, `${prefix}${key}`);
 	const missing: string[] = [];
@@ -115,7 +124,7 @@ export function missingIn(q: URLSearchParams, prefix: string): string | null {
 export async function simulationOf(k: Kitchen, query: URLSearchParams) {
 	const bills = await billsOf(k, 'Luz');
 	const own = bills.map((b) => offerFromBill(b)).find((o) => o !== null) ?? null;
-	const typed = (['a_', 'b_'] as const).map((p) => offerOf(query, p));
+	const typed = SLOTS.map((p) => offerOf(query, p));
 	const offers = [...(own ? [own] : []), ...typed.flatMap((o) => (o ? [o] : []))];
 	const shift = Math.min(Math.round(num(query, 'mover') ?? 0), 100);
 	const plugs = await plugLoadsOf(k);
@@ -144,11 +153,14 @@ export async function simulationOf(k: Kitchen, query: URLSearchParams) {
 		demand: highestDemand(bills),
 		latest: bills[0] ? { store: bills[0].store, details: bills[0].details } : null,
 		/** The offers begun but left out, and why: said on the page. */
-		incomplete: (['a_', 'b_'] as const).flatMap((p) => {
+		incomplete: SLOTS.flatMap((p) => {
 			const why = missingIn(query, p);
 			const name = (query.get(`${p}nombre`) ?? '').trim().slice(0, 40);
-			return why ? [{ name: name || (p === 'a_' ? 'Oferta A' : 'Oferta B'), why }] : [];
-		})
+			return why ? [{ name: name || slotName(p), why }] : [];
+		}),
+		/** The offers begun (A to D), to show their forms; and one waiting for a free one (#669). */
+		slots: SLOTS.filter((p) => inUse(query, p)),
+		waiting: waitingName(query)
 	};
 }
 
@@ -201,7 +213,9 @@ export function describeSimulation(v: SimulationView): string {
 	);
 	const typed = offers.filter((o) => o !== v.own);
 	if (typed.length) for (const o of typed) lines.push(`Comparada con ${offerText(o)}.`);
-	else lines.push('No hay ninguna oferta puesta todavía en A ni en B.');
+	else lines.push('No hay ninguna oferta puesta todavía (caben 4: A, B, C y D).');
+	if (v.waiting)
+		lines.push(`«${v.waiting}» espera sitio: ya hay 4 ofertas; al quitar una, entra en su lugar.`);
 	for (const o of v.incomplete)
 		lines.push(`«${o.name}» no se calcula: ${o.why}. Díselo para que la complete.`);
 

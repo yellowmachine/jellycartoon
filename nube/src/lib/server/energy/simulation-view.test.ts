@@ -50,6 +50,8 @@ function view(offers: TariffOffer[], extra: Partial<SimulationView> = {}): Simul
 		demand: { P1: 3.1, P2: null },
 		latest: { store: 'Pepeenergy', details: BILL.details },
 		incomplete: [],
+		slots: [],
+		waiting: null,
 		...extra
 	};
 }

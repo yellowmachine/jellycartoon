@@ -214,15 +214,20 @@ const TOOLS: Tool[] = [
 			day: { type: 'string', description: 'agenda: un día de la semana o del mes, AAAA-MM-DD.' },
 			month_view: { type: 'boolean', description: 'agenda: el mes entero en vez de la semana.' },
 			shop: { type: 'string', description: 'deseos: la tienda, como sale en la lista («Amazon»).' },
-			offer_a: {
-				...SIMULATION_OFFER,
-				description: `simulacion: la oferta A, que sustituye a la que hubiera. ${SIMULATION_OFFER.description}`
+			...Object.fromEntries(
+				['a', 'b', 'c', 'd'].map((l) => [
+					`offer_${l}`,
+					{
+						...SIMULATION_OFFER,
+						description: `simulacion: la oferta ${l.toUpperCase()}, que sustituye a la que hubiera (caben 4, de la A a la D; una nueva, en la primera libre). ${SIMULATION_OFFER.description}`
+					}
+				])
+			),
+			remove_offers: {
+				type: 'array',
+				items: { type: 'string', enum: ['A', 'B', 'C', 'D'] },
+				description: 'simulacion: las ofertas que quitar, por su letra.'
 			},
-			offer_b: {
-				...SIMULATION_OFFER,
-				description: `simulacion: la oferta B, que sustituye a la que hubiera. ${SIMULATION_OFFER.description}`
-			},
-			clear_b: { type: 'boolean', description: 'simulacion: quitar la oferta B.' },
 			valley_percent: {
 				type: 'integer',
 				description:

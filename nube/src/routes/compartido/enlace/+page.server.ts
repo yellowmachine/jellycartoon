@@ -10,6 +10,8 @@ import { linkKinds } from '#lib/server/shared-link.ts';
 import { isLightCompany, linkOrder } from '#lib/shared-link.ts';
 import { readTariffOfferText } from '#lib/server/expenses/receipt.ts';
 import { offerFieldsFromAnswer } from '#lib/server/energy/offer-parse.ts';
+import { OPEN_COOKIE } from '#lib/server/energy/simulation-view.ts';
+import { addOffer } from '#lib/simulation-offers.ts';
 import {
 	addWish,
 	linkOf,
@@ -106,9 +108,10 @@ export const actions: Actions = {
 	},
 	/**
 	 * «Calcularla en Energía»: a light offer's page, its text from the bookmark, read by the AI into
-	 * Simulación's offer A, calculated with the family's bills. Nothing kept.
+	 * the simulation this device had open, in its first offer free (#669), calculated with the
+	 * family's bills. Nothing kept.
 	 */
-	offer: async ({ request, locals }) => {
+	offer: async ({ request, locals, cookies }) => {
 		const userId = locals.user!.id;
 		if (await isKidAccount(userId)) return fail(403, { message: 'Esto es de los mayores' });
 		const text = (await request.formData()).get('pagina');
@@ -116,16 +119,15 @@ export const actions: Actions = {
 			return fail(400, { message: 'No ha llegado el texto de la página' });
 		let fields: Record<string, string>;
 		try {
-			fields = offerFieldsFromAnswer(
-				await readTariffOfferText(await kitchenOf(userId), text),
-				'a_'
-			);
+			fields = offerFieldsFromAnswer(await readTariffOfferText(await kitchenOf(userId), text), '');
 		} catch (err) {
 			return fail(502, {
 				message: err instanceof Error ? err.message : 'La IA no ha podido leer la oferta'
 			});
 		}
-		redirect(303, `/enchufes/simulacion?${new URLSearchParams(fields)}#resultados`);
+		// To the simulation this device had open (#669): in the first offer free, or waiting.
+		const added = addOffer(cookies.get(OPEN_COOKIE) ?? '', fields);
+		redirect(303, `/enchufes/simulacion?${added.query}#resultados`);
 	},
 	/** «Suscribirme» (#633): followed in Radio → Podcasts; already, the same. */
 	podcast: async ({ request, locals }) => {
