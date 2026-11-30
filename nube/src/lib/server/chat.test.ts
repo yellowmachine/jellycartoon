@@ -58,6 +58,12 @@ mock.module('#lib/server/openrouter.ts', () => ({
 		};
 	}
 }));
+// Energía → Simulación, worked out with the bills and plugs (simulation-view.test.ts).
+mock.module('#lib/server/energy/simulation-view.ts', () => ({
+	simulationOf: async () => ({}),
+	describeSimulation: () => 'la simulación',
+	plugIds: async (_k: Kitchen, said: unknown[]) => said
+}));
 mock.module('#lib/server/family-settings.ts', () => ({ openRouterKey: async () => 'clave' }));
 // The wishes (#586) read the agenda's people through the app's database: tested in wishes.test.ts.
 mock.module('#lib/server/wishes.ts', () => ({

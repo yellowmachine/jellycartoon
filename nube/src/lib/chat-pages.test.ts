@@ -59,3 +59,51 @@ test('the wishes, of a shop if said', () => {
 		label: 'Deseos de Amazon'
 	});
 });
+
+test('Energía → Simulación: an offer as the page reads it, on top of what is open', () => {
+	// One price: its fields, the unit and the power's valle as punta's.
+	expect(
+		openPage('simulacion', { offer_a: { name: 'Octopus', price: 0.12, power_punta: 0.08 } })
+	).toEqual({
+		href: '/enchufes/simulacion?a_nombre=Octopus&a_precio=0.12&a_pp1=0.08&a_pp2=0.08&a_tipo=fijo&a_unidad=dia',
+		label: 'Energía → Simulación, con Octopus'
+	});
+	// By periods: llano missing, punta's; a stray single price, out.
+	const periods = openPage('simulacion', {
+		offer_b: { punta: 0.2, valle: 0.08, price: 0.15, power_punta: 3, power_unit: 'año' }
+	});
+	expect(periods).toMatchObject({ label: 'Energía → Simulación, con Oferta B' });
+	const q = new URL((periods as { href: string }).href, 'http://x').searchParams;
+	expect(Object.fromEntries(q)).toEqual({
+		b_p1: '0.2',
+		b_p3: '0.08',
+		b_pp1: '3',
+		b_p2: '0.2',
+		b_pp2: '3',
+		b_tipo: 'periodos',
+		b_unidad: 'año'
+	});
+	// Without the energy's price or the power's, what is missing.
+	expect(openPage('simulacion', { offer_a: { power_punta: 0.08 } })).toContain(
+		'precio de la energía'
+	);
+	expect(openPage('simulacion', { offer_a: { price: 0.1 } })).toContain('potencia');
+
+	// What is open stays: only what is asked changes; other pages' addresses are not kept.
+	const current =
+		'/enchufes/simulacion?a_tipo=fijo&a_precio=0.1&a_pp1=0.07&a_pp2=0.07&mover=20&aparato=x';
+	const moved = openPage('simulacion', { valley_percent: 50, appliances: ['p1', 'p2'] }, current);
+	expect(new URL((moved as { href: string }).href, 'http://x').search).toBe(
+		'?a_tipo=fijo&a_precio=0.1&a_pp1=0.07&a_pp2=0.07&mover=50&aparato=p1&aparato=p2'
+	);
+	expect(openPage('simulacion', { valley_percent: 0, appliances: [] }, current)).toMatchObject({
+		href: '/enchufes/simulacion?a_tipo=fijo&a_precio=0.1&a_pp1=0.07&a_pp2=0.07'
+	});
+	expect(openPage('simulacion', {}, '/gastos?mes=2026-10')).toEqual({
+		href: '/enchufes/simulacion',
+		label: 'Energía → Simulación'
+	});
+	expect(
+		openPage('simulacion', { clear_b: true }, '/enchufes/simulacion?b_tipo=fijo&b_precio=1&mover=5')
+	).toMatchObject({ href: '/enchufes/simulacion?mover=5' });
+});

@@ -15,7 +15,9 @@ export const PAGES = {
 	agenda: 'La agenda de una semana o de un mes',
 	notas: 'Las notas de esta persona, buscadas por palabras',
 	viajes: 'Viajes: los planeados y los hechos',
-	deseos: 'La lista de deseos de la familia, de una tienda si se dice'
+	deseos: 'La lista de deseos de la familia, de una tienda si se dice',
+	simulacion:
+		'Energía → Simulación: las facturas de luz del último año con su tarifa y con hasta dos ofertas (A y B), aparatos y consumo pasados al valle; Seilide calcula y te devuelve las cifras'
 } as const;
 export type PageName = keyof typeof PAGES;
 export const isPageName = (v: unknown): v is PageName =>
@@ -40,8 +42,107 @@ function withQuery(path: string, query: Record<string, string | null>) {
 	return search ? `${path}?${search}` : path;
 }
 
-/** A page and its filters as the AI gave them: the address, or what is wrong, in words for it. */
-export function openPage(name: unknown, args: Record<string, unknown>): OpenPage | string {
+/** An offer's figures as the AI gives them (in open_page, offer_a and offer_b). */
+const OFFER_FIELDS = {
+	name: 'nombre',
+	price: 'precio',
+	punta: 'p1',
+	llano: 'p2',
+	valle: 'p3',
+	power_punta: 'pp1',
+	power_valle: 'pp2',
+	kw_punta: 'kw1',
+	kw_valle: 'kw2',
+	monthly_fee: 'cuota',
+	promo_percent: 'promo',
+	promo_months: 'meses'
+} as const;
+
+const SIMULATION_KEY = /^(?:[ab]_\w+|mover|aparato)$/;
+
+/** An offer as the page's fields under `prefix`; a string, what is missing. */
+function offerQuery(offer: unknown, prefix: 'a_' | 'b_'): [string, string][] | string {
+	if (!offer || typeof offer !== 'object') return [];
+	const o = offer as Record<string, unknown>;
+	const fields: [string, string][] = [];
+	for (const [from, to] of Object.entries(OFFER_FIELDS)) {
+		const v = o[from];
+		if (to === 'nombre') {
+			const name = words(v).slice(0, 40);
+			if (name) fields.push([`${prefix}${to}`, name]);
+		} else if (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 1000)
+			fields.push([`${prefix}${to}`, String(Number(v.toFixed(6)))]);
+	}
+	const has = (k: string) => fields.some(([key]) => key === `${prefix}${k}`);
+	const byPeriods = has('p1') && has('p3');
+	if (!byPeriods && !has('precio'))
+		return 'Falta el precio de la energía de la oferta (price, o punta, llano y valle).';
+	if (!has('pp1')) return 'Falta el precio de la potencia de la oferta (power_punta).';
+	if (byPeriods && !has('p2'))
+		fields.push([`${prefix}p2`, fields.find(([k]) => k === `${prefix}p1`)![1]]);
+	if (!has('pp2')) fields.push([`${prefix}pp2`, fields.find(([k]) => k === `${prefix}pp1`)![1]]);
+	fields.push([`${prefix}tipo`, byPeriods ? 'periodos' : 'fijo']);
+	const unit = o.power_unit === 'mes' || o.power_unit === 'año' ? o.power_unit : 'dia';
+	fields.push([`${prefix}unidad`, unit]);
+	return fields.filter(([k]) => !(byPeriods ? k === `${prefix}precio` : /_p[123]$/.test(k)));
+}
+
+/**
+ * Energía → Simulación as the AI asks for it: on top of what `current` has open (the page beside
+ * the panel), each offer given replaces that one, and the valley % and the appliances (plug ids)
+ * if given; `clear_b` takes offer B off.
+ */
+function simulationHref(args: Record<string, unknown>, current: string | null): OpenPage | string {
+	const kept = new URLSearchParams();
+	if (current) {
+		const url = new URL(current, 'http://x');
+		if (url.pathname.replace(/\/$/, '') === '/enchufes/simulacion')
+			for (const [k, v] of url.searchParams) if (SIMULATION_KEY.test(k)) kept.append(k, v);
+	}
+	const drop = (test: (k: string) => boolean) => {
+		for (const k of [...kept.keys()]) if (test(k)) kept.delete(k);
+	};
+	for (const prefix of ['a_', 'b_'] as const) {
+		const given = args[prefix === 'a_' ? 'offer_a' : 'offer_b'];
+		if (given === undefined || given === null) continue;
+		const fields = offerQuery(given, prefix);
+		if (typeof fields === 'string') return fields;
+		drop((k) => k.startsWith(prefix));
+		for (const [k, v] of fields) kept.append(k, v);
+	}
+	if (args.clear_b === true) drop((k) => k.startsWith('b_'));
+	if (args.valley_percent !== undefined) {
+		const n = Math.round(Number(args.valley_percent));
+		drop((k) => k === 'mover');
+		if (Number.isFinite(n) && n > 0) kept.set('mover', String(Math.min(n, 100)));
+	}
+	if (Array.isArray(args.appliances)) {
+		drop((k) => k === 'aparato');
+		for (const id of args.appliances.slice(0, 30))
+			if (typeof id === 'string' && id.trim()) kept.append('aparato', id.trim().slice(0, 80));
+	}
+	const search = kept.toString();
+	const names = ['a_', 'b_']
+		.map(
+			(p) =>
+				kept.get(`${p}nombre`) ?? (kept.has(`${p}tipo`) ? `Oferta ${p[0]!.toUpperCase()}` : null)
+		)
+		.filter(Boolean);
+	return {
+		href: search ? `/enchufes/simulacion?${search}` : '/enchufes/simulacion',
+		label: `Energía → Simulación${names.length ? `, con ${names.join(' y ')}` : ''}`
+	};
+}
+
+/**
+ * A page and its filters as the AI gave them: the address, or what is wrong, in words for it.
+ * `current`, the page beside the panel (path and query), for those that build on what is open.
+ */
+export function openPage(
+	name: unknown,
+	args: Record<string, unknown>,
+	current: string | null = null
+): OpenPage | string {
 	if (!isPageName(name)) return `No hay ninguna página «${String(name)}».`;
 	switch (name) {
 		case 'gastos_mes':
@@ -104,5 +205,7 @@ export function openPage(name: unknown, args: Record<string, unknown>): OpenPage
 				label: shop ? `Deseos de ${shop}` : 'Deseos'
 			};
 		}
+		case 'simulacion':
+			return simulationHref(args, current);
 	}
 }
