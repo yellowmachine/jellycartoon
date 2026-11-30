@@ -6,7 +6,7 @@ import type { SimulationView } from './simulation-view.ts';
 // Only the words: the bills and plugs are read elsewhere.
 mock.module('#lib/server/expenses/bills.ts', () => ({ billsOf: async () => [] }));
 mock.module('#lib/server/energy/plug-loads.ts', () => ({ plugLoadsOf: async () => [] }));
-const { describeSimulation } = await import('./simulation-view.ts');
+const { describeSimulation, missingIn } = await import('./simulation-view.ts');
 
 /** What Preguntar is told of Energía → Simulación (#232): Seilide's figures, in words. */
 
@@ -49,6 +49,7 @@ function view(offers: TariffOffer[], extra: Partial<SimulationView> = {}): Simul
 		moved: [],
 		demand: { P1: 3.1, P2: null },
 		latest: { store: 'Pepeenergy', details: BILL.details },
+		incomplete: [],
 		...extra
 	};
 }
@@ -78,4 +79,24 @@ test('the tariffs, the year with each against their own, the maxímetro and each
 test('no bills: said, nothing made up', () => {
 	const empty = { ...view([]), simulation: simulate([], []) };
 	expect(describeSimulation(empty)).toContain('Aún no hay facturas de luz');
+});
+
+test('an offer begun but not complete: what is missing, said; untouched or complete, nothing', () => {
+	const q = (s: string) => new URLSearchParams(s);
+	// The page fills the kind, the unit and the power's prices: not begun.
+	expect(
+		missingIn(q('a_tipo=fijo&a_unidad=dia&a_pp1=0,08&a_pp2=0,002&a_precio='), 'a_')
+	).toBeNull();
+	expect(missingIn(q('a_tipo=fijo&a_pp1=0,08&a_pp2=0,002&a_precio=0,12'), 'a_')).toBeNull();
+	// With «€» it is understood too.
+	expect(missingIn(q('a_tipo=fijo&a_pp1=0,08&a_pp2=0,002&a_precio=0,12 €'), 'a_')).toBeNull();
+	expect(missingIn(q('a_nombre=Octopus&a_tipo=fijo&a_pp1=0,08&a_pp2=0,002'), 'a_')).toBe(
+		'falta el precio de la energía (o no es un número)'
+	);
+	expect(missingIn(q('b_tipo=periodos&b_p1=0,2&b_p2=&b_p3=x&b_pp1=&b_pp2=0,002'), 'b_')).toBe(
+		'falta el precio de la energía en llano, valle y el precio de la potencia (o no es un número)'
+	);
+	expect(
+		describeSimulation(view([], { incomplete: [{ name: 'Octopus', why: 'falta x' }] }))
+	).toContain('«Octopus» no se calcula: falta x.');
 });
