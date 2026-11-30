@@ -104,6 +104,21 @@ test('Energía → Simulación: an offer as the page reads it, on top of what is
 		label: 'Energía → Simulación'
 	});
 	expect(
-		openPage('simulacion', { clear_b: true }, '/enchufes/simulacion?b_tipo=fijo&b_precio=1&mover=5')
+		openPage(
+			'simulacion',
+			{ remove_offers: ['B'] },
+			'/enchufes/simulacion?b_tipo=fijo&b_precio=1&mover=5'
+		)
 	).toMatchObject({ href: '/enchufes/simulacion?mover=5' });
+	// Four of them (#669): C and D too; taken off, the one waiting goes in; which kept one, kept.
+	expect(
+		openPage(
+			'simulacion',
+			{ offer_d: { name: 'Luz D', price: 0.1, power_punta: 0.07 }, remove_offers: ['a'] },
+			'/enchufes/simulacion?guardada=3&a_precio=1&a_pp1=1&a_pp2=1&n_nombre=Nueva&n_precio=0.2'
+		)
+	).toEqual({
+		href: '/enchufes/simulacion?guardada=3&a_nombre=Nueva&a_precio=0.2&d_nombre=Luz+D&d_precio=0.1&d_pp1=0.07&d_pp2=0.07&d_tipo=fijo&d_unidad=dia',
+		label: 'Energía → Simulación, con Nueva y Luz D'
+	});
 });

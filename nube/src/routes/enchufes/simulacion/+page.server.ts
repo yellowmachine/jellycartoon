@@ -1,8 +1,13 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { isPlugLoad } from '#lib/plug-load.ts';
 import { setPlugLoad } from '#lib/server/energy/plug-loads.ts';
-import { simulationOf } from '#lib/server/energy/simulation-view.ts';
+import {
+	MAX_OPEN,
+	OPEN_COOKIE,
+	OPEN_COOKIE_OPTIONS,
+	simulationOf
+} from '#lib/server/energy/simulation-view.ts';
 import {
 	cleanQuery,
 	deleteSimulation,
@@ -20,8 +25,16 @@ import { kitchenOf } from '#lib/server/fridge.ts';
  * form: nothing kept, the link can be shared.
  */
 
-export const load: PageServerLoad = async ({ locals, url }) => {
+export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 	const k = await kitchenOf(locals.user!.id);
+	// Opened bare (its tab, a link): the one this device had open, as it was (#669); «Nueva», empty.
+	const last = cookies.get(OPEN_COOKIE);
+	if (!url.search && last) redirect(303, `?${last}`);
+	// What this device has open, for «📥 A Seilide» to add its offer to.
+	const query = new URLSearchParams(url.search);
+	query.delete('nueva');
+	const open = query.toString();
+	if (open.length <= MAX_OPEN) cookies.set(OPEN_COOKIE, open, OPEN_COOKIE_OPTIONS);
 	const saved = await simulationsOf(k);
 	const current = cleanQuery(url.search);
 	// The kept one opened (`?guardada`, kept while it is changed and calculated again), or the one

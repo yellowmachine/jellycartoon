@@ -14,7 +14,7 @@ export const MAX_SIMULATION_NAME = 60;
 
 /** What the page reads from its query; anything else is not kept. */
 const FIELD =
-	/^(?:[ab]_(?:nombre|tipo|precio|p1|p2|p3|pp1|pp2|unidad|kw1|kw2|cuota|promo|meses)|mover|aparato)$/;
+	/^(?:[a-d]_(?:nombre|tipo|precio|p1|p2|p3|pp1|pp2|unidad|kw1|kw2|cuota|promo|meses)|mover|aparato)$/;
 
 /** Only the page's own fields, each short: the rest, out. Empty, nothing chosen. */
 export function cleanQuery(query: string) {

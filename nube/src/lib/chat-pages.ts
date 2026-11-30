@@ -1,4 +1,5 @@
 import { BILL_KINDS } from 'comun/bills.ts';
+import { inUse, removeOffer, SLOTS, slotName, type Slot } from '#lib/simulation-offers.ts';
 
 /**
  * The pages «Preguntar» may open beside it (#504 phase 3), already filtered: each one by what its
@@ -42,7 +43,7 @@ function withQuery(path: string, query: Record<string, string | null>) {
 	return search ? `${path}?${search}` : path;
 }
 
-/** An offer's figures as the AI gives them (in open_page, offer_a and offer_b). */
+/** An offer's figures as the AI gives them (in open_page, offer_a to offer_d). */
 const OFFER_FIELDS = {
 	name: 'nombre',
 	price: 'precio',
@@ -58,10 +59,10 @@ const OFFER_FIELDS = {
 	promo_months: 'meses'
 } as const;
 
-const SIMULATION_KEY = /^(?:[ab]_\w+|mover|aparato)$/;
+const SIMULATION_KEY = /^(?:[a-d]_\w+|n_\w+|mover|aparato|guardada)$/;
 
 /** An offer as the page's fields under `prefix`; a string, what is missing. */
-function offerQuery(offer: unknown, prefix: 'a_' | 'b_'): [string, string][] | string {
+function offerQuery(offer: unknown, prefix: Slot): [string, string][] | string {
 	if (!offer || typeof offer !== 'object') return [];
 	const o = offer as Record<string, unknown>;
 	const fields: [string, string][] = [];
@@ -90,7 +91,7 @@ function offerQuery(offer: unknown, prefix: 'a_' | 'b_'): [string, string][] | s
 /**
  * Energía → Simulación as the AI asks for it: on top of what `current` has open (the page beside
  * the panel), each offer given replaces that one, and the valley % and the appliances (plug ids)
- * if given; `clear_b` takes offer B off.
+ * if given; `remove_offers` (their letters) takes those off, and the one waiting goes in (#669).
  */
 function simulationHref(args: Record<string, unknown>, current: string | null): OpenPage | string {
 	const kept = new URLSearchParams();
@@ -102,15 +103,22 @@ function simulationHref(args: Record<string, unknown>, current: string | null): 
 	const drop = (test: (k: string) => boolean) => {
 		for (const k of [...kept.keys()]) if (test(k)) kept.delete(k);
 	};
-	for (const prefix of ['a_', 'b_'] as const) {
-		const given = args[prefix === 'a_' ? 'offer_a' : 'offer_b'];
+	if (Array.isArray(args.remove_offers))
+		for (const letter of args.remove_offers) {
+			const prefix = SLOTS.find((p) => p[0] === String(letter).trim().toLowerCase());
+			if (!prefix) continue;
+			const after = new URLSearchParams(removeOffer(kept.toString(), prefix));
+			drop(() => true);
+			for (const [k, v] of after) kept.append(k, v);
+		}
+	for (const prefix of SLOTS) {
+		const given = args[`offer_${prefix[0]}`];
 		if (given === undefined || given === null) continue;
 		const fields = offerQuery(given, prefix);
 		if (typeof fields === 'string') return fields;
 		drop((k) => k.startsWith(prefix));
 		for (const [k, v] of fields) kept.append(k, v);
 	}
-	if (args.clear_b === true) drop((k) => k.startsWith('b_'));
 	if (args.valley_percent !== undefined) {
 		const n = Math.round(Number(args.valley_percent));
 		drop((k) => k === 'mover');
@@ -122,12 +130,9 @@ function simulationHref(args: Record<string, unknown>, current: string | null): 
 			if (typeof id === 'string' && id.trim()) kept.append('aparato', id.trim().slice(0, 80));
 	}
 	const search = kept.toString();
-	const names = ['a_', 'b_']
-		.map(
-			(p) =>
-				kept.get(`${p}nombre`) ?? (kept.has(`${p}tipo`) ? `Oferta ${p[0]!.toUpperCase()}` : null)
-		)
-		.filter(Boolean);
+	const names = SLOTS.filter((p) => inUse(kept, p) || kept.has(`${p}tipo`)).map(
+		(p) => kept.get(`${p}nombre`) || slotName(p)
+	);
 	return {
 		href: search ? `/enchufes/simulacion?${search}` : '/enchufes/simulacion',
 		label: `Energía → Simulación${names.length ? `, con ${names.join(' y ')}` : ''}`

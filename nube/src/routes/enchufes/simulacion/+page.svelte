@@ -10,6 +10,7 @@
 	import { smallerPhoto } from 'comun/receipt-photo.ts';
 	import { euros } from 'comun/expenses.ts';
 	import type { TariffOffer } from 'comun/bill-simulation.ts';
+	import { removeOffer, SLOTS, slotName, WAITING } from '#lib/simulation-offers.ts';
 	import { primary, secondary, select } from '#lib/styles.ts';
 	import type { PageProps } from './$types';
 
@@ -110,12 +111,45 @@
 		document.getElementById('resultados')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 	}
 
+	/** The form as a GET's query. */
+	function formQuery(form: HTMLFormElement) {
+		const q = new URLSearchParams();
+		for (const [key, v] of new FormData(form)) if (typeof v === 'string') q.append(key, v);
+		return q;
+	}
+
 	/** «Calcular»: the form as a GET's address, with the page where it was, and the results. */
 	function calculate(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		e.preventDefault();
-		const q = new URLSearchParams();
-		for (const [key, v] of new FormData(e.currentTarget))
-			if (typeof v === 'string') q.append(key, v);
+		void showResults(formQuery(e.currentTarget));
+	}
+
+	/**
+	 * The offers (#669): those begun, A to D, and the ones opened empty with «+ Añadir oferta»; at
+	 * least A, to type one in.
+	 */
+	let opened = $state<string[]>([]);
+	const shown = $derived.by(() => {
+		const list: string[] = SLOTS.filter((s) => data.slots.includes(s) || opened.includes(s));
+		return list.length ? list : ['a_'];
+	});
+	let offersForm = $state<HTMLFormElement>();
+	function addSlot() {
+		const free = SLOTS.find((s) => !shown.includes(s));
+		// The ones shown stay (the empty A too), and one more.
+		if (free) opened = [...new Set([...opened, ...shown, free])];
+	}
+	/** ✕: an offer begun, taken off (what else was typed, kept) and calculated; an empty one, hidden. */
+	function removeSlot(prefix: string) {
+		opened = opened.filter((s) => s !== prefix);
+		if (!(data.slots as string[]).includes(prefix) || !offersForm) return;
+		void showResults(new URLSearchParams(removeOffer(formQuery(offersForm).toString(), prefix)));
+	}
+	/** The offer waiting for a free one, let go. */
+	function dropWaiting() {
+		if (!offersForm) return;
+		const q = formQuery(offersForm);
+		for (const key of [...q.keys()]) if (key.startsWith(WAITING)) q.delete(key);
 		void showResults(q);
 	}
 
@@ -166,6 +200,13 @@
 		social y los impuestos. Pon los precios de una oferta sin impuestos, como vienen en las
 		comparativas, o haz una foto o una captura de la oferta y la IA los rellena.
 	</p>
+
+	{#if data.current || data.waiting}
+		<!-- Opened bare, the page brings back the last one of this device (#669): this starts anew. -->
+		<p class="mb-4">
+			<a href="?nueva" class="text-sm text-amber-400 hover:underline">+ Nueva simulación, vacía</a>
+		</p>
+	{/if}
 
 	{#if data.saved.length}
 		<section class="mb-6">
@@ -243,14 +284,42 @@
 			{/if}
 		</section>
 
-		<form method="get" onsubmit={calculate} class="mb-8 grid gap-4 sm:grid-cols-2">
+		<form
+			method="get"
+			onsubmit={calculate}
+			bind:this={offersForm}
+			class="mb-8 grid gap-4 sm:grid-cols-2"
+		>
 			{#if data.opened}
 				<!-- Which kept one is being changed: its name, to save over it. -->
 				<input type="hidden" name="guardada" value={data.opened.id} />
 			{/if}
-			{#each ['a_', 'b_'] as prefix (prefix)}
+			{#each Object.entries(asked).filter(([k]) => k.startsWith(WAITING)) as [k, v] (k)}
+				<input type="hidden" name={k} value={v} />
+			{/each}
+			{#if data.waiting}
+				<div
+					class="flex flex-wrap items-center gap-3 rounded-md border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200 sm:col-span-2"
+				>
+					<p class="flex-1">
+						Ya hay 4 ofertas: quita una (✕) para añadir «{data.waiting}», que entrará en su lugar.
+					</p>
+					<button type="button" class={secondary} onclick={dropWaiting}>Descartarla</button>
+				</div>
+			{/if}
+			{#each shown as prefix (prefix)}
 				<fieldset class="space-y-2 rounded-lg border border-zinc-800 p-4 text-sm">
-					<legend class="px-1 font-semibold">{prefix === 'a_' ? 'Oferta A' : 'Oferta B'}</legend>
+					<legend class="flex items-center gap-1 px-1 font-semibold"
+						>{slotName(prefix)}
+						{#if shown.length > 1 || (data.slots as string[]).includes(prefix)}
+							<button
+								type="button"
+								class="px-1 font-normal text-zinc-500 hover:text-white"
+								aria-label="Quitar la {slotName(prefix).toLowerCase()}"
+								onclick={() => removeSlot(prefix)}>✕</button
+							>
+						{/if}
+					</legend>
 					{#if data.canRead}
 						<label
 							class="inline-flex cursor-pointer items-center rounded-md bg-zinc-800 px-3 py-1.5 text-sm hover:bg-zinc-700"
@@ -394,6 +463,12 @@
 					</div>
 				</fieldset>
 			{/each}
+			{#if shown.length < SLOTS.length}
+				<div class="sm:col-span-2">
+					<button type="button" class={secondary} onclick={addSlot}>+ Añadir oferta</button>
+					<span class="ml-2 text-xs text-zinc-500">Hasta {SLOTS.length} para comparar.</span>
+				</div>
+			{/if}
 			{#if data.plugs.length}
 				<fieldset class="space-y-3 rounded-lg border border-zinc-800 p-4 text-sm sm:col-span-2">
 					<legend class="px-1 font-semibold">Tus aparatos</legend>
