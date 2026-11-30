@@ -20,8 +20,31 @@ export interface TariffOffer {
 	powerPrice: { P1: number; P2: number };
 	/** kW contracted; null, as each bill. */
 	power: { P1: number; P2: number } | null;
-	/** € a month before taxes: the company's fee, if any. */
+	/** € a month before taxes: the company's fee and what it sells with it (a «mantenimiento»). */
 	monthlyFee: number;
+	/** Off the energy for the first months, as offers hook with: then the price as it is. */
+	promo?: Promo | null;
+}
+
+/** «-20 % en la energía los 6 primeros meses». */
+export interface Promo {
+	percent: number;
+	months: number;
+}
+
+/**
+ * What is played with besides the tariff, the same for all of them: how much of what is used in
+ * punta (P1) is moved to valle (P3), in % (the washing machine at night). Only tariffs by periods
+ * notice it: with one price, a kWh costs the same at any hour.
+ */
+export interface Scenario {
+	shift: number;
+}
+
+/** In each bill: the scenario, and how much is taken off the energy (0 to 1), by a promotion. */
+export interface BillOptions {
+	shift?: number;
+	discount?: number;
 }
 
 /** The meter's rent, € a day (Orden ITC/3860/2007), and the bono social, € a month: regulated. */
@@ -70,7 +93,11 @@ function byPeriod(list: BillPeriod[], need: readonly string[]) {
 }
 
 /** One bill with one tariff. */
-export function simulateBill(bill: SimBill, offer: TariffOffer): SimResult {
+export function simulateBill(
+	bill: SimBill,
+	offer: TariffOffer,
+	{ shift = 0, discount = 0 }: BillOptions = {}
+): SimResult {
 	const days = billDays(bill);
 	let energy: number;
 	if (offer.energy.kind === 'fijo') {
@@ -79,9 +106,12 @@ export function simulateBill(bill: SimBill, offer: TariffOffer): SimResult {
 	} else {
 		const used = byPeriod(bill.details.consumption, PERIODS);
 		if (!used) return { cents: null, missing: 'no dice lo consumido en punta, llano y valle' };
+		const moved = (used.P1! * Math.min(Math.max(shift, 0), 100)) / 100;
+		const kwh = { P1: used.P1! - moved, P2: used.P2!, P3: used.P3! + moved };
 		const prices = offer.energy;
-		energy = PERIODS.reduce((sum, p) => sum + used[p]! * prices[p], 0);
+		energy = PERIODS.reduce((sum, p) => sum + kwh[p] * prices[p], 0);
 	}
+	energy *= 1 - Math.min(Math.max(discount, 0), 1);
 	const kw = offer.power ?? byPeriod(bill.details.power, ['P1', 'P2']);
 	if (!kw) return { cents: null, missing: 'no dice la potencia contratada' };
 	const power = (kw.P1 * offer.powerPrice.P1 + kw.P2 * offer.powerPrice.P2) * days;
@@ -132,21 +162,34 @@ export interface Simulation {
 		paid: number;
 		offers: SimResult[];
 	}[];
-	/** Over the bills of the last year (all of them, if less): days, paid, each tariff's sum (null if one bill is missing). */
-	year: { bills: number; days: number; paid: number; offers: (number | null)[] };
+	/**
+	 * Over the bills of the last year (all of them, if less): days, paid, each tariff's sum (null if
+	 * one bill is missing), and with its promotion, as if taken at the year's start (null without one).
+	 */
+	year: {
+		bills: number;
+		days: number;
+		paid: number;
+		offers: (number | null)[];
+		withPromo: (number | null)[];
+	};
 }
 
 /** Bills within this many days of the latest's end count in the year. */
 const YEAR_DAYS = 365;
 
 /** Each light bill with each tariff, and the last year's sums. `bills`, the latest first. */
-export function simulate(bills: SimBill[], offers: TariffOffer[]): Simulation {
+export function simulate(
+	bills: SimBill[],
+	offers: TariffOffer[],
+	{ shift }: Scenario = { shift: 0 }
+): Simulation {
 	const rows = bills.map((b) => ({
 		id: b.id,
 		periodStart: b.periodStart,
 		periodEnd: b.periodEnd,
 		paid: b.total,
-		offers: offers.map((o) => simulateBill(b, o))
+		offers: offers.map((o) => simulateBill(b, o, { shift }))
 	}));
 	const latest = bills[0]?.periodEnd;
 	const from = latest
@@ -155,6 +198,10 @@ export function simulate(bills: SimBill[], offers: TariffOffer[]): Simulation {
 				.slice(0, 10)
 		: '';
 	const inYear = rows.filter((r) => r.periodStart > from);
+	const yearBills = bills.filter((b) => b.periodStart > from);
+	const start = yearBills.at(-1)?.periodStart ?? '';
+	const sum = (results: SimResult[]) =>
+		results.every((r) => r.cents !== null) ? results.reduce((n, r) => n + r.cents!, 0) : null;
 	return {
 		bills: rows,
 		year: {
@@ -165,7 +212,58 @@ export function simulate(bills: SimBill[], offers: TariffOffer[]): Simulation {
 				inYear.every((r) => r.offers[i]!.cents !== null)
 					? inYear.reduce((sum, r) => sum + r.offers[i]!.cents!, 0)
 					: null
+			),
+			withPromo: offers.map((o) =>
+				o.promo && o.promo.percent > 0 && o.promo.months > 0
+					? sum(
+							yearBills.map((b) =>
+								simulateBill(b, o, {
+									shift,
+									discount: (o.promo!.percent / 100) * promoShare(b, start, o.promo!.months)
+								})
+							)
+						)
+					: null
 			)
 		}
 	};
+}
+
+const DAY = 86_400_000;
+const time = (day: string) => Date.parse(`${day}T12:00:00Z`);
+
+/** How much of a bill falls in a promotion's months from `start`: 0 to 1, by its days. */
+export function promoShare(
+	bill: Pick<SimBill, 'periodStart' | 'periodEnd'>,
+	start: string,
+	months: number
+) {
+	const begin = new Date(time(start));
+	begin.setUTCMonth(begin.getUTCMonth() + months);
+	// Days in it, both ends included as the bills: up to the day before it ends.
+	const end = begin.getTime() - DAY;
+	const from = Math.max(time(bill.periodStart), time(start));
+	const to = Math.min(time(bill.periodEnd), end);
+	const inside = to < from ? 0 : Math.round((to - from) / DAY) + 1;
+	return Math.min(inside / billDays(bill), 1);
+}
+
+/**
+ * The highest power demanded in each period that the bills say (the maxímetro): under it, a lower
+ * power contracted would have tripped. Null if none says it.
+ */
+export function highestDemand(bills: SimBill[]): { P1: number | null; P2: number | null } | null {
+	let P1: number | null = null;
+	let P2: number | null = null;
+	for (const b of bills) {
+		const list = b.details.maxPower;
+		// One without a period (as bill-analysis.ts takes it): the same for both.
+		const one = list.length === 1 && !periodOf(list[0]!.name) ? list[0]!.value : null;
+		const max = byPeriod(list, [])!;
+		const p1 = max.P1 ?? one;
+		const p2 = max.P2 ?? one;
+		if (p1 != null) P1 = Math.max(P1 ?? 0, p1);
+		if (p2 != null) P2 = Math.max(P2 ?? 0, p2);
+	}
+	return P1 === null && P2 === null ? null : { P1, P2 };
 }

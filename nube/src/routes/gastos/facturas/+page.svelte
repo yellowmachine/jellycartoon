@@ -176,11 +176,11 @@
 
 		{#if data.kind === 'Luz'}
 			<a
-				href="/gastos/facturas/simular"
+				href="/enchufes/simulacion"
 				class="mb-8 block rounded-lg bg-zinc-900 p-4 text-sm hover:bg-zinc-800"
 				><span class="font-semibold">¿Y si…?</span>
 				<span class="block text-zinc-400"
-					>Cuánto habrías pagado con otra tarifa, con tus facturas.</span
+					>Cuánto habrías pagado con otra tarifa, con tus facturas: en Energía → Simulación.</span
 				></a
 			>
 		{/if}

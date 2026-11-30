@@ -16,6 +16,7 @@ import { BILL_PROMPT, BILL_SCHEMA, billDraftFromAnswer, redact } from './bill-pa
 import { currencyOf, draftFromAnswer, RECEIPT_SCHEMA, receiptPrompt } from './receipt-parse.ts';
 import { eurosPerUnit, inEuros } from './fx.ts';
 import { INCOME_PROMPT, INCOME_SCHEMA, incomeDraftFromAnswer } from './income-parse.ts';
+import { OFFER_PROMPT, OFFER_SCHEMA } from '#lib/server/energy/offer-parse.ts';
 
 const run = promisify(execFile);
 
@@ -156,6 +157,30 @@ const INCOME = {
  * model. Nothing is kept: the page sends the file again with the income.
  */
 export async function readIncomeInvoice(k: Kitchen, file: Buffer, mime: string) {
+	const answer = await readDocument(k, file, mime, INCOME_PROMPT, INCOME_SCHEMA, INCOME);
+	return incomeDraftFromAnswer(answer, today());
+}
+
+const OFFER = {
+	label: 'Leer una oferta de luz',
+	system: 'Lees ofertas de luz y devuelves sus precios como vienen, sin inventar.',
+	name: 'oferta'
+};
+
+/** A light offer (Energía → Simulación), read as an income's invoice: what it says, unchecked. */
+export function readTariffOffer(k: Kitchen, file: Buffer, mime: string) {
+	return readDocument(k, file, mime, OFFER_PROMPT, OFFER_SCHEMA, OFFER);
+}
+
+/** A PDF by its text, without what identifies the family; a scanned one or a picture, as an image. */
+async function readDocument(
+	k: Kitchen,
+	file: Buffer,
+	mime: string,
+	prompt: string,
+	schema: Record<string, unknown>,
+	meta: { label: string; system: string; name: string }
+) {
 	let text = '';
 	let image: Buffer | null = mime === 'application/pdf' ? null : file;
 	let imageMime = mime;
@@ -168,16 +193,15 @@ export async function readIncomeInvoice(k: Kitchen, file: Buffer, mime: string) 
 				text = '';
 			}
 		});
-	const answer = await read(k, {
+	return read(k, {
 		prompt: text
-			? `${INCOME_PROMPT}\n\nEl texto de la factura:\n\n${redact(text)}`
-			: `${INCOME_PROMPT} Está en la imagen.`,
-		schema: INCOME_SCHEMA,
+			? `${prompt}\n\nEl texto del documento:\n\n${redact(text)}`
+			: `${prompt} Está en la imagen.`,
+		schema,
 		image: (image as Buffer | null)?.toString('base64') ?? null,
 		mime: imageMime,
-		...INCOME
+		...meta
 	});
-	return incomeDraftFromAnswer(answer, today());
 }
 
 const BILL = {
