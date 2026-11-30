@@ -4,7 +4,7 @@
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { takeSharedFile } from '#lib/shared-file.ts';
-	import { addMonths, euros, MONTH_NAMES, monthName } from 'comun/expenses.ts';
+	import { addMonths, euros, MONTH_NAMES, monthName, parseEuros } from 'comun/expenses.ts';
 	import { smallerPhoto } from 'comun/receipt-photo.ts';
 	import {
 		INCOME_CATEGORIES,
@@ -65,7 +65,14 @@
 		if (read.category) draft.category = read.category;
 		if (read.amount) draft.amount = typed(read.amount);
 		if (read.date) draft.date = read.date;
+		// Everything filled in: down to «Guardar», with the amount on it, to check and save.
+		await tick();
+		saveButton?.scrollIntoView({ block: 'center' });
 	}
+
+	/** «Guardar», where a read invoice is taken to. */
+	let saveButton = $state<HTMLButtonElement>();
+	const saveAmount = $derived(draft ? parseEuros(draft.amount) : null);
 
 	/** The form's own file input: what it sends with the income. */
 	let documentInput = $state<HTMLInputElement>();
@@ -315,8 +322,11 @@
 				</label>
 			{/if}
 			<div class="flex w-full gap-2">
-				<button class="{button} bg-amber-500 font-medium text-zinc-950 hover:bg-amber-400">
-					Guardar
+				<button
+					bind:this={saveButton}
+					class="{button} bg-amber-500 font-medium text-zinc-950 hover:bg-amber-400"
+				>
+					Guardar{saveAmount === null ? '' : ` · ${euros(saveAmount)}`}
 				</button>
 				<button
 					type="button"
