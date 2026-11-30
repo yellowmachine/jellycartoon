@@ -496,10 +496,34 @@
 					<span class="w-12 text-right tabular-nums">{shift} %</span>
 				</label>
 				<p class="text-xs text-zinc-500">
-					Lo que gastas en punta (de 10 a 14 y de 18 a 22 entre semana) que pasarías al valle (de
-					noche y los fines de semana): la lavadora, el lavavajillas, el termo. Solo cambia las
-					tarifas por periodos: con un precio fijo, el kWh cuesta lo mismo a cualquier hora.
+					{data.plugs.length
+						? 'Lo que no va por esos enchufes (el horno, el lavavajillas, la plancha…): qué parte de lo que queda en punta pasarías al valle.'
+						: 'Qué parte de lo que gastas en punta pasarías al valle.'}
 				</p>
+				<details class="text-xs text-zinc-400">
+					<summary class="cursor-pointer text-amber-400">¿Qué es esto?</summary>
+					<div class="mt-2 space-y-2">
+						<p>
+							La punta es de 10 a 14 y de 18 a 22 entre semana; el valle, de noche (de 0 a 8) y los
+							fines de semana. Con un 30 %, cada factura se recalcula, con todas las tarifas, como
+							si el 30 % de sus kWh de punta se hubieran gastado en valle. El llano se queda igual.
+						</p>
+						<p>
+							Es un «¿y si cambiara mis costumbres?»: el 0 % es tu consumo tal cual, y subiéndolo
+							ves si merece la pena el esfuerzo y si cambia qué tarifa gana.
+						</p>
+						{#if data.plugs.length}
+							<p>
+								Los aparatos que marques arriba ya se mueven solos, con lo que gastaron de verdad.
+								La barra es para el resto de la casa, sobre la punta que queda después.
+							</p>
+						{/if}
+						<p>
+							Solo cambia las tarifas por periodos: con un precio fijo, el kWh cuesta lo mismo a
+							cualquier hora.
+						</p>
+					</div>
+				</details>
 			</fieldset>
 			<div class="flex flex-wrap items-center gap-3 sm:col-span-2">
 				<button class={primary}>Calcular</button>
