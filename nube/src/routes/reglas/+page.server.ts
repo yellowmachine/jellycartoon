@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { withFamily } from '#lib/server/family.ts';
+import { familyPlace } from '#lib/server/family-settings.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { forgetLearned, listLearned } from '#lib/server/voice/learned.ts';
 import { editMemory, forget, listMemories, remember } from '#lib/server/memory.ts';
@@ -18,6 +19,7 @@ import {
 	listErrands,
 	listRules,
 	moveErrand,
+	rulesNow,
 	saveRule,
 	setRulePaused,
 	simulateRules,
@@ -53,7 +55,7 @@ function ifsOf(form: FormData): WhatIf {
 	};
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const k = await kitchenOf(locals.user!.id);
 	const admin = await withFamily(locals.user!.id, async (_, m) => m.role === 'admin');
 	const [all, errands] = await Promise.all([
@@ -74,7 +76,19 @@ export const load: PageServerLoad = async ({ locals }) => {
 		lastFiredAt: r.lastFiredAt,
 		lastWhy: r.lastWhy
 	});
+	const tab = url.searchParams.get('ver') ?? 'reglas';
 	return {
+		/**
+		 * «Ahora mismo» (#666): what the rules deduced and still holds, and what it may bring today;
+		 * only in Reglas' tab, streamed (it works the rest of the day out).
+		 */
+		now:
+			tab === 'reglas'
+				? rulesNow(k, locals.user!.id).catch((error) => {
+						console.error('[reglas] Ahora mismo:', error);
+						return [];
+					})
+				: Promise.resolve([]),
 		/** What the voice remembers: theirs (no one else sees it) and the house's. */
 		memories: await listMemories(k, locals.user!.id, true),
 		/** What the voice learned from its questions, by place (learned.ts): its administrator. */
@@ -183,6 +197,13 @@ export const actions: Actions = {
 		const template = RULE_TEMPLATES.find((t) => t.id === id);
 		if (!template) return fail(400, { ruleProblem: 'Esa regla lista no existe', ruleId: null });
 		const k = await kitchenOf(locals.user!.id);
+		// At sunset where the family lives (#666): without it, it would never come.
+		if (template.rules.some((r) => r.spec.when.kind === 'anochecer') && !(await familyPlace(k)))
+			return fail(400, {
+				ruleProblem:
+					'Para saber cuándo anochece hace falta dónde vivís: ponlo en Ajustes → «Dónde vivís».',
+				ruleId: null
+			});
 		for (const r of template.rules)
 			if (!(await saveRule(k, locals.user!.id, r.said, r.understood, { ...r.spec, template: id })))
 				return fail(400, { ruleProblem: 'Ya hay demasiadas reglas en la familia', ruleId: null });

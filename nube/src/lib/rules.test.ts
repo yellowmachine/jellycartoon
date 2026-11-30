@@ -31,6 +31,20 @@ const resolve = (name: string) =>
 	family.find((p) => p.name.toLowerCase().startsWith(name.toLowerCase())) ?? null;
 
 describe('specOf', () => {
+	test('al anochecer (#666): before sunset at most 6 hours, no time of its own', () => {
+		const at = (minutes: number) =>
+			specOf(
+				answer({
+					when: { ...answer().when, kind: 'anochecer', words: [], minutes_before: minutes }
+				}),
+				resolve
+			);
+		expect(at(60)).toMatchObject({
+			spec: { when: { kind: 'anochecer', minutesBefore: 60, time: null } }
+		});
+		expect(at(600)).toMatchObject({ spec: { when: { minutesBefore: 360 } } });
+	});
+
 	test('a rule the server can check', () => {
 		const made = specOf(answer(), resolve);
 		expect(made).toEqual({

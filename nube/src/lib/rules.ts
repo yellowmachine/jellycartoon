@@ -25,7 +25,8 @@ import { timeLabel } from 'comun/timer-names.ts';
  * «cuando acabe la lavadora», by the plug's name or kind), one day at one time (#557, an
  * errand: «mañana a las 9», once), or arriving at or leaving a place (#593: «cuando llegue a
  * casa», by OwnTracks on the person's phone; only their own rules), or an event of the Agenda
- * marked as done (#600: «cuando marque como hecha la peluquería», by its title).
+ * marked as done (#600: «cuando marque como hecha la peluquería», by its title), or every day at
+ * sunset where the family lives, or `minutesBefore` it (#666: «una hora antes de anochecer»).
  */
 export const TRIGGERS = [
 	'agenda',
@@ -41,7 +42,8 @@ export const TRIGGERS = [
 	'enchufe',
 	'en_fecha',
 	'lugar',
-	'cita_hecha'
+	'cita_hecha',
+	'anochecer'
 ] as const;
 export type TriggerKind = (typeof TRIGGERS)[number];
 
@@ -115,7 +117,7 @@ export interface Trigger {
 	 * whose doses (their names); for enchufe, the plug's name or kind («lavadora»); none, any.
 	 */
 	words: string[];
-	/** For agenda and the trips: this long before it starts; 0, when it starts. */
+	/** For agenda and the trips: this long before it starts; 0, when it starts; for anochecer, before sunset. */
 	minutesBefore: number;
 	/** For cada_dia and en_fecha: `HH:MM`. */
 	time: string | null;
@@ -287,6 +289,13 @@ export interface RuleSpec {
 	/** Activated from one ready (rule-templates.ts, phase 7): which. */
 	template?: string;
 }
+
+/** «Al anochecer» before sunset (#666) at most this long: further, it is an afternoon. */
+export const MAX_BEFORE_SUNSET_MIN = 6 * 60;
+
+/** «al anochecer», «1 hora antes de anochecer». */
+export const sunsetSaid = (minutesBefore: number) =>
+	minutesBefore ? `${timeLabel(minutesBefore * 60)} antes de anochecer` : 'al anochecer';
 
 /** An errand's moment (#557): «el sábado 21 a las 09:00»; empty for other rules. */
 export const errandWhen = (when: Pick<Trigger, 'kind' | 'day' | 'time'>) =>
@@ -500,7 +509,10 @@ export function specOf(
 				words: wordList(t.when.words),
 				minutesBefore: Math.max(
 					0,
-					Math.min(7 * 24 * 60, Math.round(Number(t.when.minutes_before) || 0))
+					Math.min(
+						t.when.kind === 'anochecer' ? MAX_BEFORE_SUNSET_MIN : 7 * 24 * 60,
+						Math.round(Number(t.when.minutes_before) || 0)
+					)
 				),
 				time,
 				...(t.when.kind === 'en_fecha' ? { day } : {}),

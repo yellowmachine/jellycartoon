@@ -1,4 +1,6 @@
-import { addDays, dayName } from 'comun/agenda.ts';
+import { addDays, dayName, localTime } from 'comun/agenda.ts';
+import { sunsetOf } from 'comun/sun.ts';
+import { timeLabel } from 'comun/timer-names.ts';
 import type { Occurrence } from 'comun/agenda.ts';
 import { fold } from 'comun/music.ts';
 import { isSnow, type HourAhead } from 'comun/weather.ts';
@@ -526,6 +528,13 @@ export const pastItsMoment = (r: Rule, now: number) =>
 	Boolean(r.spec.when.day && r.spec.when.time) &&
 	now > minutesOf(r.spec.when.day!, r.spec.when.time!) + LATE_MINUTES;
 
+/** `HH:MM` the sun sets on `day` where the family lives; null, not said where, or it does not set. */
+export async function sunsetAt(w: World, r: Rule, day: string) {
+	const home = await w.home(r);
+	const sunset = home && sunsetOf([home.lon, home.lat], day);
+	return sunset ? localTime(sunset) : null;
+}
+
 /** What it waits for by the clock (not the weather), due in the world's span: each with its key and why. */
 export async function dueIn(w: World, r: Rule): Promise<Due[]> {
 	const today = w.today;
@@ -573,6 +582,21 @@ export async function dueIn(w: World, r: Rule): Promise<Due[]> {
 					why: `${when.kind === 'viaje_empieza' ? 'empieza' : 'acaba'} el viaje «${trip.name}»`
 				});
 		}
+	if (when.kind === 'anochecer') {
+		// Where the family lives (#666): computed (comun/sun.ts), the same any day.
+		const sunset = await sunsetAt(w, r, today);
+		if (sunset) {
+			const at = atOf(today, sunset);
+			if (due(at))
+				found.push({
+					at,
+					key: `anochecer:${today}`,
+					why: when.minutesBefore
+						? `anochece a las ${sunset} y falta ${timeLabel(when.minutesBefore * 60)}`
+						: `anochece (${sunset})`
+				});
+		}
+	}
 	if (when.kind === 'toma_sin_marcar') found.push(...(await dosesLate(w, r)));
 	return found.sort((a, b) => a.at - b.at);
 }
