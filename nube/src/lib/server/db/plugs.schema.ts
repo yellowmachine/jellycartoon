@@ -34,6 +34,12 @@ export const plug = pgTable(
 		kind: text('kind', {
 			enum: ['lampara', 'lavadora', 'termo', 'nevera', 'tele', 'otro']
 		}).notNull(),
+		/**
+		 * How what it uses can be moved to other hours (Energía → Simulación, plug-load.ts): a whole
+		 * cycle (a washing machine), spread over hours (a water heater) or fixed (a fridge). Null, by
+		 * its kind.
+		 */
+		load: text('load', { enum: ['ciclo', 'repartible', 'fijo'] }),
 		/** Its token's SHA-256: the token itself is shown once, inside the address. */
 		hash: text('hash').notNull().unique(),
 		/** The Shelly's own id («shellyplugmg3-9070696e4874»), once it has connected. */

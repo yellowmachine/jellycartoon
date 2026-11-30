@@ -535,6 +535,12 @@ export const PERSON_DATA: Record<string, PersonData> = {
 		joining: 'dropped',
 		zip: false
 	},
+	// Energía → Simulación kept (#232): of the house's bills and plugs.
+	energy_simulation: {
+		leaving: 'stays',
+		joining: 'dropped',
+		zip: false
+	},
 
 	// Podcasts: followed person by person from the family's catalogue.
 	podcast: {

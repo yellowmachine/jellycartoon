@@ -981,6 +981,20 @@
       "when": 1795876880231,
       "tag": "0139_plug_last_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1796026614135,
+      "tag": "0140_stormy_risque",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1796027393326,
+      "tag": "0141_overconfident_silvermane",
+      "breakpoints": true
     }
   ]
 }

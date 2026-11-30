@@ -14,12 +14,21 @@
 		{ id: 'prevision', href: '/enchufes/prevision', label: 'Previsión' },
 		{ id: 'simulacion', href: '/enchufes/simulacion', label: 'Simulación' }
 	] as const;
+
+	/** The one open, in sight: on a phone the last ones are past the edge. Only sideways. */
+	function inSight(tab: HTMLElement, open: boolean) {
+		if (!open) return;
+		const bar = tab.parentElement!;
+		const past = tab.getBoundingClientRect().right - bar.getBoundingClientRect().right;
+		if (past > 0) bar.scrollLeft += past;
+	}
 </script>
 
 <!-- Its line, a shadow inside and not a border, as AgendaTabs. -->
 <nav class="mb-4 flex gap-0 overflow-x-auto shadow-[inset_0_-1px_0] shadow-zinc-800 sm:gap-1">
 	{#each TABS as t (t.id)}
 		<a
+			use:inSight={t.id === current}
 			href={t.href}
 			aria-current={t.id === current ? 'page' : undefined}
 			class={[
