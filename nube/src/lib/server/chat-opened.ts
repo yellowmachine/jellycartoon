@@ -4,11 +4,12 @@ import { describeExpense } from '#lib/server/chat-reads.ts';
 import { trip, walk } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { wishPersonName } from '#lib/server/wishes.ts';
+import { describeSimulation, simulationOf } from '#lib/server/energy/simulation-view.ts';
 
 /**
  * What the page beside Preguntar's panel has open (#504), so «esta», «aquí» or a bare question is
  * of it: a recipe of the book, a trip, a walk or an expense (its ticket) opened, the month of Dinero or the days of Agenda
- * it shows, or the wishes (#586). Read from its path and query, as the page itself reads them.
+ * it shows, the wishes (#586), or Energía → Simulación as it is worked out (#232). Read from its path and query, as the page itself reads them.
  */
 
 export type Opened =
@@ -18,7 +19,8 @@ export type Opened =
 	| { kind: 'gasto'; id: number }
 	| { kind: 'mes'; month: string; income: boolean }
 	| { kind: 'dias'; from: string; to: string; month: boolean }
-	| { kind: 'deseos'; person: string | null; shop: string | null };
+	| { kind: 'deseos'; person: string | null; shop: string | null }
+	| { kind: 'simulacion'; query: string };
 
 const isMonth = (v: string | null): v is string => !!v && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const idOf = (v: string | null | undefined) => {
@@ -64,6 +66,7 @@ export function openedOf(path: string | null, today: string): Opened | null {
 			shop: q('tienda')?.slice(0, 100) || null
 		};
 	}
+	if (at === '/enchufes/simulacion') return { kind: 'simulacion', query: url.search };
 	if (at === '/agenda') {
 		const asked = q('dia');
 		const day = isDay(asked) ? asked : today;
@@ -143,6 +146,10 @@ export async function describeOpened(
 			const whose = name ? ` de ${name}` : '';
 			const shop = opened.shop ? `, solo lo de ${opened.shop}` : '';
 			return `la lista de deseos${whose}${shop}: una pregunta sin más es de esa (léela con «read_wishes»)`;
+		}
+		case 'simulacion': {
+			const view = await simulationOf(k, new URLSearchParams(opened.query));
+			return `Energía → Simulación, que compara sus facturas de luz con otras tarifas. Lo que muestra ahora, con las cifras de Seilide (úsalas, no calcules tú; para probar otra oferta, otro % al valle u otros aparatos, ábrela con «open_page» «simulacion», que suma lo pedido a lo abierto y te devuelve las cifras nuevas):\n${describeSimulation(view)}\n`;
 		}
 		case 'dias':
 			return opened.month

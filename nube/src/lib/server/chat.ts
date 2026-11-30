@@ -30,6 +30,7 @@ import { getRecipe, listRecipes, saveWrittenRecipe } from '#lib/server/recipes/i
 import { isRead, READ_TOOLS, runRead } from '#lib/server/chat-reads.ts';
 import { describeBlock, spendingBars } from '#lib/server/blocks.ts';
 import { openPage, PAGES } from '#lib/chat-pages.ts';
+import { describeSimulation, plugIds, simulationOf } from '#lib/server/energy/simulation-view.ts';
 import { MAX_PIECES, REPORT_BLOCKS, REPORT_DAYS } from '#lib/reports.ts';
 import { describePiece, makeReport } from '#lib/server/reports.ts';
 import { euros } from 'comun/expenses.ts';
@@ -94,6 +95,42 @@ const fn = (
 		parameters: { type: 'object', properties, required, additionalProperties: false }
 	}
 });
+
+/** An offer for Energía → Simulación, as open_page takes it: what it says, without taxes. */
+const SIMULATION_OFFER = {
+	type: 'object',
+	properties: {
+		name: { type: 'string', description: 'Corto: «Octopus Relax».' },
+		price: { type: 'number', description: '€/kWh si tiene un solo precio a todas horas.' },
+		punta: { type: 'number', description: '€/kWh en punta, si va por periodos.' },
+		llano: { type: 'number', description: '€/kWh en llano.' },
+		valle: { type: 'number', description: '€/kWh en valle.' },
+		power_punta: { type: 'number', description: 'Precio de la potencia en punta (P1).' },
+		power_valle: { type: 'number', description: 'En valle (P2); sin él, el de punta.' },
+		power_unit: {
+			type: 'string',
+			enum: ['dia', 'mes', 'año'],
+			description: '€/kW y día, mes o año.'
+		},
+		kw_punta: {
+			type: 'number',
+			description: 'Potencia a contratar en punta, kW; sin ella, la de cada factura.'
+		},
+		kw_valle: { type: 'number', description: 'En valle, kW.' },
+		monthly_fee: {
+			type: 'number',
+			description: 'Cuota fija €/mes (un mantenimiento), sin impuestos.'
+		},
+		promo_percent: { type: 'number', description: 'Descuento en la energía, %.' },
+		promo_months: {
+			type: 'number',
+			description: 'Cuántos meses dura el descuento (como mucho 24).'
+		}
+	},
+	additionalProperties: false,
+	description:
+		'Precios sin IVA ni impuesto eléctrico, en euros (12,5 c€ son 0.125). Solo los que se saben: sin inventar.'
+} as const;
 
 const TOOLS: Tool[] = [
 	fn(
@@ -176,7 +213,27 @@ const TOOLS: Tool[] = [
 			kind: { type: 'string', description: 'facturas: «Luz», «Agua» o «Gas».' },
 			day: { type: 'string', description: 'agenda: un día de la semana o del mes, AAAA-MM-DD.' },
 			month_view: { type: 'boolean', description: 'agenda: el mes entero en vez de la semana.' },
-			shop: { type: 'string', description: 'deseos: la tienda, como sale en la lista («Amazon»).' }
+			shop: { type: 'string', description: 'deseos: la tienda, como sale en la lista («Amazon»).' },
+			offer_a: {
+				...SIMULATION_OFFER,
+				description: `simulacion: la oferta A, que sustituye a la que hubiera. ${SIMULATION_OFFER.description}`
+			},
+			offer_b: {
+				...SIMULATION_OFFER,
+				description: `simulacion: la oferta B, que sustituye a la que hubiera. ${SIMULATION_OFFER.description}`
+			},
+			clear_b: { type: 'boolean', description: 'simulacion: quitar la oferta B.' },
+			valley_percent: {
+				type: 'integer',
+				description:
+					'simulacion: qué % del resto de la punta (lo que no son los aparatos) pasa al valle, de 0 a 100.'
+			},
+			appliances: {
+				type: 'array',
+				items: { type: 'string' },
+				description:
+					'simulacion: los enchufes cuyo consumo pasa al valle, por su nombre o su id; vacío, ninguno. Sin poner, los que ya estén.'
+			}
 		},
 		['page']
 	),
@@ -351,12 +408,38 @@ export function shoppingItems(value: unknown): string[] {
 }
 
 /** A tool run: its result for the AI, and the card it makes, if any. */
+/**
+ * Energía → Simulación opened with what the AI asks (offers, valle, appliances by name or id), and
+ * worked out here: it is told the figures, the same the page shows, to answer with them.
+ */
+async function openSimulation(
+	k: Kitchen,
+	args: Record<string, unknown>,
+	path: string | null
+): Promise<{ result: string; card?: ChatCard }> {
+	let filters = args;
+	if (Array.isArray(args.appliances)) {
+		const ids = await plugIds(k, args.appliances);
+		if (typeof ids === 'string') return { result: ids };
+		filters = { ...args, appliances: ids };
+	}
+	const opened = openPage('simulacion', filters, path);
+	if (typeof opened === 'string') return { result: opened };
+	const view = await simulationOf(k, new URL(opened.href, 'http://x').searchParams);
+	return {
+		result: `Abierta «${opened.label}»: la persona la ve en grande. Lo que sale, con las cifras de Seilide (úsalas, no calcules tú):\n${describeSimulation(view)}\nNo repitas la página entera; di lo importante y por qué.`,
+		card: { kind: 'pagina', ...opened }
+	};
+}
+
 async function runTool(
 	k: Kitchen,
 	userId: string,
 	call: ToolCall,
 	/** Who asks, by name: to understand an errand (#557). */
-	name: string | null = null
+	name: string | null = null,
+	/** The page beside the panel, for what builds on it (Energía → Simulación). */
+	path: string | null = null
 ): Promise<{ result: string; card?: ChatCard }> {
 	const args = parseArgs(call);
 	// The sections' reads (#504): what the person may see of them.
@@ -381,6 +464,7 @@ async function runTool(
 		}
 		case 'open_page': {
 			const { page, ...filters } = args;
+			if (page === 'simulacion') return openSimulation(k, filters, path);
 			const opened = openPage(page, filters);
 			if (typeof opened === 'string') return { result: opened };
 			return {
@@ -481,6 +565,8 @@ async function rounds(
 		model: string;
 		tools: Tool[];
 		name?: string;
+		/** The page beside the panel (its path and query). */
+		path?: string | null;
 		/** A search on the internet, if it may (only if the tool is offered). */
 		search?: (query: string) => Promise<{ text: string; sources: WebSource[] }>;
 	}
@@ -530,7 +616,7 @@ async function rounds(
 				const { result, card } = offered.has(call.function.name)
 					? call.function.name === WEB_TOOL
 						? await searched(call)
-						: await runTool(k, userId, call, o.name ?? null)
+						: await runTool(k, userId, call, o.name ?? null, o.path ?? null)
 					: { result: `No hay ninguna herramienta «${call.function.name}».`, card: undefined };
 				if (card) cards.push(card);
 				messages.push({ role: 'tool', tool_call_id: call.id, content: result });
@@ -756,6 +842,7 @@ export async function askChat(
 		apiKey,
 		label: 'Preguntar',
 		name: who.name,
+		path: section ? path : null,
 		model: settings.conversationModel,
 		search: (query) => searchWebForChat(apiKey, settings, query),
 		tools: [

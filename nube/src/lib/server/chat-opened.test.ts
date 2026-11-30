@@ -9,12 +9,22 @@ mock.module('#lib/server/chat-reads.ts', () => ({
 mock.module('#lib/server/wishes.ts', () => ({
 	wishPersonName: async (_k: Kitchen, _u: string, id: string) => (id === '3' ? 'Lucía' : null)
 }));
+// Energía → Simulación, worked out with the bills and plugs (simulation-view.test.ts).
+mock.module('#lib/server/energy/simulation-view.ts', () => ({
+	simulationOf: async () => ({}),
+	describeSimulation: () => 'la simulación',
+	plugIds: async (_k: Kitchen, said: unknown[]) => said
+}));
 const { describeOpened, openedOf } = await import('./chat-opened.ts');
 
 const today = '2026-11-21';
 
 test('what the page beside the panel has open, from its path and query', () => {
 	expect(openedOf('/recetas/7', today)).toEqual({ kind: 'receta', id: 7 });
+	expect(openedOf('/enchufes/simulacion?a_precio=0.1&mover=20', today)).toEqual({
+		kind: 'simulacion',
+		query: '?a_precio=0.1&mover=20'
+	});
 	expect(openedOf('/recetas', today)).toBeNull();
 	expect(openedOf('/viajes/hechos?viaje=12', today)).toEqual({ kind: 'trayecto', id: 12 });
 	expect(openedOf('/viajes/hechos', today)).toBeNull();
