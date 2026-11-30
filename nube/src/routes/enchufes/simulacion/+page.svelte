@@ -175,7 +175,7 @@
 					<li
 						class={[
 							'flex items-center rounded-full border text-sm',
-							s.query === data.current ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-700'
+							s.id === data.opened?.id ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-700'
 						]}
 					>
 						{#if forgetting === s.id}
@@ -199,7 +199,9 @@
 								>
 							</form>
 						{:else}
-							<a href="?{s.query}" class="py-1 pr-1 pl-3 hover:text-white">{s.name}</a>
+							<a href="?{s.query}&guardada={s.id}" class="py-1 pr-1 pl-3 hover:text-white"
+								>{s.name}</a
+							>
 							<button
 								type="button"
 								class="px-2 py-1 text-zinc-500 hover:text-white"
@@ -242,6 +244,10 @@
 		</section>
 
 		<form method="get" onsubmit={calculate} class="mb-8 grid gap-4 sm:grid-cols-2">
+			{#if data.opened}
+				<!-- Which kept one is being changed: its name, to save over it. -->
+				<input type="hidden" name="guardada" value={data.opened.id} />
+			{/if}
 			{#each ['a_', 'b_'] as prefix (prefix)}
 				<fieldset class="space-y-2 rounded-lg border border-zinc-800 p-4 text-sm">
 					<legend class="px-1 font-semibold">{prefix === 'a_' ? 'Oferta A' : 'Oferta B'}</legend>
@@ -641,7 +647,8 @@
 						saving = true;
 						return async ({ update }) => {
 							saving = false;
-							await update();
+							// The name stays: saving again writes over it.
+							await update({ reset: false });
 						};
 					}}
 					class="mb-8 flex flex-wrap items-end gap-2 rounded-lg border border-zinc-800 p-3"
@@ -653,6 +660,7 @@
 							name="nombre"
 							required
 							maxlength="60"
+							value={data.opened?.name ?? ''}
 							placeholder="Octopus con el termo de noche"
 							class={input}
 						/></label
@@ -662,8 +670,14 @@
 						<p class="w-full text-sm text-red-400">{form.saveProblem}</p>
 					{:else if form && 'savedId' in form}
 						<p class="w-full text-sm text-green-400" role="status">
-							Guardada: está arriba, en «Guardadas». Al abrirla se calcula con las facturas de ese
-							día.
+							{form.replaced
+								? 'Guardada encima de la que tenía ese nombre.'
+								: 'Guardada: está arriba, en «Guardadas».'} Al abrirla se calcula con las facturas de
+							ese día.
+						</p>
+					{:else if data.opened}
+						<p class="w-full text-xs text-zinc-500">
+							Con el mismo nombre, se guarda encima de «{data.opened.name}»; con otro, una nueva.
 						</p>
 					{/if}
 				</form>

@@ -1,4 +1,4 @@
-import { count, desc, eq } from 'drizzle-orm';
+import { count, desc, eq, sql } from 'drizzle-orm';
 import { energySimulation } from '../db/schema.ts';
 import { withFamily } from '../family.ts';
 import type { Kitchen } from '../fridge.ts';
@@ -36,16 +36,33 @@ export const simulationsOf = (k: Kitchen) =>
 			.orderBy(desc(energySimulation.createdAt), desc(energySimulation.id))
 	);
 
+/**
+ * Kept with a name. With the name of one already kept (case aside), that one is written over: its
+ * query, now this one (opened, changed and saved again). `replaced`, whether it was.
+ */
 export async function saveSimulation(
 	userId: string,
 	name: string,
 	query: string
-): Promise<{ problem: string } | { id: number }> {
+): Promise<{ problem: string } | { id: number; replaced: boolean }> {
 	const clean = name.replace(/\s+/g, ' ').trim().slice(0, MAX_SIMULATION_NAME);
 	if (!clean) return { problem: 'Ponle un nombre' };
 	const kept = cleanQuery(query);
 	if (!kept) return { problem: 'No hay nada que guardar: elige una oferta o un aparato y calcula' };
 	return withFamily(userId, async (tx, { familyId }) => {
+		const [same] = await tx
+			.select({ id: energySimulation.id })
+			.from(energySimulation)
+			.where(sql`lower(${energySimulation.name}) = lower(${clean})`)
+			.orderBy(desc(energySimulation.createdAt))
+			.limit(1);
+		if (same) {
+			await tx
+				.update(energySimulation)
+				.set({ name: clean, query: kept })
+				.where(eq(energySimulation.id, same.id));
+			return { id: same.id, replaced: true };
+		}
 		const [{ n }] = (await tx.select({ n: count() }).from(energySimulation)) as [{ n: number }];
 		if (n >= MAX_SIMULATIONS)
 			return { problem: `Como mucho ${MAX_SIMULATIONS}: borra alguna antes` };
@@ -53,7 +70,7 @@ export async function saveSimulation(
 			.insert(energySimulation)
 			.values({ familyId, name: clean, query: kept })
 			.returning({ id: energySimulation.id });
-		return { id: row!.id };
+		return { id: row!.id, replaced: false };
 	});
 }
 

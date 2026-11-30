@@ -139,6 +139,17 @@ test('a simulation kept: only the page’s fields, the family’s, and forgotten
 		{ id: id, name: 'Termo de noche', query: 'aparato=t&mover=20' }
 	]);
 	expect(await simulationsOf(kitchen('B'))).toEqual([]);
+	// Saved again with its name (case aside): written over, not a second one; in another family, its own.
+	expect(await saveSimulation('ana', 'termo de  noche', '?aparato=t&mover=40')).toEqual({
+		id,
+		replaced: true
+	});
+	expect(await simulationsOf(kitchen('A'))).toEqual([
+		{ id, name: 'termo de noche', query: 'aparato=t&mover=40' }
+	]);
+	expect(await saveSimulation('otro', 'Termo de noche', '?mover=10')).toMatchObject({
+		replaced: false
+	});
 	await deleteSimulation('otro', id);
 	expect(await simulationsOf(kitchen('A'))).toHaveLength(1);
 	await deleteSimulation('ana', id);
