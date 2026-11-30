@@ -56,7 +56,14 @@ import {
 	type Trip,
 	type World
 } from '#lib/server/rule-check.ts';
-import { DRAFT_ID, simulate, withIfs, type Deduced, type WhatIf } from '#lib/server/rule-sim.ts';
+import {
+	DRAFT_ID,
+	simulate,
+	whenSaid,
+	withIfs,
+	type Deduced,
+	type WhatIf
+} from '#lib/server/rule-sim.ts';
 import { voiceSettings } from '#lib/server/voice/settings.ts';
 import { solarState } from '#lib/server/energy/solar.ts';
 import { PlugOffline, PlugRefused } from '#lib/server/plugs/hub.ts';
@@ -1406,6 +1413,116 @@ export async function simulateRules(k: Kitchen, userId: string, who: string, o: 
 		cost = one === null || cost === null ? null : cost + one;
 	}
 	return { outcomes, unasked: unasked.size, cost: unasked.size ? cost : null };
+}
+
+// ——— «Ahora mismo» (#666) ———
+
+/** What may come today of something deduced: at what time (null, when something happens) and what. */
+export interface FactComes {
+	ruleId: number;
+	rule: string;
+	at: string | null;
+	said: string;
+}
+
+/** Something a rule deduced that still holds, and what it may bring today. */
+export interface FactNow {
+	/** The memory's: to forget it («Ya está»). */
+	id: number;
+	text: string;
+	/** Theirs (null, the house's). */
+	mine: boolean;
+	/** The rule that deduced it, as read; null, gone since. */
+	rule: string | null;
+	because: string | null;
+	/** `HH:MM` if today; else its day, `YYYY-MM-DD`. */
+	since: { day: string; time: string };
+	/** Its last day; null, for good. */
+	until: string | null;
+	comes: FactComes[];
+}
+
+/** Whether `r` has `text` as a condition (not negated): by its words, or by its meaning kept. */
+const waitsOnFact = (r: Rule, text: string) =>
+	r.spec.conditions.some(
+		(c) =>
+			c.kind === 'recuerdo' &&
+			!c.negate &&
+			(hasWords(c.words, text) || r.matches[matchKey('recuerdo', text)]?.ok === true)
+	);
+
+/**
+ * «Ahora mismo» (#666): what the rules `userId` sees deduced and still holds (theirs and the
+ * house's), each with the rules that wait on it and what they would do in the rest of today,
+ * worked out as «¿Qué pasaría…?» does from now, with the world as it is: what is said is what the
+ * server will do. Nothing told nor kept, and no AI asked (only meanings already kept).
+ */
+export async function rulesNow(k: Kitchen, userId: string): Promise<FactNow[]> {
+	const facts = (await listMemories(k, userId)).filter((m) => m.ruleId !== null);
+	if (!facts.length) return [];
+	const rules = await listRules(k, userId);
+	const today = localDay();
+	const now = minutesOf(today, localTime());
+	const end = minutesOf(today, '23:59');
+	const related = (m: (typeof facts)[number]) =>
+		rules.filter(
+			(r) => !r.paused && (m.userId === null || r.userId === m.userId) && waitsOnFact(r, m.text)
+		);
+	const waiting = [...new Map(facts.flatMap(related).map((r) => [r.id, r])).values()];
+	const outcomes =
+		waiting.length && now < end
+			? await simulate({
+					rules: waiting,
+					from: now + 1,
+					to: end,
+					world: (minute, deduced) => {
+						const then = momentOf(minute);
+						return worldOf(
+							k.familyId,
+							{ today: then.day, time: then.time, from: now + 1, to: end },
+							{ meaning: async (r, kind, text) => r.matches[matchKey(kind, text)] ?? null, deduced }
+						);
+					},
+					tells: (r, w) => tellsSaid(k.familyId, r, w, () => false)
+				})
+			: [];
+	return facts.map((m) => {
+		const at = m.updatedAt;
+		const comes = related(m).flatMap((r): FactComes[] => {
+			const base = { ruleId: r.id, rule: ruleSaid(r) };
+			const firedToday = r.lastFiredAt && localDay(r.lastFiredAt) === today;
+			const done: FactComes[] = firedToday
+				? [
+						{
+							...base,
+							at: localTime(r.lastFiredAt!),
+							said: `Ya lo hizo hoy${r.lastWhy ? `: ${r.lastWhy}` : ''}.`
+						}
+					]
+				: [];
+			// The weather's, told today while it still holds: not again (as checkWeather).
+			if (firedToday && (r.spec.once || r.spec.when.kind === 'tiempo')) return done;
+			const o = outcomes.find((x) => x.id === r.id);
+			// Done today and nothing more to come: only that.
+			if (!o || (firedToday && !o.does)) return done;
+			const said = o.said.startsWith('Entonces no le toca')
+				? `Hoy ya no le toca: se mira ${whenSaid(r.spec.when)}.`
+				: o.said;
+			return [...done, { ...base, at: o.does ? o.at : null, said }];
+		});
+		// By the clock first, in its order; then what waits for something to happen.
+		comes.sort((a, b) => (a.at ?? '99:99').localeCompare(b.at ?? '99:99'));
+		return {
+			id: m.id,
+			text: m.text,
+			mine: m.userId !== null,
+			rule: rules.find((r) => r.id === m.ruleId)?.understood ?? null,
+			because: m.because,
+			since: { day: localDay(at), time: localTime(at) },
+			until: m.untilDay,
+			comes
+		};
+	});
 }
 
 /** A failure the satellite tells later than this (it was offline): kept, not told on the phone. */

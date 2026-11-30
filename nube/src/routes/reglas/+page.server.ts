@@ -18,6 +18,7 @@ import {
 	listErrands,
 	listRules,
 	moveErrand,
+	rulesNow,
 	saveRule,
 	setRulePaused,
 	simulateRules,
@@ -53,7 +54,7 @@ function ifsOf(form: FormData): WhatIf {
 	};
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const k = await kitchenOf(locals.user!.id);
 	const admin = await withFamily(locals.user!.id, async (_, m) => m.role === 'admin');
 	const [all, errands] = await Promise.all([
@@ -74,7 +75,19 @@ export const load: PageServerLoad = async ({ locals }) => {
 		lastFiredAt: r.lastFiredAt,
 		lastWhy: r.lastWhy
 	});
+	const tab = url.searchParams.get('ver') ?? 'reglas';
 	return {
+		/**
+		 * «Ahora mismo» (#666): what the rules deduced and still holds, and what it may bring today;
+		 * only in Reglas' tab, streamed (it works the rest of the day out).
+		 */
+		now:
+			tab === 'reglas'
+				? rulesNow(k, locals.user!.id).catch((error) => {
+						console.error('[reglas] Ahora mismo:', error);
+						return [];
+					})
+				: Promise.resolve([]),
 		/** What the voice remembers: theirs (no one else sees it) and the house's. */
 		memories: await listMemories(k, locals.user!.id, true),
 		/** What the voice learned from its questions, by place (learned.ts): its administrator. */

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Guardado from 'comun/components/Guardado.svelte';
 	import Espera from '#lib/components/Espera.svelte';
+	import AhoraMismo from './AhoraMismo.svelte';
 	import { cost } from 'comun/ai-spend.ts';
 	import { addDays, localDay } from 'comun/agenda.ts';
 	import { enhance } from '$app/forms';
@@ -80,6 +81,8 @@
 		<a href="/buzon" class="text-amber-400 hover:underline">Buzón</a> y en el móvil. También por voz:
 		«Alexa, crea una regla…».
 	</p>
+
+	<AhoraMismo now={data.now} {tab} />
 
 	<details class="mb-4 text-sm">
 		<summary class="cursor-pointer text-amber-400">Reglas listas para activar</summary>

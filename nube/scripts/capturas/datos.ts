@@ -369,6 +369,42 @@ try {
 			insert into rule (family_id, user_id, said, understood, spec, paused, last_fired_at, last_why)
 			values (${family}, ${userId}, ${said}, ${understood}, ${sql.json(spec)}, ${paused}, ${firedAt}, ${why})`;
 
+	// Reglas, «Ahora mismo» (#666): the washing machine ended, so there are clothes hung out, and
+	// the rule that waits on it for the evening.
+	const [washer] = await sql`
+		insert into rule (family_id, user_id, said, understood, spec)
+		values (${family}, ${userId}, 'Cuando termine la lavadora, hay ropa tendida',
+			'Cuando termine la lavadora, deduciré «Hay ropa tendida».', ${sql.json({
+				when: {
+					kind: 'enchufe',
+					words: ['lavadora'],
+					minutesBefore: 0,
+					time: null,
+					plug: 'termina'
+				},
+				conditions: [],
+				then: 'deducir',
+				deduce: { text: 'Hay ropa tendida', days: 0 },
+				notice: notice(''),
+				once: false,
+				say: false
+			})}) returning id`;
+	await sql`
+		insert into rule (family_id, user_id, said, understood, spec)
+		values (${family}, ${userId}, 'Cada día a las 23:30, si hay ropa tendida, avísame para recogerla',
+			'Cada día a las 23:30, si recuerdo «ropa tendida», te avisaré: «Recoge la ropa».', ${sql.json({
+				when: { kind: 'cada_dia', words: [], minutesBefore: 0, time: '23:30' },
+				conditions: [{ kind: 'recuerdo', words: ['ropa', 'tendida'], negate: false }],
+				then: 'avisar',
+				notice: notice('Recoge la ropa'),
+				once: false,
+				say: false
+			})})`;
+	await sql`
+		insert into memory (family_id, user_id, text, words, until_day, rule_id, because, source)
+		values (${family}, ${userId}, 'Hay ropa tendida', ${sql.json(['ropa', 'tendida'])}, ${day(0)}, ${washer!.id},
+			'porque «Lavadora» terminó a las 12:40', 'regla')`;
+
 	// Recetas: two saved from a (made-up) cooking site, with their steps ready for the kitchen.
 	const step = (text: string, timer: [string, number, string | null] | null = null) => ({
 		text,
