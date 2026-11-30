@@ -98,8 +98,25 @@
 		for (const key of [...q.keys()]) if (key.startsWith(prefix)) q.delete(key);
 		for (const [key, v] of Object.entries(read as Record<string, string>)) q.set(key, v);
 		delete kinds[prefix];
+		await showResults(q);
+	}
+
+	/**
+	 * Worked out with what `q` asks: its address (a link to share), without going back to the top
+	 * as a navigation does, and down to the results.
+	 */
+	async function showResults(q: URLSearchParams) {
 		await goto(`?${q}`, { reset: false });
 		document.getElementById('resultados')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	}
+
+	/** «Calcular»: the form as a GET's address, with the page where it was, and the results. */
+	function calculate(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
+		e.preventDefault();
+		const q = new URLSearchParams();
+		for (const [key, v] of new FormData(e.currentTarget))
+			if (typeof v === 'string') q.append(key, v);
+		void showResults(q);
 	}
 
 	const n1 = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 1 });
@@ -158,7 +175,7 @@
 					<li
 						class={[
 							'flex items-center rounded-full border text-sm',
-							s.query === data.current ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-700'
+							s.id === data.opened?.id ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-700'
 						]}
 					>
 						{#if forgetting === s.id}
@@ -182,7 +199,9 @@
 								>
 							</form>
 						{:else}
-							<a href="?{s.query}" class="py-1 pr-1 pl-3 hover:text-white">{s.name}</a>
+							<a href="?{s.query}&guardada={s.id}" class="py-1 pr-1 pl-3 hover:text-white"
+								>{s.name}</a
+							>
 							<button
 								type="button"
 								class="px-2 py-1 text-zinc-500 hover:text-white"
@@ -224,7 +243,11 @@
 			{/if}
 		</section>
 
-		<form method="get" class="mb-8 grid gap-4 sm:grid-cols-2">
+		<form method="get" onsubmit={calculate} class="mb-8 grid gap-4 sm:grid-cols-2">
+			{#if data.opened}
+				<!-- Which kept one is being changed: its name, to save over it. -->
+				<input type="hidden" name="guardada" value={data.opened.id} />
+			{/if}
 			{#each ['a_', 'b_'] as prefix (prefix)}
 				<fieldset class="space-y-2 rounded-lg border border-zinc-800 p-4 text-sm">
 					<legend class="px-1 font-semibold">{prefix === 'a_' ? 'Oferta A' : 'Oferta B'}</legend>
@@ -539,6 +562,25 @@
 
 		{#if data.offers.length}
 			<section class="mb-8 scroll-mt-[calc(var(--header-h,0px)+1rem)]" id="resultados">
+				{#each data.incomplete as o (o.name)}
+					<p
+						class="mb-3 rounded-md border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200"
+					>
+						«{o.name}» no se ha calculado: {o.why}. Complétala arriba y vuelve a calcular.
+					</p>
+				{/each}
+				{#if data.offers.length === 1 && own && !data.incomplete.length}
+					<p class="mb-3 rounded-md border border-zinc-700 bg-zinc-900 p-3 text-sm text-zinc-300">
+						{#if own.energy.kind === 'fijo' && (data.moved.length || data.shift)}
+							Con tu tarifa de precio fijo, pasar consumo al valle no cambia nada: el kWh cuesta lo
+							mismo a cualquier hora. Pon arriba una oferta por periodos en A o B (o haz una foto de
+							una) para ver cuánto ahorrarías moviéndolo.
+						{:else}
+							Solo se calcula tu tarifa: pon arriba una oferta en A o B (o haz una foto de una) para
+							compararla.
+						{/if}
+					</p>
+				{/if}
 				<h2 class="mb-2 font-semibold">El último año</h2>
 				<p class="mb-3 text-sm text-zinc-400">
 					{sim.year.bills}
@@ -605,7 +647,8 @@
 						saving = true;
 						return async ({ update }) => {
 							saving = false;
-							await update();
+							// The name stays: saving again writes over it.
+							await update({ reset: false });
 						};
 					}}
 					class="mb-8 flex flex-wrap items-end gap-2 rounded-lg border border-zinc-800 p-3"
@@ -617,6 +660,7 @@
 							name="nombre"
 							required
 							maxlength="60"
+							value={data.opened?.name ?? ''}
 							placeholder="Octopus con el termo de noche"
 							class={input}
 						/></label
@@ -626,8 +670,14 @@
 						<p class="w-full text-sm text-red-400">{form.saveProblem}</p>
 					{:else if form && 'savedId' in form}
 						<p class="w-full text-sm text-green-400" role="status">
-							Guardada: está arriba, en «Guardadas». Al abrirla se calcula con las facturas de ese
-							día.
+							{form.replaced
+								? 'Guardada encima de la que tenía ese nombre.'
+								: 'Guardada: está arriba, en «Guardadas».'} Al abrirla se calcula con las facturas de
+							ese día.
+						</p>
+					{:else if data.opened}
+						<p class="w-full text-xs text-zinc-500">
+							Con el mismo nombre, se guarda encima de «{data.opened.name}»; con otro, una nueva.
 						</p>
 					{/if}
 				</form>

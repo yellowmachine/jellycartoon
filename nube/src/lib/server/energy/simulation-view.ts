@@ -39,9 +39,9 @@ function movedBy(plugs: PlugLoadView[]) {
 const PER_DAY = { dia: 1, mes: 12 / 365, año: 1 / 365 } as const;
 type PowerUnit = keyof typeof PER_DAY;
 
-/** «0,198» or «0.198»: a number; empty or nonsense, null. */
+/** «0,198», «0.198» or «0,198 €»: a number; empty or nonsense, null. */
 function num(q: URLSearchParams, key: string) {
-	const raw = (q.get(key) ?? '').trim().replace(',', '.');
+	const raw = (q.get(key) ?? '').replace(/€|\s/g, '').replace(',', '.');
 	const n = raw === '' ? NaN : Number(raw);
 	return Number.isFinite(n) && n >= 0 && n < 1000 ? n : null;
 }
@@ -83,6 +83,34 @@ function offerOf(q: URLSearchParams, prefix: string): TariffOffer | null {
 	};
 }
 
+/** Typed by the family, not filled in by the page (the kind, the unit, the power's prices). */
+const TYPED = ['nombre', 'precio', 'p1', 'p2', 'p3', 'kw1', 'kw2', 'cuota', 'promo', 'meses'];
+
+/**
+ * An offer begun but not complete enough to work out: what is missing, in words; null if it is
+ * complete, or nothing was typed in it. Said, instead of leaving it out without a word.
+ */
+export function missingIn(q: URLSearchParams, prefix: string): string | null {
+	if (!TYPED.some((k) => (q.get(`${prefix}${k}`) ?? '').trim())) return null;
+	if (offerOf(q, prefix)) return null;
+	const bad = (key: string) => num(q, `${prefix}${key}`) === null || !num(q, `${prefix}${key}`);
+	const missing: string[] = [];
+	if (q.get(`${prefix}tipo`) === 'periodos') {
+		const periods = [
+			['p1', 'punta'],
+			['p2', 'llano'],
+			['p3', 'valle']
+		].filter(([k]) => bad(k!));
+		if (periods.length)
+			missing.push(`el precio de la energía en ${periods.map(([, name]) => name).join(', ')}`);
+	} else if (bad('precio')) missing.push('el precio de la energía');
+	if (num(q, `${prefix}pp1`) === null || num(q, `${prefix}pp2`) === null)
+		missing.push('el precio de la potencia');
+	return missing.length
+		? `falta ${missing.join(' y ')} (o no es un número)`
+		: 'algún número no se entiende';
+}
+
 /** The simulation `query` asks for, with the family's light bills and plugs. */
 export async function simulationOf(k: Kitchen, query: URLSearchParams) {
 	const bills = await billsOf(k, 'Luz');
@@ -114,7 +142,13 @@ export async function simulationOf(k: Kitchen, query: URLSearchParams) {
 		moved: moved.map((p) => p.id),
 		/** The highest kW the bills say were demanded: under it, a lower power would have tripped. */
 		demand: highestDemand(bills),
-		latest: bills[0] ? { store: bills[0].store, details: bills[0].details } : null
+		latest: bills[0] ? { store: bills[0].store, details: bills[0].details } : null,
+		/** The offers begun but left out, and why: said on the page. */
+		incomplete: (['a_', 'b_'] as const).flatMap((p) => {
+			const why = missingIn(query, p);
+			const name = (query.get(`${p}nombre`) ?? '').trim().slice(0, 40);
+			return why ? [{ name: name || (p === 'a_' ? 'Oferta A' : 'Oferta B'), why }] : [];
+		})
 	};
 }
 
@@ -168,6 +202,8 @@ export function describeSimulation(v: SimulationView): string {
 	const typed = offers.filter((o) => o !== v.own);
 	if (typed.length) for (const o of typed) lines.push(`Comparada con ${offerText(o)}.`);
 	else lines.push('No hay ninguna oferta puesta todavía en A ni en B.');
+	for (const o of v.incomplete)
+		lines.push(`«${o.name}» no se calcula: ${o.why}. Díselo para que la complete.`);
 
 	const movedNames = v.plugs.filter((p) => v.moved.includes(p.id)).map((p) => p.name);
 	if (movedNames.length || v.shift)

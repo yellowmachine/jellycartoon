@@ -22,14 +22,22 @@ import { kitchenOf } from '#lib/server/fridge.ts';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const k = await kitchenOf(locals.user!.id);
+	const saved = await simulationsOf(k);
+	const current = cleanQuery(url.search);
+	// The kept one opened (`?guardada`, kept while it is changed and calculated again), or the one
+	// this is exactly: its name, to save over it.
+	const asked = Number(url.searchParams.get('guardada'));
+	const opened =
+		saved.find((s) => s.id === asked) ?? (current ? saved.find((s) => s.query === current) : null);
 	return {
 		...(await simulationOf(k, url.searchParams)),
 		/** What was typed, to show it again in the form. */
 		asked: Object.fromEntries(url.searchParams),
 		canRead: await canReadReceipts(k),
-		/** The family's kept ones; `current`, what is open now, as kept (to tell which one it is). */
-		saved: await simulationsOf(k),
-		current: cleanQuery(url.search)
+		/** The family's kept ones; `current`, what is open now, as kept. */
+		saved,
+		current,
+		opened: opened ? { id: opened.id, name: opened.name } : null
 	};
 };
 
@@ -52,7 +60,7 @@ export const actions: Actions = {
 			String(form.get('query') ?? '')
 		);
 		if ('problem' in done) return fail(400, { saveProblem: done.problem });
-		return { savedId: done.id };
+		return { savedId: done.id, replaced: done.replaced };
 	},
 	forget: async ({ request, locals }) => {
 		const id = Number((await request.formData()).get('id'));
