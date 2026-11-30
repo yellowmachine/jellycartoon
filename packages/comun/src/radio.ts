@@ -44,7 +44,7 @@ export const STATIONS: RadioStation[] = [
 		feed: 'https://feeds.bbci.co.uk/news/world/rss.xml'
 	},
 	{
-		uuid: '98137c2d-ce68-4e33-8cb7-ddf3692ecc9d',
+		uuid: '19621204-3051-48ea-ba58-1de4e02d034f',
 		name: 'BBC Radio 4',
 		language: 'en',
 		country: 'GB',
@@ -62,7 +62,7 @@ export const STATIONS: RadioStation[] = [
 		feed: 'https://feeds.npr.org/1001/rss.xml'
 	},
 	{
-		uuid: '535d3971-0a8f-4ccd-9dbe-2444bc7d339b',
+		uuid: 'f34ae431-42cd-4ef1-8a24-f4eca8a70cc1',
 		name: 'WNYC',
 		language: 'en',
 		country: 'US',
@@ -80,7 +80,7 @@ export const STATIONS: RadioStation[] = [
 		description: 'Pop, rock y clásicos'
 	},
 	{
-		uuid: '0b80555f-eb5c-4fce-94d2-109eec7bee6b',
+		uuid: 'f760fce4-6d26-4203-9eb6-cf25e8799716',
 		name: 'France Inter',
 		language: 'fr',
 		country: 'FR',
@@ -89,7 +89,7 @@ export const STATIONS: RadioStation[] = [
 		feed: 'https://www.radiofrance.fr/franceinter/rss'
 	},
 	{
-		uuid: '5515db8e-8d5e-4f11-a923-f41fef8b7032',
+		uuid: '698ca170-093f-45aa-a7bb-4c809d04183d',
 		name: 'France Culture',
 		language: 'fr',
 		country: 'FR',
@@ -98,7 +98,7 @@ export const STATIONS: RadioStation[] = [
 		feed: 'https://www.radiofrance.fr/franceculture/rss'
 	},
 	{
-		uuid: '0e9765da-71c6-41b5-b358-dddab24e302b',
+		uuid: 'ab6a33e5-e8b5-4cf4-bfb7-ec0ae779cb7c',
 		name: 'franceinfo',
 		language: 'fr',
 		country: 'FR',
@@ -141,7 +141,7 @@ export const STATIONS: RadioStation[] = [
 		description: 'Cultura y música clásica'
 	},
 	{
-		uuid: '6b0c9901-ae10-4f5e-a5cf-b40319512633',
+		uuid: 'b52b1a1d-17f4-4be0-ba8c-3160d8ea652c',
 		name: 'Rai Radio 2',
 		language: 'it',
 		country: 'IT',
@@ -165,7 +165,8 @@ export const STATIONS: RadioStation[] = [
 		description: 'Noticias las 24 horas'
 	},
 	{
-		uuid: '692a3b69-0f68-11ea-a87e-52543be04c81',
+		// «SER» in Radio Browser: the national stream (CADENASER), not a local one.
+		uuid: '78b543d6-bdee-444a-a846-c626642c41bb',
 		name: 'Cadena SER',
 		language: 'es',
 		country: 'ES',
@@ -184,8 +185,8 @@ export const STATIONS: RadioStation[] = [
 		feed: 'https://www.cope.es/api/es/news/rss.xml'
 	},
 	{
-		// «Onda Cero Madrid» in Radio Browser: the national stream, and the entry with a logo.
-		uuid: 'ad534068-9b96-4ece-a015-a310832b1453',
+		// «Onda Cero Madrid» in Radio Browser: the national stream (atres-live …/ondacero), with a logo.
+		uuid: 'f689bded-29d7-41f4-866d-55e0e18591db',
 		name: 'Onda Cero',
 		language: 'es',
 		country: 'ES',
@@ -194,8 +195,8 @@ export const STATIONS: RadioStation[] = [
 		feed: 'https://www.ondacero.es/rss/8145.xml'
 	},
 	{
-		// The entry with an https stream: the page is served over https.
-		uuid: '93db812b-3732-459e-ae33-1af18062066d',
+		// «esRadio Madrid» in Radio Browser: the national stream (ld-live1), https and with a logo.
+		uuid: '08b873e3-b047-4239-9c21-f97827f87df7',
 		name: 'esRadio',
 		language: 'es',
 		country: 'ES',
