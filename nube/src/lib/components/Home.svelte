@@ -238,13 +238,14 @@
 		{upFirst(dateText)}
 		{#await weather then w}
 			{#if w}
-				<span title={w.place}>
-					· <WeatherIcon code={w.code} class="h-5 w-5 align-[-0.25em]" />
+				·
+				<a href="/tiempo" title={w.place} class="hover:text-white">
+					<WeatherIcon code={w.code} class="h-5 w-5 align-[-0.25em]" />
 					{w.temperature} °C
 					<span class="text-sm"
 						>({w.min}–{w.max} °C{w.rain >= 30 ? `, lluvia ${w.rain} %` : ''})</span
 					>
-				</span>
+				</a>
 			{/if}
 		{/await}
 	</p>
@@ -252,18 +253,35 @@
 		{#if w && w.days.length > 1}
 			<ol class="mt-3 grid grid-cols-7 gap-1 text-center text-sm" aria-label="Los próximos días">
 				{#each w.days as d, i (d.day)}
-					<li
-						class={['flex flex-col items-center gap-1 rounded-lg py-2', i === 0 && 'bg-zinc-900']}
-						aria-label={dayGlanceText(d, i)}
-					>
-						<span class="text-xs text-zinc-400">{i === 0 ? 'Hoy' : weekdayShort(d.day)}</span>
-						<WeatherIcon code={d.code} class="h-6 w-6" />
-						<span class="font-semibold tabular-nums">{d.max}°</span>
-						<span class="text-zinc-500 tabular-nums">{d.min}°</span>
-						{#if d.rain >= 30}<span class="text-xs text-sky-400 tabular-nums">{d.rain} %</span>{/if}
+					<li>
+						<a
+							href="/tiempo?dia={d.day}"
+							class={[
+								'flex flex-col items-center gap-1 rounded-lg py-2 hover:bg-zinc-800',
+								i === 0 && 'bg-zinc-900'
+							]}
+							aria-label={dayGlanceText(d, i)}
+						>
+							<span class="text-xs text-zinc-400">{i === 0 ? 'Hoy' : weekdayShort(d.day)}</span>
+							<WeatherIcon code={d.code} class="h-6 w-6" />
+							<span class="font-semibold tabular-nums">{d.max}°</span>
+							<span class="text-zinc-500 tabular-nums">{d.min}°</span>
+							{#if d.rain >= 30}<span class="text-xs text-sky-400 tabular-nums">{d.rain} %</span
+								>{/if}
+						</a>
 					</li>
 				{/each}
 			</ol>
+			<p class="mt-1 text-right text-xs text-zinc-500">
+				<a href="/tiempo" class="hover:text-white hover:underline">Por horas</a>
+				· Datos de
+				<a
+					href="https://open-meteo.com/"
+					target="_blank"
+					rel="noopener"
+					class="hover:text-white hover:underline">Open-Meteo</a
+				>
+			</p>
 		{/if}
 	{/await}
 </header>

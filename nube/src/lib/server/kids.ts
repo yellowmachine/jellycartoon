@@ -177,9 +177,9 @@ export async function isKidAccount(userId: string) {
 /**
  * What a child may open here: its agenda (only to look at, not its alarms), the fridge, homework,
  * series and music (#303; the house gives it only what is for children, media-api.ts), and its own
- * way out. Not the DJ: the grown-ups' (the house refuses it too).
+ * way out, and the week's weather (/tiempo). Not the DJ: the grown-ups' (the house refuses it too).
  */
-const KID_PAGES = ['/', '/agenda'];
+const KID_PAGES = ['/', '/agenda', '/tiempo'];
 const KID_SECTIONS = [
 	'/nevera',
 	// Its own wishes (#586): Reyes, its birthday.

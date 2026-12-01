@@ -158,6 +158,8 @@ describe('where a child may go', () => {
 	test('its agenda (only to look), the fridge, homework and its way out', () => {
 		expect(kidMayOpen('/', 'GET')).toBe(true);
 		expect(kidMayOpen('/agenda', 'GET')).toBe(true);
+		// The week's weather, from the home page's days.
+		expect(kidMayOpen('/tiempo', 'GET')).toBe(true);
 		expect(kidMayOpen('/api/noticias/leida', 'POST')).toBe(false);
 		for (const path of ['/notas', '/notas/subir', '/notas/1/audio', '/paseos/fotos'])
 			expect(kidMayOpen(path, 'GET')).toBe(false);

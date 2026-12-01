@@ -208,6 +208,89 @@ export async function weatherGlance(lat: number, lon: number): Promise<WeatherGl
 	};
 }
 
+/** One hour of the week (/tiempo). */
+export interface WeekHour {
+	/** `YYYY-MM-DDTHH:MM`, where they live. */
+	at: string;
+	temperature: number;
+	code: number;
+	sky: string;
+	/** Chance of rain, %. */
+	rain: number;
+	/** km/h. */
+	wind: number;
+}
+
+/** One day of the week (/tiempo): the glance's, and more. */
+export interface WeekDay extends DayGlance {
+	sky: string;
+	/** Rain or snow expected, mm. */
+	mm: number;
+	/** Strongest wind, km/h. */
+	wind: number;
+	/** `HH:MM`, where they live. */
+	sunrise: string;
+	sunset: string;
+	hours: WeekHour[];
+}
+
+export interface WeatherWeek {
+	temperature: number;
+	/** What it feels like, °C. */
+	feels: number;
+	code: number;
+	sky: string;
+	days: WeekDay[];
+}
+
+/** The next 7 days at `lat`, `lon`, today first, each with its hours (Seilide's /tiempo). */
+export async function weatherWeek(lat: number, lon: number): Promise<WeatherWeek> {
+	const url = new URL(FORECAST_URL);
+	url.searchParams.set('latitude', String(lat));
+	url.searchParams.set('longitude', String(lon));
+	url.searchParams.set('current', 'temperature_2m,apparent_temperature,weather_code');
+	url.searchParams.set(
+		'daily',
+		'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset'
+	);
+	url.searchParams.set(
+		'hourly',
+		'temperature_2m,precipitation_probability,weather_code,wind_speed_10m'
+	);
+	url.searchParams.set('timezone', TIME_ZONE);
+	url.searchParams.set('forecast_days', String(GLANCE_DAYS));
+	const data = await getJson(url);
+	const d = data.daily;
+	const h = data.hourly;
+	const hours: WeekHour[] = (h.time as string[]).map((at, i) => ({
+		at,
+		temperature: round(h.temperature_2m[i]),
+		code: h.weather_code[i],
+		sky: sky(h.weather_code[i]),
+		rain: h.precipitation_probability[i] ?? 0,
+		wind: round(h.wind_speed_10m[i])
+	}));
+	return {
+		temperature: round(data.current.temperature_2m),
+		feels: round(data.current.apparent_temperature),
+		code: data.current.weather_code,
+		sky: sky(data.current.weather_code),
+		days: (d.time as string[]).map((day, i) => ({
+			day,
+			code: d.weather_code[i],
+			sky: sky(d.weather_code[i]),
+			min: round(d.temperature_2m_min[i]),
+			max: round(d.temperature_2m_max[i]),
+			rain: d.precipitation_probability_max[i] ?? 0,
+			mm: Math.round((d.precipitation_sum[i] ?? 0) * 10) / 10,
+			wind: round(d.wind_speed_10m_max[i]),
+			sunrise: String(d.sunrise[i]).slice(11, 16),
+			sunset: String(d.sunset[i]).slice(11, 16),
+			hours: hours.filter((x) => x.at.startsWith(`${day}T`))
+		}))
+	};
+}
+
 /** Outside where they live (Enchufes → Temperatura): now, today's lowest and highest, and hour by hour. */
 export interface OutsideWeather {
 	/** °C and relative humidity %, now, as Open-Meteo estimates them for that point. */
