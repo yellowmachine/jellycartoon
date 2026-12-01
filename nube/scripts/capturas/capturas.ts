@@ -127,6 +127,8 @@ const SHOTS: {
 	// Without «Primeros pasos» (hidden as Ana would): the car's card first.
 	{ name: 'inicio-coche', path: '/', to: ['guia'], steps: `await tap('Ocultar');` },
 	{ name: 'nevera', path: '/nevera', to: ['guia'] },
+	// El tiempo: Open-Meteo's real forecast for Madrid, so not in the site nor the guide yet.
+	{ name: 'tiempo', path: '/tiempo', to: [] },
 	{
 		name: 'nevera-lista',
 		path: '/nevera',

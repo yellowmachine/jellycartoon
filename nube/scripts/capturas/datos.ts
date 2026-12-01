@@ -501,6 +501,12 @@ try {
 			'Planta -2, plaza 47') returning id`;
 	await sql`insert into car_driver (family_id, user_id, car_id) values (${family}, ${userId}, ${car!.id})`;
 
+	// Dónde vivís: Madrid's centre, for the weather of the home page and /tiempo (Open-Meteo's own).
+	await sql`
+		insert into family_settings (family_id, place)
+		values (${family}, ${sql.json({ name: 'Madrid', region: 'Madrid', country: 'España', lat: 40.4165, lon: -3.7026 })})
+		on conflict (family_id) do update set place = excluded.place`;
+
 	console.log(`[datos] familia de ejemplo lista (${family})`);
 } finally {
 	await sql.end();
