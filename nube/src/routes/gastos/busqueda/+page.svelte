@@ -1,11 +1,32 @@
 <script lang="ts">
-	import { EXPENSE_CATEGORIES, euros, monthOf, ownTagOf, type Expense } from 'comun/expenses.ts';
+	import { onDestroy } from 'svelte';
+	import { enhance } from '$app/forms';
+	import { refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import {
+		EXPENSE_CATEGORIES,
+		euros,
+		lineKey,
+		monthOf,
+		ownTagOf,
+		type Expense
+	} from 'comun/expenses.ts';
 	import ExpenseTabs from '#lib/components/ExpenseTabs.svelte';
+	import {
+		measureText,
+		perText,
+		pricePer,
+		storePrices,
+		type Base,
+		type PricedLine
+	} from '#lib/measures.ts';
 	import type { PageProps } from './$types';
 
 	/**
 	 * Gastos → Búsqueda: by words, dates, amounts, a category and an own tag (#459); each one, corrected in its
 	 * month. By a tag, or the amounts «Por línea», what counts is only the lines found (`data.hits`).
+	 * Those lines, or else those with the words, with their price by litre or kilo and by shop, to
+	 * compare (each product's measure, read by the AI or written here).
 	 */
 	let { data }: PageProps = $props();
 
@@ -46,6 +67,53 @@
 	const taggedLines = $derived([...tagged.values()].flat());
 	const taggedTotal = $derived(taggedLines.reduce((sum, l) => sum + l.amount, 0));
 
+	/** The lines priced by litre or kilo, if their product has a measure. */
+	const isPriced = (e: Expense, i: number) => data.priced[e.id]?.includes(i) ?? false;
+	const priceOf = (line: Expense['lines'][number]) =>
+		pricePer(line, data.measures[lineKey(line.text)]);
+	const pricedLines = $derived(
+		data.expenses.flatMap((e) =>
+			(data.priced[e.id] ?? []).flatMap((i): PricedLine[] => {
+				const line = e.lines[i]!;
+				const p = priceOf(line);
+				return p ? [{ store: e.store, date: e.date, amount: line.amount, ...p }] : [];
+			})
+		)
+	);
+	const pricedCount = $derived(Object.values(data.priced).flat().length);
+	const byStore = $derived(storePrices(pricedLines));
+	const BASES: Record<Base, string> = { l: 'Por litro', kg: 'Por kilo' };
+
+	// While the AI reads the measures, the page asked again now and then.
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		clearTimeout(timer);
+		if (data.measuring) timer = setTimeout(() => refreshAll(), 5_000);
+	});
+	onDestroy(() => clearTimeout(timer));
+
+	// The form's action keeps the search (`?q=…&/measure`): with only `?/measure`, the page
+	// would come back empty.
+	/** The product whose measure is being written (its lineKey), and why saving it failed. */
+	let editing = $state<string | null>(null);
+	let problem = $state<string | null>(null);
+	const saved =
+		() =>
+		async ({
+			result,
+			update
+		}: {
+			result: { type: string; data?: Record<string, unknown> };
+			update: (o?: { reset?: boolean }) => Promise<void>;
+		}) => {
+			if (result.type === 'failure') problem = String(result.data?.message ?? 'No se pudo guardar');
+			else if (result.type === 'success') {
+				problem = null;
+				editing = null;
+			}
+			await update({ reset: false });
+		};
+
 	const dayText = (day: string) =>
 		new Date(`${day}T12:00:00Z`).toLocaleDateString('es-ES', {
 			day: 'numeric',
@@ -72,17 +140,58 @@
 	<title>Búsqueda · Dinero · Seilide</title>
 </svelte:head>
 
+{#snippet measureForm(line: Expense['lines'][number])}
+	{@const m = data.measures[lineKey(line.text)]}
+	<form
+		method="post"
+		action="{page.url.search ? `${page.url.search}&` : '?'}/measure"
+		class="mt-1 mb-2 flex flex-wrap items-end gap-3 rounded-md bg-zinc-950 p-2 text-sm"
+		use:enhance={saved}
+	>
+		<input type="hidden" name="text" value={line.text} />
+		<label class="flex items-center gap-2 self-center">
+			<input type="checkbox" name="byWeight" checked={m?.byWeight ?? false} />
+			Al peso (la cantidad son kg)
+		</label>
+		<label class="flex flex-col gap-1">
+			<span class="text-xs text-zinc-400">Unidades en cada una</span>
+			<input class="{field} w-20" name="units" inputmode="numeric" value={m?.units ?? 1} />
+		</label>
+		<label class="flex flex-col gap-1">
+			<span class="text-xs text-zinc-400">Tamaño de cada unidad</span>
+			<input
+				class="{field} w-24"
+				name="size"
+				inputmode="decimal"
+				placeholder="Sin medida"
+				value={m?.size ?? ''}
+			/>
+		</label>
+		<select name="unit" class={field} value={m?.unit ?? 'ml'} aria-label="Medida">
+			<option value="ml">ml</option>
+			<option value="g">g</option>
+		</select>
+		<button class="{button} bg-amber-600 font-semibold text-zinc-950 hover:bg-amber-500"
+			>Guardar</button
+		>
+		<button
+			type="button"
+			class="{button} bg-zinc-800 hover:bg-zinc-700"
+			onclick={() => (editing = null)}>Cancelar</button
+		>
+		{#if problem}<span class="w-full text-red-300">{problem}</span>{/if}
+		<span class="w-full text-xs text-zinc-500"
+			>Un pack de 6 latas de 33 cl: 6 unidades de 330 ml. Para este producto en todos los tickets.</span
+		>
+	</form>
+{/snippet}
+
 <div class="mx-auto max-w-3xl">
 	<h1 class="mb-3 text-2xl font-bold">Dinero</h1>
 	<ExpenseTabs current="busqueda" />
 
-	<form
-		method="get"
-		class="mb-6 grid grid-cols-2 gap-2 {data.own.tags.length
-			? 'sm:grid-cols-[1fr_auto_auto_auto_auto_auto_auto_auto]'
-			: 'sm:grid-cols-[1fr_auto_auto_auto_auto_auto_auto]'}"
-	>
-		<label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-1">
+	<form method="get" class="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+		<label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-400">
 			Texto
 			<input
 				type="search"
@@ -110,7 +219,7 @@
 				step="0.01"
 				inputmode="decimal"
 				placeholder="0"
-				class="{field} sm:w-24"
+				class={field}
 			/>
 		</label>
 		<label class="flex flex-col gap-1 text-xs text-zinc-400">
@@ -123,7 +232,7 @@
 				step="0.01"
 				inputmode="decimal"
 				placeholder="Sin límite"
-				class="{field} sm:w-24"
+				class={field}
 			/>
 		</label>
 		<label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-1">
@@ -199,6 +308,71 @@
 			{/if}
 		</p>
 
+		{#if pricedCount}
+			<section class="mb-4 rounded-md bg-zinc-900 p-3 text-sm">
+				{#if byStore.length}
+					{#each Object.entries(BASES) as [base, title] (base)}
+						{@const rows = byStore.filter((r) => r.base === base)}
+						{#if rows.length}
+							<h2 class="mb-1 font-semibold text-zinc-200">{title}, por tienda</h2>
+							<table class="mb-3 w-full text-left tabular-nums">
+								<thead class="text-xs text-zinc-500">
+									<tr>
+										<th class="font-normal">Tienda</th>
+										<th class="text-right font-normal">Media</th>
+										<th class="hidden text-right font-normal sm:table-cell">Más barato</th>
+										<th class="text-right font-normal">La última</th>
+									</tr>
+								</thead>
+								<tbody>
+									{#each rows as r (r.store)}
+										<tr>
+											<td class="truncate pr-2"
+												>{r.store}
+												<span class="text-xs text-zinc-500"
+													>· {r.count} {r.count === 1 ? 'vez' : 'veces'}</span
+												></td
+											>
+											<td class="text-right font-semibold whitespace-nowrap text-white"
+												>{perText({ cents: r.average, base: r.base })}</td
+											>
+											<td class="hidden text-right whitespace-nowrap sm:table-cell"
+												>{perText({ cents: r.cheapest, base: r.base })}</td
+											>
+											<td class="text-right whitespace-nowrap"
+												>{perText({ cents: r.last, base: r.base })}
+												<span class="hidden text-xs text-zinc-500 sm:inline"
+													>· {dayText(r.lastDate)}</span
+												></td
+											>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						{/if}
+					{/each}
+				{/if}
+				{#if data.measuring}
+					<p class="text-zinc-400">Leyendo cuánto mide cada producto…</p>
+				{:else if data.measureProblem}
+					<p class="text-red-300">No se han podido leer las medidas: {data.measureProblem}</p>
+				{/if}
+				{#if pricedCount > pricedLines.length && !data.measuring}
+					<p class="text-zinc-400">
+						{pricedCount - pricedLines.length}
+						{pricedCount - pricedLines.length === 1 ? 'línea' : 'líneas'} sin medida (el ticket no dice
+						cuánto mide): abre su gasto y pónsela con ✎.
+					</p>
+				{/if}
+				<p class="mt-1 text-xs text-zinc-500">
+					Precio por litro o por kilo de {data.hits
+						? 'las líneas encontradas'
+						: 'las líneas con «' + data.text + '»'}. La media cuenta lo que mide cada compra: un
+					pack grande pesa más que una lata.
+				</p>
+			</section>
+		{/if}
+
 		<ul class="mb-10 divide-y divide-zinc-800">
 			{#each data.expenses as e (e.id)}
 				<li>
@@ -235,16 +409,47 @@
 								<ul class="mb-2">
 									{#each e.lines as line, i (i)}
 										{@const own = ownTagOf(data.own, line.text)}
-										<li class="flex justify-between gap-3">
-											<span
-												class="min-w-0 truncate {hit(e, i) ? 'text-amber-200' : 'text-zinc-300'}"
-												>{line.text}
-												{#if own}<span class="rounded bg-amber-900/60 px-1.5 text-xs text-amber-200"
-														>{own.name}</span
-													>{/if}
-												<span class="text-xs text-zinc-500">· {line.tag}</span></span
-											>
-											<span class="shrink-0 tabular-nums">{euros(line.amount)}</span>
+										<li>
+											<div class="flex justify-between gap-3">
+												<span
+													class="min-w-0 truncate {hit(e, i) ? 'text-amber-200' : 'text-zinc-300'}"
+													>{line.text}
+													{#if own}<span
+															class="rounded bg-amber-900/60 px-1.5 text-xs text-amber-200"
+															>{own.name}</span
+														>{/if}
+													<span class="text-xs text-zinc-500">· {line.tag}</span></span
+												>
+												<span class="shrink-0 tabular-nums">{euros(line.amount)}</span>
+											</div>
+											{#if isPriced(e, i)}
+												{@const key = lineKey(line.text)}
+												{@const m = data.measures[key]}
+												{@const p = priceOf(line)}
+												<div class="flex justify-between gap-3 text-xs text-zinc-500">
+													<span>
+														{#if m}
+															{measureText(m) ?? 'sin medida'}{line.quantity && line.quantity !== 1
+																? ` · cantidad ${String(line.quantity).replace('.', ',')}`
+																: ''}{m.byHand ? ' · a mano' : ''}
+														{:else}
+															midiendo…
+														{/if}
+														<button
+															type="button"
+															class="ml-1 text-zinc-400 hover:text-amber-300"
+															title="Escribir cuánto mide"
+															aria-label="Escribir cuánto mide"
+															onclick={() => {
+																problem = null;
+																editing = editing === key ? null : key;
+															}}>✎</button
+														>
+													</span>
+													{#if p}<span class="text-amber-200 tabular-nums">{perText(p)}</span>{/if}
+												</div>
+												{#if editing === key}{@render measureForm(line)}{/if}
+											{/if}
 										</li>
 									{/each}
 								</ul>

@@ -1,0 +1,97 @@
+import { euros } from 'comun/expenses.ts';
+
+/**
+ * The price by litre or kilo of receipt lines (Gastos → Búsqueda), to compare shops: each product's
+ * measure (product_measure), read once by the AI from its text or written by hand.
+ */
+
+/** A product's measure: sold by weight (its quantity is kg), or units of a size. */
+export interface Measure {
+	byWeight: boolean;
+	/** How many come in one bought: 6 in a pack of six cans, else 1. */
+	units: number;
+	/** What one of them measures, in `unit`; null, not known. */
+	size: number | null;
+	unit: 'ml' | 'g' | null;
+}
+
+export type Base = 'l' | 'kg';
+
+/** A line's price by litre or kilo, in cents: null without a measure to work it out. */
+export function pricePer(
+	line: { quantity: number | null; amount: number },
+	m: Measure | null | undefined
+): { cents: number; base: Base } | null {
+	if (!m || line.amount <= 0) return null;
+	if (m.byWeight)
+		return line.quantity && line.quantity > 0
+			? { cents: line.amount / line.quantity, base: 'kg' }
+			: null;
+	if (!m.size || m.size <= 0 || !m.unit) return null;
+	const litres = ((line.quantity ?? 1) * m.units * m.size) / 1000;
+	return litres > 0 ? { cents: line.amount / litres, base: m.unit === 'ml' ? 'l' : 'kg' } : null;
+}
+
+/** «1,82 €/l». */
+export const perText = (p: { cents: number; base: Base }) =>
+	`${euros(Math.round(p.cents))}/${p.base}`;
+
+const number = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 });
+
+/** «6 × 330 ml», «1 kg», «al peso»; null, without a measure. */
+export function measureText(m: Measure): string | null {
+	if (m.byWeight) return 'al peso';
+	if (!m.size || !m.unit) return null;
+	const size =
+		m.size >= 1000
+			? `${number(m.size / 1000)} ${m.unit === 'ml' ? 'l' : 'kg'}`
+			: `${number(m.size)} ${m.unit}`;
+	return m.units > 1 ? `${m.units} × ${size}` : size;
+}
+
+/** A line with its price by litre or kilo, where it was bought and when. */
+export interface PricedLine {
+	store: string;
+	date: string;
+	amount: number;
+	cents: number;
+	base: Base;
+}
+
+export interface StorePrice {
+	store: string;
+	base: Base;
+	/** How many lines. */
+	count: number;
+	cheapest: number;
+	/** All it cost over all it measured: a big pack weighs more than a can. */
+	average: number;
+	/** The newest's. */
+	last: number;
+	lastDate: string;
+}
+
+/** By shop (and litre or kilo apart), the cheapest on average first. */
+export function storePrices(lines: PricedLine[]): StorePrice[] {
+	const groups = new Map<string, PricedLine[]>();
+	for (const l of lines) {
+		const key = `${l.base}\u0000${l.store}`;
+		groups.set(key, [...(groups.get(key) ?? []), l]);
+	}
+	return [...groups.values()]
+		.map((group) => {
+			const newest = group.reduce((a, b) => (b.date > a.date ? b : a));
+			const amount = group.reduce((sum, l) => sum + l.amount, 0);
+			const measured = group.reduce((sum, l) => sum + l.amount / l.cents, 0);
+			return {
+				store: newest.store,
+				base: newest.base,
+				count: group.length,
+				cheapest: Math.min(...group.map((l) => l.cents)),
+				average: amount / measured,
+				last: newest.cents,
+				lastDate: newest.date
+			};
+		})
+		.sort((a, b) => a.base.localeCompare(b.base) || a.average - b.average);
+}

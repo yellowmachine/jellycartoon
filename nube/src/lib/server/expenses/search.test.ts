@@ -50,6 +50,8 @@ mock.module('#lib/server/openrouter.ts', () => ({
 mock.module('#lib/server/family-settings.ts', () => ({ openRouterKey: async () => null }));
 const { searchExpenses } = await import('./expenses.ts');
 const { moneyDocuments } = await import('./documents.ts');
+const { correctMeasure, measuresOf, measureMissing, measureProblem, isMeasuring } =
+	await import('./measures.ts');
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
@@ -220,4 +222,46 @@ test('by a line’s amount: some line in the range, and the words in that same l
 	expect(await stores('platano', null, 249)).toEqual([]);
 	expect(await stores('mercadona', 250, 250)).toEqual(['Mercadona']);
 	expect(await stores('leche', 200, 300)).toEqual([]);
+});
+
+test('a product’s measure by hand, by its text as lineKey leaves it', async () => {
+	expect(
+		await correctMeasure(k, 'Cerveza  PACK 6x33', {
+			byWeight: false,
+			units: 6,
+			size: 330,
+			unit: 'ml'
+		})
+	).toBe(true);
+	expect(await correctMeasure(k, '   ', { byWeight: false, units: 1, size: 1, unit: 'ml' })).toBe(
+		false
+	);
+	// Written again: the same row; by weight, neither units nor size.
+	await correctMeasure(k, 'Platanos', { byWeight: true, units: 3, size: 900, unit: 'g' });
+	const found = await measuresOf(k, ['cerveza pack 6x33', 'platanos', 'nada']);
+	expect(found.get('cerveza pack 6x33')).toEqual({
+		byWeight: false,
+		units: 6,
+		size: 330,
+		unit: 'ml',
+		byHand: true
+	});
+	expect(found.get('platanos')).toEqual({
+		byWeight: true,
+		units: 1,
+		size: null,
+		unit: null,
+		byHand: true
+	});
+	expect(found.has('nada')).toBe(false);
+});
+
+test('without an OpenRouter key, the measures are not read and the page is told why', async () => {
+	await measureMissing('A', [{ key: 'leche', text: 'LECHE', examples: [] }]);
+	expect(isMeasuring('A')).toBe(false);
+	expect(measureProblem('A')).toContain('clave de OpenRouter');
+	expect((await measuresOf(k, ['leche'])).size).toBe(0);
+	// Not tried again at once: the page shows why instead of «leyendo» for ever.
+	void measureMissing('A', [{ key: 'leche', text: 'LECHE', examples: [] }]);
+	expect(isMeasuring('A')).toBe(false);
 });
