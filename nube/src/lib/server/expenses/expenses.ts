@@ -63,7 +63,10 @@ export const SEARCH_LIMIT = 200;
 
 /**
  * Gastos → Búsqueda: those whose shop or any of whose lines has `text` (case and accents aside),
- * between two days (both included, either may be missing). The newest first, at most SEARCH_LIMIT.
+ * between two days (both included, either may be missing), and with a total between `min` and `max`
+ * cents (both included; missing, no bound). `byLine`, the amounts are a line's instead: some line
+ * between them, and with `text`, the shop has it or that same line does. The newest first, at most
+ * SEARCH_LIMIT.
  * `withFile`, only those with a receipt or bill kept (what Papeles finds, documents.ts).
  * Words and days both missing, all of them (with `ids`, those).
  */
@@ -74,7 +77,10 @@ export function searchExpenses(
 		withFile = false,
 		limit = SEARCH_LIMIT,
 		ids,
-		category
+		category,
+		min,
+		max,
+		byLine = false
 	}: {
 		withFile?: boolean;
 		/** Null, all of them. */
@@ -83,25 +89,49 @@ export function searchExpenses(
 		ids?: number[];
 		/** Only those of this category. */
 		category?: string | null;
+		/** Only those whose total is at least this many cents. */
+		min?: number | null;
+		/** Only those whose total is at most this many cents. */
+		max?: number | null;
+		/** `min` and `max` are a line's amount, not the total. */
+		byLine?: boolean;
 	} = {}
 ) {
 	if (ids && !ids.length) return Promise.resolve([]);
 	const like = likeOf(text);
+	const ranged = byLine && (min != null || max != null);
+	/** Some line of it in the range, and if `withText`, with the words too. */
+	const lineInRange = (withText: boolean) =>
+		sql`exists (select 1 from ${expenseLine} where ${and(
+			sql`${expenseLine.expenseId} = ${expense.id}`,
+			withText ? sql`${plain(expenseLine.text)} like ${plain(like)}` : undefined,
+			min != null ? gte(expenseLine.amount, min) : undefined,
+			max != null ? lte(expenseLine.amount, max) : undefined
+		)})`;
 	return expensesWhere(
 		k,
 		and(
-			text
-				? or(
-						sql`${plain(expense.store)} like ${plain(like)}`,
-						// Its own parentheses: Drizzle's exists() leaves them out around raw SQL.
-						sql`exists (select 1 from ${expenseLine} where ${expenseLine.expenseId} = ${expense.id} and ${plain(expenseLine.text)} like ${plain(like)})`
-					)
-				: undefined,
+			ranged
+				? text
+					? or(
+							and(sql`${plain(expense.store)} like ${plain(like)}`, lineInRange(false)),
+							lineInRange(true)
+						)
+					: lineInRange(false)
+				: text
+					? or(
+							sql`${plain(expense.store)} like ${plain(like)}`,
+							// Its own parentheses: Drizzle's exists() leaves them out around raw SQL.
+							sql`exists (select 1 from ${expenseLine} where ${expenseLine.expenseId} = ${expense.id} and ${plain(expenseLine.text)} like ${plain(like)})`
+						)
+					: undefined,
 			from ? gte(expense.date, from) : undefined,
 			to ? lte(expense.date, to) : undefined,
 			withFile ? isNotNull(expense.receipt) : undefined,
 			ids ? inArray(expense.id, ids) : undefined,
-			category ? eq(expense.category, category) : undefined
+			category ? eq(expense.category, category) : undefined,
+			!byLine && min != null ? gte(expense.total, min) : undefined,
+			!byLine && max != null ? lte(expense.total, max) : undefined
 		),
 		limit ?? undefined
 	);

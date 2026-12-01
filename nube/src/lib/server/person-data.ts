@@ -609,6 +609,12 @@ export const PERSON_DATA: Record<string, PersonData> = {
 		zip: false,
 		note: 'Each product’s kcal (#562), estimated by the AI or corrected: the family’s; estimated again'
 	},
+	product_measure: {
+		leaving: 'stays',
+		joining: 'dropped',
+		zip: false,
+		note: 'Each product’s measure for the price by litre or kilo, read by the AI or written: the family’s; read again'
+	},
 	expense_favorite: {
 		leaving: 'stays',
 		joining: 'moves',

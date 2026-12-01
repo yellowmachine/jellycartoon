@@ -399,6 +399,33 @@ export const foodEstimate = pgTable(
 ).enableRLS();
 
 /**
+ * Each product's measure, for the price by litre or kilo in Gastos → Búsqueda: read by the AI once
+ * from its receipts' text (by lineKey, as food_estimate), only what the text says, or by hand.
+ */
+export const productMeasure = pgTable(
+	'product_measure',
+	{
+		familyId: familyId(),
+		text: text('text').notNull(),
+		/** Sold by weight: its line's quantity is kg. */
+		byWeight: boolean('by_weight').notNull().default(false),
+		/** How many come in one bought: 6 in a pack of six cans, else 1. */
+		units: integer('units').notNull().default(1),
+		/** What one of them measures, in `unit`; null, the text does not say. */
+		size: real('size'),
+		/** 'ml' or 'g'; null with no size. */
+		unit: text('unit').$type<'ml' | 'g'>(),
+		/** Written by a person: the AI does not touch it again. */
+		byHand: boolean('by_hand').notNull().default(false),
+		updatedAt: timestamp('updated_at').notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.familyId, t.text] }),
+		familyRows('product_measure_own', t.familyId)
+	]
+).enableRLS();
+
+/**
  * What each request to the AI cost (#193), for Gastos → IA: the cloud's own and the house's (it
  * tells them, /api/casa/gasto-ia). In dollars, as OpenRouter says it.
  */
