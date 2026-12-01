@@ -35,8 +35,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			source: 'factura',
 			fileHash: isFileHash(hash) ? hash : null
 		}).catch(() => null);
-		// A fixed one's of that month or the one before, without its receipt yet (#501)?
-		const fixed = await fixedMatchOf(k, draft).catch(() => null);
+		// A fixed one's of that month or the one before, without its receipt yet (#501)? The one it
+		// looks the same as first: the same day and amount, it is its receipt.
+		const fixed = await fixedMatchOf(k, draft, repeated?.id ?? null).catch(() => null);
 		// Expenses put in one by one that this gathers?
 		const merge = await mergeOfDraft(k, draft).catch(() => null);
 		return json({ ...draft, repeated, fixed, merge });

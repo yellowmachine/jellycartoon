@@ -169,6 +169,30 @@ test('a bill read: the fixed one of its supply, its month or the one before', as
 	expect((await fixedMatchOf(k, { ...luzBill, date: '2026-11-20' }))?.id).toBe(october);
 });
 
+test('a receipt the same as a fixed one: its receipt, whatever the bank calls it', async () => {
+	await db.delete(expense);
+	const gym = await fixedOn('2026-11-05', 'Gimnasio', 3500);
+	// The bank's name and a category of its own: not by name nor by amount alone.
+	const shared = {
+		date: '2026-11-05',
+		store: 'RECIBO SEPA FITCLUB SL',
+		category: 'Otros' as const,
+		lines: [
+			{ text: 'Cuota', amount: 3000, quantity: null, tag: 'Otros' as const },
+			{ text: 'Matrícula', amount: 500, quantity: null, tag: 'Otros' as const }
+		],
+		total: 3500,
+		bill: null
+	};
+	expect(await fixedMatchOf(k, shared)).toBeNull();
+	expect((await fixedMatchOf(k, shared, gym))?.id).toBe(gym);
+	// Another one it looks the same as, not a fixed one without its receipt: as before.
+	const lunchId = await addExpense(k, lunch, 'mano');
+	expect(await fixedMatchOf(k, shared, lunchId)).toBeNull();
+	await attachReceipt(k, gym, PDF);
+	expect(await fixedMatchOf(k, shared, gym)).toBeNull();
+});
+
 test('the best fixed one: by name, then its own month, then the nearest amount', () => {
 	const c = (id: number, date: string, store: string, total: number) => ({
 		id,
