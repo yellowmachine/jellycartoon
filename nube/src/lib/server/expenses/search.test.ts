@@ -5,7 +5,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { sql } from 'drizzle-orm';
 import { localDay } from 'comun/agenda.ts';
 import * as schema from '#lib/server/db/schema.ts';
-import { expense, expenseLine, family, income } from '#lib/server/db/schema.ts';
+import { expense, expenseLine, family, income, productMeasure } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 
 /** Gastos → Búsqueda on a real Postgres (PGlite, in memory), with the migrations as they are. */
@@ -50,7 +50,7 @@ mock.module('#lib/server/openrouter.ts', () => ({
 mock.module('#lib/server/family-settings.ts', () => ({ openRouterKey: async () => null }));
 const { searchExpenses } = await import('./expenses.ts');
 const { moneyDocuments } = await import('./documents.ts');
-const { correctMeasure, measuresOf, measureMissing, measureProblem, isMeasuring } =
+const { correctMeasure, keepRead, measuresOf, measureMissing, measureProblem, isMeasuring } =
 	await import('./measures.ts');
 
 beforeAll(async () => {
@@ -230,20 +230,28 @@ test('a product’s measure by hand, by its text as lineKey leaves it', async ()
 			byWeight: false,
 			units: 6,
 			size: 330,
-			unit: 'ml'
+			unit: 'ml',
+			kind: ' Cerveza '
 		})
 	).toBe(true);
-	expect(await correctMeasure(k, '   ', { byWeight: false, units: 1, size: 1, unit: 'ml' })).toBe(
-		false
-	);
+	expect(
+		await correctMeasure(k, '   ', { byWeight: false, units: 1, size: 1, unit: 'ml', kind: null })
+	).toBe(false);
 	// Written again: the same row; by weight, neither units nor size.
-	await correctMeasure(k, 'Platanos', { byWeight: true, units: 3, size: 900, unit: 'g' });
+	await correctMeasure(k, 'Platanos', {
+		byWeight: true,
+		units: 3,
+		size: 900,
+		unit: 'g',
+		kind: ''
+	});
 	const found = await measuresOf(k, ['cerveza pack 6x33', 'platanos', 'nada']);
 	expect(found.get('cerveza pack 6x33')).toEqual({
 		byWeight: false,
 		units: 6,
 		size: 330,
 		unit: 'ml',
+		kind: 'cerveza',
 		byHand: true
 	});
 	expect(found.get('platanos')).toEqual({
@@ -251,6 +259,7 @@ test('a product’s measure by hand, by its text as lineKey leaves it', async ()
 		units: 1,
 		size: null,
 		unit: null,
+		kind: null,
 		byHand: true
 	});
 	expect(found.has('nada')).toBe(false);
@@ -264,4 +273,39 @@ test('without an OpenRouter key, the measures are not read and the page is told 
 	// Not tried again at once: the page shows why instead of «leyendo» for ever.
 	void measureMissing('A', [{ key: 'leche', text: 'LECHE', examples: [] }]);
 	expect(isMeasuring('A')).toBe(false);
+});
+
+test('measured before kinds: read again, but what was written by hand stays', async () => {
+	// Two without a kind (as before #672): one read by the AI, one written by hand; one with its kind.
+	await db.insert(productMeasure).values([
+		{ familyId: 'A', text: 'agua 1,5l', units: 1, size: 500, unit: 'ml' },
+		{ familyId: 'A', text: 'arroz sos', units: 1, size: 900, unit: 'g', byHand: true },
+		{ familyId: 'A', text: 'pan', units: 1, size: 400, unit: 'g', kind: 'pan' }
+	]);
+	const ask = (key: string) => ({ key, text: key.toUpperCase(), examples: [] });
+	const read = (size: number, unit: 'ml' | 'g', kind: string) => ({
+		byWeight: false,
+		units: 1,
+		size,
+		unit,
+		kind
+	});
+	await keepRead(
+		k,
+		[ask('agua 1,5l'), ask('arroz sos'), ask('pan'), ask('nuevo')],
+		new Map([
+			['agua 1,5l', read(1500, 'ml', 'agua')],
+			['arroz sos', read(1000, 'g', 'arroz')],
+			['pan', read(250, 'g', 'barra de pan')]
+		])
+	);
+	const found = await measuresOf(k, ['agua 1,5l', 'arroz sos', 'pan', 'nuevo']);
+	// By the AI: all of it again.
+	expect(found.get('agua 1,5l')).toMatchObject({ size: 1500, kind: 'agua', byHand: false });
+	// By hand: its 900 g stay; only the kind is added.
+	expect(found.get('arroz sos')).toMatchObject({ size: 900, kind: 'arroz', byHand: true });
+	// With its kind: untouched.
+	expect(found.get('pan')).toMatchObject({ size: 400, kind: 'pan' });
+	// Skipped by the AI: no measure, and the product itself as its kind.
+	expect(found.get('nuevo')).toMatchObject({ size: null, kind: 'nuevo' });
 });

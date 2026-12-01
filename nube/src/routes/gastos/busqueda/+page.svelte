@@ -16,7 +16,8 @@
 		measureText,
 		perText,
 		pricePer,
-		storePrices,
+		cleanKind,
+		kindPrices,
 		type Base,
 		type PricedLine
 	} from '#lib/measures.ts';
@@ -71,18 +72,26 @@
 	const isPriced = (e: Expense, i: number) => data.priced[e.id]?.includes(i) ?? false;
 	const priceOf = (line: Expense['lines'][number]) =>
 		pricePer(line, data.measures[lineKey(line.text)]);
+	/** What a line is, for comparing like with like: its kind, or (none yet) the product itself. */
+	const kindOf = (line: Expense['lines'][number]) => {
+		const key = lineKey(line.text);
+		return data.measures[key]?.kind ?? cleanKind(key) ?? key;
+	};
 	const pricedLines = $derived(
 		data.expenses.flatMap((e) =>
 			(data.priced[e.id] ?? []).flatMap((i): PricedLine[] => {
 				const line = e.lines[i]!;
 				const p = priceOf(line);
-				return p ? [{ store: e.store, date: e.date, amount: line.amount, ...p }] : [];
+				return p
+					? [{ kind: kindOf(line), store: e.store, date: e.date, amount: line.amount, ...p }]
+					: [];
 			})
 		)
 	);
 	const pricedCount = $derived(Object.values(data.priced).flat().length);
-	const byStore = $derived(storePrices(pricedLines));
-	const BASES: Record<Base, string> = { l: 'Por litro', kg: 'Por kilo' };
+	const byKind = $derived(kindPrices(pricedLines));
+	const BASES: Record<Base, string> = { l: 'por litro', kg: 'por kilo' };
+	const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 	// While the AI reads the measures, the page asked again now and then.
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -152,6 +161,16 @@
 		<label class="flex items-center gap-2 self-center">
 			<input type="checkbox" name="byWeight" checked={m?.byWeight ?? false} />
 			Al peso (la cantidad son kg)
+		</label>
+		<label class="flex flex-col gap-1">
+			<span class="text-xs text-zinc-400">Qué es</span>
+			<input
+				class="{field} w-36"
+				name="kind"
+				maxlength="40"
+				placeholder="cerveza, arroz…"
+				value={m?.kind ?? ''}
+			/>
 		</label>
 		<label class="flex flex-col gap-1">
 			<span class="text-xs text-zinc-400">Unidades en cada una</span>
@@ -310,48 +329,46 @@
 
 		{#if pricedCount}
 			<section class="mb-4 rounded-md bg-zinc-900 p-3 text-sm">
-				{#if byStore.length}
-					{#each Object.entries(BASES) as [base, title] (base)}
-						{@const rows = byStore.filter((r) => r.base === base)}
-						{#if rows.length}
-							<h2 class="mb-1 font-semibold text-zinc-200">{title}, por tienda</h2>
-							<table class="mb-3 w-full text-left tabular-nums">
-								<thead class="text-xs text-zinc-500">
-									<tr>
-										<th class="font-normal">Tienda</th>
-										<th class="text-right font-normal">Media</th>
-										<th class="hidden text-right font-normal sm:table-cell">Más barato</th>
-										<th class="text-right font-normal">La última</th>
-									</tr>
-								</thead>
-								<tbody>
-									{#each rows as r (r.store)}
-										<tr>
-											<td class="truncate pr-2"
-												>{r.store}
-												<span class="text-xs text-zinc-500"
-													>· {r.count} {r.count === 1 ? 'vez' : 'veces'}</span
-												></td
-											>
-											<td class="text-right font-semibold whitespace-nowrap text-white"
-												>{perText({ cents: r.average, base: r.base })}</td
-											>
-											<td class="hidden text-right whitespace-nowrap sm:table-cell"
-												>{perText({ cents: r.cheapest, base: r.base })}</td
-											>
-											<td class="text-right whitespace-nowrap"
-												>{perText({ cents: r.last, base: r.base })}
-												<span class="hidden text-xs text-zinc-500 sm:inline"
-													>· {dayText(r.lastDate)}</span
-												></td
-											>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						{/if}
-					{/each}
-				{/if}
+				{#each byKind as { kind, base, shops: rows } (`${kind}-${base}`)}
+					<h2 class="mb-1 font-semibold text-zinc-200">
+						{capital(kind)}
+						<span class="font-normal text-zinc-400">· {BASES[base]}, por tienda</span>
+					</h2>
+					<table class="mb-3 w-full table-fixed text-left tabular-nums">
+						<thead class="text-xs text-zinc-500">
+							<tr>
+								<th class="w-2/5 font-normal">Tienda</th>
+								<th class="text-right font-normal">Media</th>
+								<th class="hidden text-right font-normal sm:table-cell">Más barato</th>
+								<th class="text-right font-normal">La última</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each rows as r (r.store)}
+								<tr>
+									<td class="truncate pr-2"
+										>{r.store}
+										<span class="text-xs text-zinc-500"
+											>· {r.count} {r.count === 1 ? 'vez' : 'veces'}</span
+										></td
+									>
+									<td class="text-right font-semibold whitespace-nowrap text-white"
+										>{perText({ cents: r.average, base: r.base })}</td
+									>
+									<td class="hidden text-right whitespace-nowrap sm:table-cell"
+										>{perText({ cents: r.cheapest, base: r.base })}</td
+									>
+									<td class="text-right whitespace-nowrap"
+										>{perText({ cents: r.last, base: r.base })}
+										<span class="hidden text-xs text-zinc-500 sm:inline"
+											>· {dayText(r.lastDate)}</span
+										></td
+									>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				{/each}
 				{#if data.measuring}
 					<p class="text-zinc-400">Leyendo cuánto mide cada producto…</p>
 				{:else if data.measureProblem}
@@ -367,8 +384,9 @@
 				<p class="mt-1 text-xs text-zinc-500">
 					Precio por litro o por kilo de {data.hits
 						? 'las líneas encontradas'
-						: 'las líneas con «' + data.text + '»'}. La media cuenta lo que mide cada compra: un
-					pack grande pesa más que una lata.
+						: 'las líneas con «' + data.text + '»'}, cada tipo de producto aparte (lo dice la IA; se
+					corrige con ✎). La media cuenta lo que mide cada compra: un pack grande pesa más que una
+					lata.
 				</p>
 			</section>
 		{/if}
@@ -429,7 +447,8 @@
 												<div class="flex justify-between gap-3 text-xs text-zinc-500">
 													<span>
 														{#if m}
-															{measureText(m) ?? 'sin medida'}{line.quantity && line.quantity !== 1
+															{m.kind ? `${m.kind} · ` : ''}{measureText(m) ??
+																'sin medida'}{line.quantity && line.quantity !== 1
 																? ` · cantidad ${String(line.quantity).replace('.', ',')}`
 																: ''}{m.byHand ? ' · a mano' : ''}
 														{:else}

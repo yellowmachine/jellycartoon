@@ -63,6 +63,16 @@
 
 	/** Amounts as written in the boxes, «12,30»: turned into cents on saving. */
 	const typed = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+	// The forms' actions keep the month shown (`?mes=…&/save`): with only `?/save`, the page came
+	// back on this month, away from the one being corrected.
+	/** A line's quantity in its box: «2», «0,85»; none, empty. */
+	const quantityText = (q: number | null) =>
+		q === null ? '' : q.toLocaleString('es-ES', { maximumFractionDigits: 3, useGrouping: false });
+	/** A quantity as typed («2», «0,85» kg); empty or not one above 0, none (the receipt does not say). */
+	function typedQuantity(text: string) {
+		const value = Number(text.trim().replace(',', '.'));
+		return text.trim() && Number.isFinite(value) && value > 0 && value <= 10_000 ? value : null;
+	}
 
 	interface Editing {
 		id: number | null;
@@ -713,7 +723,7 @@
 	{#if ticked.length}
 		<form
 			method="post"
-			action="?/untick"
+			action="?mes={data.month}&/untick"
 			class="mb-4 flex flex-wrap items-center gap-2 rounded-md bg-emerald-950 p-3 text-sm text-emerald-100"
 			use:enhance={() =>
 				async ({ update }) => {
@@ -898,7 +908,7 @@
 						{#if e.lines.length}<span class="text-zinc-500">({e.lines.length})</span>{/if}
 					</h3>
 					<!-- On a phone, a line with a kind takes two rows: what and how much on top, its kind
-					     (set by the AI, seldom changed) small below; one row from sm up. A bill's parts
+					     (set by the AI, seldom changed) and quantity small below; one row from sm up. A bill's parts
 					     have no kind: one row always. -->
 					<ul class="flex flex-col divide-y divide-zinc-800 sm:gap-1 sm:divide-y-0">
 						{#each e.lines as line, i (i)}
@@ -907,10 +917,14 @@
 									'grid items-center gap-x-1 py-1.5 sm:py-0',
 									e.bill
 										? 'grid-cols-[minmax(0,1fr)_5rem_auto]'
-										: 'grid-cols-[minmax(0,1fr)_5rem] sm:grid-cols-[minmax(0,1fr)_7rem_5rem_auto]'
+										: 'grid-cols-[minmax(0,1fr)_3.5rem_5rem] sm:grid-cols-[minmax(0,1fr)_7rem_4rem_5rem_auto]'
 								]}
 							>
-								<input bind:value={line.text} aria-label="Línea {i + 1}" class="{field} min-w-0" />
+								<input
+									bind:value={line.text}
+									aria-label="Línea {i + 1}"
+									class={[`${field} min-w-0`, !e.bill && 'col-span-2 sm:col-span-1']}
+								/>
 								<!-- A bill's parts are all of one thing: no kind to choose. -->
 								{#if !e.bill}
 									<select
@@ -922,6 +936,20 @@
 											<option value={t}>{t}</option>
 										{/each}
 									</select>
+									<!-- How many, or kg by weight: the price by litre or kilo counts it (Búsqueda).
+									     Read on leaving the box, so «0,» is not undone while typing. -->
+									<input
+										value={quantityText(line.quantity)}
+										onchange={(event) => {
+											line.quantity = typedQuantity(event.currentTarget.value);
+											event.currentTarget.value = quantityText(line.quantity);
+										}}
+										inputmode="decimal"
+										placeholder="Cant."
+										title="Cantidad: unidades, o kg si va al peso; vacía, 1"
+										aria-label="Cantidad de la línea {i + 1}"
+										class="col-start-2 row-start-2 mt-0.5 w-full rounded-md border-zinc-700 bg-zinc-950 py-0.5 text-right text-xs focus:border-amber-500 focus:ring-amber-500 sm:col-start-3 sm:row-start-1 sm:mt-0 sm:py-1.5 sm:text-sm"
+									/>
 								{/if}
 								<input
 									bind:value={line.amount}
@@ -929,14 +957,14 @@
 									aria-label="Importe de la línea {i + 1}"
 									class={[
 										`${field} w-full text-right`,
-										!e.bill && 'col-start-2 row-start-1 sm:col-start-3'
+										!e.bill && 'col-start-3 row-start-1 sm:col-start-4'
 									]}
 								/>
 								<button
 									class={[
 										'rounded px-2 py-1 text-zinc-500 hover:bg-zinc-800 hover:text-white',
 										!e.bill &&
-											'col-start-2 row-start-2 justify-self-end sm:col-start-4 sm:row-start-1'
+											'col-start-3 row-start-2 justify-self-end sm:col-start-5 sm:row-start-1'
 									]}
 									aria-label="Quitar la línea {i + 1}"
 									onclick={() => e.lines.splice(i, 1)}>✕</button
@@ -1037,7 +1065,7 @@
 
 					<form
 						method="post"
-						action="?/save"
+						action="?mes={data.month}&/save"
 						enctype="multipart/form-data"
 						class="mt-4 flex flex-wrap items-center gap-2"
 						use:enhance={({ cancel, formData }) => {
@@ -1103,7 +1131,7 @@
 					{#if !e.bill && e.store.trim()}
 						<form
 							method="post"
-							action={formIsFavorite ? '?/deleteFavorite' : '?/saveFavorite'}
+							action={`?mes=${data.month}&/${formIsFavorite ? 'deleteFavorite' : 'saveFavorite'}`}
 							class="mt-2"
 							use:enhance={() =>
 								async ({ update }) =>
@@ -1310,7 +1338,7 @@
 						<p>{mergeText(parts)}</p>
 						<form
 							method="post"
-							action="?/merge"
+							action="?mes={data.month}&/merge"
 							class="mt-2 flex flex-wrap items-center gap-2"
 							use:enhance={() =>
 								async ({ result, update }) => {
@@ -1329,12 +1357,12 @@
 								>{parts.length === 1 ? 'Juntarlo aquí' : 'Juntarlos aquí'}</button
 							>
 							<button
-								formaction="?/notMerge"
+								formaction="?mes={data.month}&/notMerge"
 								class="{button} bg-zinc-800 text-zinc-100 hover:bg-zinc-700"
 								>{parts.length === 1 ? 'No, es otro' : 'No, son otros'}</button
 							>
 							<button
-								formaction="?/quietNotice"
+								formaction="?mes={data.month}&/quietNotice"
 								name="kind"
 								value="junta"
 								class="{button} text-zinc-400 hover:bg-zinc-800">No me lo vuelvas a decir</button
@@ -1363,7 +1391,12 @@
 								>
 							{/if}
 							{#if deleting === `repetido-${e.id}`}
-								<form method="post" action="?/delete" use:enhance class="flex gap-2">
+								<form
+									method="post"
+									action="?mes={data.month}&/delete"
+									use:enhance
+									class="flex gap-2"
+								>
 									<input type="hidden" name="id" value={e.id} />
 									<span class="py-1.5">¿Borrar este?</span>
 									<button class="{button} bg-red-700 text-claro hover:bg-red-600">Sí</button>
@@ -1379,14 +1412,14 @@
 									onclick={() => (deleting = `repetido-${e.id}`)}>Borrar este</button
 								>
 							{/if}
-							<form method="post" action="?/notRepeated" use:enhance>
+							<form method="post" action="?mes={data.month}&/notRepeated" use:enhance>
 								<input type="hidden" name="id" value={e.id} />
 								<input type="hidden" name="other" value={twin.id} />
 								<button class="{button} bg-zinc-800 text-zinc-100 hover:bg-zinc-700"
 									>No es repetido</button
 								>
 							</form>
-							<form method="post" action="?/quietNotice" use:enhance>
+							<form method="post" action="?mes={data.month}&/quietNotice" use:enhance>
 								<input type="hidden" name="kind" value="repetido" />
 								<button class="{button} text-zinc-400 hover:bg-zinc-800"
 									>No me lo vuelvas a decir</button
@@ -1400,7 +1433,7 @@
 						{#each data.merged.filter((m) => m.expenseId === e.id) as m (m.id)}
 							<form
 								method="post"
-								action="?/split"
+								action="?mes={data.month}&/split"
 								use:enhance
 								class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-400"
 							>
@@ -1441,7 +1474,11 @@
 														: { i, tag: own ? String(own.id) : '', name: '' })}
 										>
 											<span class="min-w-0 truncate text-zinc-300"
-												>{line.text}
+												>{#if line.quantity !== null && line.quantity !== 1}<span
+														class="text-zinc-500 tabular-nums"
+														>{`${quantityText(line.quantity)} × `}</span
+													>
+												{/if}{line.text}
 												{#if own}<span class="rounded bg-amber-900/60 px-1.5 text-xs text-amber-200"
 														>{own.name}</span
 													>{/if}
@@ -1453,7 +1490,7 @@
 											{@const t = tagging}
 											<form
 												method="post"
-												action="?/tagLine"
+												action="?mes={data.month}&/tagLine"
 												class="my-2 flex flex-wrap items-end gap-2 rounded-md bg-zinc-950 p-2"
 												use:enhance={() =>
 													async ({ result, update }) => {
@@ -1514,7 +1551,7 @@
 						{#if (e.hasReceipt || e.source === 'banco') && !e.bill && !e.fixed && !data.merges[e.id]}
 							<form
 								method="post"
-								action="?/merge"
+								action="?mes={data.month}&/merge"
 								class="mb-2"
 								bind:this={mergeForms[e.id]}
 								use:enhance={() =>
@@ -1578,7 +1615,7 @@
 									{#if deleting === `recibo-${e.id}`}
 										<form
 											method="post"
-											action="?/dropReceipt"
+											action="?mes={data.month}&/dropReceipt"
 											use:enhance={() =>
 												async ({ update }) => {
 													deleting = null;
@@ -1612,7 +1649,7 @@
 								{@const fav = placeFav && isFavorite(e, placeFav) ? placeFav : null}
 								<form
 									method="post"
-									action={fav ? '?/deleteFavorite' : '?/saveFavorite'}
+									action={`?mes=${data.month}&/${fav ? 'deleteFavorite' : 'saveFavorite'}`}
 									use:enhance={() =>
 										async ({ update }) =>
 											update({ reset: false })}
@@ -1657,7 +1694,7 @@
 							{:else if making === e.id}
 								<form
 									method="post"
-									action="?/makeRecurring"
+									action="?mes={data.month}&/makeRecurring"
 									class="flex flex-wrap items-center gap-2"
 									use:enhance={() =>
 										async ({ result, update }) => {
@@ -1695,7 +1732,12 @@
 								>
 							{/if}
 							{#if deleting === `gasto-${e.id}`}
-								<form method="post" action="?/delete" use:enhance class="flex gap-2">
+								<form
+									method="post"
+									action="?mes={data.month}&/delete"
+									use:enhance
+									class="flex gap-2"
+								>
 									<input type="hidden" name="id" value={e.id} />
 									<span class="py-1.5">¿Borrarlo?</span>
 									<button class="{button} bg-red-700 text-claro hover:bg-red-600">Sí</button>
@@ -1784,7 +1826,12 @@
 						</svg>
 					</button>
 					{#if deleting === `fijo-${r.id}`}
-						<form method="post" action="?/deleteRecurring" use:enhance class="flex gap-1">
+						<form
+							method="post"
+							action="?mes={data.month}&/deleteRecurring"
+							use:enhance
+							class="flex gap-1"
+						>
 							<input type="hidden" name="id" value={r.id} />
 							<button class="{button} bg-red-700 text-claro hover:bg-red-600">Quitar</button>
 							<button
@@ -1807,7 +1854,7 @@
 			{@const f = fixed}
 			<form
 				method="post"
-				action="?/saveRecurring"
+				action="?mes={data.month}&/saveRecurring"
 				bind:this={fixedForm}
 				class="flex flex-wrap items-end gap-2 rounded-lg bg-zinc-900 p-3"
 				use:enhance={({ cancel }) => {

@@ -13,7 +13,18 @@ export interface Measure {
 	/** What one of them measures, in `unit`; null, not known. */
 	size: number | null;
 	unit: 'ml' | 'g' | null;
+	/** What it is, generic («cerveza», «arroz»): the shops compared for each; null, not known. */
+	kind: string | null;
 }
+
+/** At most, a kind's length. */
+export const KIND_MAX = 40;
+
+/** A kind as kept: lowercase, its spaces one, at most KIND_MAX; empty, null. */
+export const cleanKind = (value: unknown) =>
+	typeof value === 'string'
+		? value.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, KIND_MAX) || null
+		: null;
 
 export type Base = 'l' | 'kg';
 
@@ -49,8 +60,9 @@ export function measureText(m: Measure): string | null {
 	return m.units > 1 ? `${m.units} × ${size}` : size;
 }
 
-/** A line with its price by litre or kilo, where it was bought and when. */
+/** A line with its price by litre or kilo, what it is, where it was bought and when. */
 export interface PricedLine {
+	kind: string;
 	store: string;
 	date: string;
 	amount: number;
@@ -59,6 +71,7 @@ export interface PricedLine {
 }
 
 export interface StorePrice {
+	kind: string;
 	store: string;
 	base: Base;
 	/** How many lines. */
@@ -71,11 +84,11 @@ export interface StorePrice {
 	lastDate: string;
 }
 
-/** By shop (and litre or kilo apart), the cheapest on average first. */
+/** By shop, for each kind (and litre or kilo apart), the cheapest on average first. */
 export function storePrices(lines: PricedLine[]): StorePrice[] {
 	const groups = new Map<string, PricedLine[]>();
 	for (const l of lines) {
-		const key = `${l.base}\u0000${l.store}`;
+		const key = `${l.kind}\u0000${l.base}\u0000${l.store}`;
 		groups.set(key, [...(groups.get(key) ?? []), l]);
 	}
 	return [...groups.values()]
@@ -84,6 +97,7 @@ export function storePrices(lines: PricedLine[]): StorePrice[] {
 			const amount = group.reduce((sum, l) => sum + l.amount, 0);
 			const measured = group.reduce((sum, l) => sum + l.amount / l.cents, 0);
 			return {
+				kind: newest.kind,
 				store: newest.store,
 				base: newest.base,
 				count: group.length,
@@ -93,5 +107,23 @@ export function storePrices(lines: PricedLine[]): StorePrice[] {
 				lastDate: newest.date
 			};
 		})
-		.sort((a, b) => a.base.localeCompare(b.base) || a.average - b.average);
+		.sort((a, b) => a.average - b.average);
+}
+
+/** The kinds with their shops, those bought most first; each by litre or kilo apart. */
+export function kindPrices(lines: PricedLine[]) {
+	const count = new Map<string, number>();
+	for (const l of lines) count.set(l.kind, (count.get(l.kind) ?? 0) + 1);
+	const rows = storePrices(lines);
+	return [...count]
+		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+		.flatMap(([kind]) =>
+			(['l', 'kg'] as const)
+				.map((base) => ({
+					kind,
+					base,
+					shops: rows.filter((r) => r.kind === kind && r.base === base)
+				}))
+				.filter((g) => g.shops.length)
+		);
 }

@@ -415,6 +415,8 @@ export const productMeasure = pgTable(
 		size: real('size'),
 		/** 'ml' or 'g'; null with no size. */
 		unit: text('unit').$type<'ml' | 'g'>(),
+		/** What it is, generic and short («cerveza», «leche sin lactosa»), to compare like with like. */
+		kind: text('kind'),
 		/** Written by a person: the AI does not touch it again. */
 		byHand: boolean('by_hand').notNull().default(false),
 		updatedAt: timestamp('updated_at').notNull().defaultNow()
