@@ -4,8 +4,8 @@
 	import type { PageProps } from './$types';
 
 	/**
-	 * Gastos → Búsqueda: by words, dates, a category and an own tag (#459); each one, corrected in its month. By a
-	 * tag, what counts is only its lines.
+	 * Gastos → Búsqueda: by words, dates, amounts, a category and an own tag (#459); each one, corrected in its
+	 * month. By a tag, or the amounts «Por línea», what counts is only the lines found (`data.hits`).
 	 */
 	let { data }: PageProps = $props();
 
@@ -17,6 +17,11 @@
 	let to = $derived(data.to ?? '');
 	let tagId = $derived(data.tag ? String(data.tag.id) : '');
 	let category = $derived(data.category ?? '');
+	/** In euros, as the number boxes bind them; empty (null), no bound. */
+	const inEuros = (cents: number | null) => (cents === null ? null : cents / 100);
+	let min = $derived<number | null>(inEuros(data.min));
+	let max = $derived<number | null>(inEuros(data.max));
+	let byLine = $derived(data.byLine);
 	/** The same search as a spreadsheet: every one, and with no filter, the whole history. */
 	const sheet = $derived(
 		`/gastos/busqueda/hoja?${new URLSearchParams(
@@ -25,20 +30,19 @@
 				desde: from,
 				hasta: to,
 				categoria: category,
+				minimo: String(min ?? ''),
+				maximo: String(max ?? ''),
+				porlinea: byLine ? '1' : '',
 				etiqueta: tagId
 			}).filter(([, v]) => v)
 		)}`
 	);
 	const total = $derived(data.expenses.reduce((sum, e) => sum + e.total, 0));
-	/** Each expense's lines of the tag asked for, by its id. */
+	/** Each expense's lines that count (of the tag, in the range by line), by its id. */
 	const tagged = $derived(
-		new Map(
-			data.expenses.map((e) => [
-				e.id,
-				data.tag ? e.lines.filter((l) => ownTagOf(data.own, l.text)?.id === data.tag!.id) : []
-			])
-		)
+		new Map(data.expenses.map((e) => [e.id, (data.hits?.[e.id] ?? []).map((i) => e.lines[i]!)]))
 	);
+	const hit = (e: Expense, i: number) => data.hits?.[e.id]?.includes(i) ?? false;
 	const taggedLines = $derived([...tagged.values()].flat());
 	const taggedTotal = $derived(taggedLines.reduce((sum, l) => sum + l.amount, 0));
 
@@ -75,8 +79,8 @@
 	<form
 		method="get"
 		class="mb-6 grid grid-cols-2 gap-2 {data.own.tags.length
-			? 'sm:grid-cols-[1fr_auto_auto_auto_auto_auto]'
-			: 'sm:grid-cols-[1fr_auto_auto_auto_auto]'}"
+			? 'sm:grid-cols-[1fr_auto_auto_auto_auto_auto_auto_auto]'
+			: 'sm:grid-cols-[1fr_auto_auto_auto_auto_auto_auto]'}"
 	>
 		<label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-1">
 			Texto
@@ -95,6 +99,32 @@
 		<label class="flex flex-col gap-1 text-xs text-zinc-400">
 			Hasta
 			<input type="date" name="hasta" bind:value={to} class={field} />
+		</label>
+		<label class="flex flex-col gap-1 text-xs text-zinc-400">
+			Mínimo €
+			<input
+				type="number"
+				name="minimo"
+				bind:value={min}
+				min="0"
+				step="0.01"
+				inputmode="decimal"
+				placeholder="0"
+				class="{field} sm:w-24"
+			/>
+		</label>
+		<label class="flex flex-col gap-1 text-xs text-zinc-400">
+			Máximo €
+			<input
+				type="number"
+				name="maximo"
+				bind:value={max}
+				min="0"
+				step="0.01"
+				inputmode="decimal"
+				placeholder="Sin límite"
+				class="{field} sm:w-24"
+			/>
 		</label>
 		<label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-1">
 			Categoría
@@ -120,25 +150,44 @@
 			class="{button} col-span-2 self-end bg-amber-600 font-semibold text-zinc-950 hover:bg-amber-500 sm:col-span-1"
 			>Buscar</button
 		>
-		<!-- Straight to the file, without drawing a whole year here first. -->
-		<a
-			href={sheet}
-			download
-			data-sveltekit-reload
-			class="{button} col-span-2 text-center text-zinc-300 ring-1 ring-zinc-700 hover:bg-zinc-800 sm:col-span-full sm:justify-self-end"
-			title="Hoja de cálculo (.ods) con todo lo que encuentren estos filtros; sin ninguno, todo"
-			>⬇ Descargar hoja</a
-		>
+		<div class="col-span-2 flex flex-wrap items-center justify-between gap-2 sm:col-span-full">
+			<label
+				class="flex items-center gap-2 text-sm text-zinc-300"
+				title="Mínimo y máximo, el precio de una línea del ticket en vez del total"
+			>
+				<input
+					type="checkbox"
+					name="porlinea"
+					value="1"
+					bind:checked={byLine}
+					class="rounded border-zinc-700 bg-zinc-950 text-amber-600 focus:ring-amber-500"
+				/>
+				Importe por línea del ticket
+			</label>
+			<!-- Straight to the file, without drawing a whole year here first. -->
+			<a
+				href={sheet}
+				download
+				data-sveltekit-reload
+				class="{button} text-center text-zinc-300 ring-1 ring-zinc-700 hover:bg-zinc-800"
+				title="Hoja de cálculo (.ods) con todo lo que encuentren estos filtros; sin ninguno, todo"
+				>⬇ Descargar hoja</a
+			>
+		</div>
 	</form>
 
 	{#if data.asked}
 		<p class="mb-2 text-sm text-zinc-400">
-			{#if data.tag && data.expenses.length}
-				<span class="rounded bg-amber-900/60 px-1.5 text-amber-200">{data.tag.name}</span>:
+			{#if data.hits && data.expenses.length}
+				{#if data.tag}<span class="rounded bg-amber-900/60 px-1.5 text-amber-200"
+						>{data.tag.name}</span
+					>:{/if}
 				<span class="font-semibold text-white tabular-nums">{euros(taggedTotal)}</span>
 				en {taggedLines.length}
 				{taggedLines.length === 1 ? 'línea' : 'líneas'} de {data.expenses.length}
 				{data.expenses.length === 1 ? 'gasto' : 'gastos'}
+				{#if data.limit !== null && data.expenses.length === data.limit}
+					· solo los {data.limit} más recientes: afina la búsqueda para ver los demás{/if}
 			{:else if data.expenses.length}
 				{data.expenses.length}
 				{data.expenses.length === 1 ? 'gasto' : 'gastos'}:
@@ -168,7 +217,7 @@
 									: ''}</span
 							>
 						</span>
-						{#if data.tag}
+						{#if data.hits}
 							{@const lines = tagged.get(e.id) ?? []}
 							<span class="flex shrink-0 flex-col items-end">
 								<span class="text-amber-200 tabular-nums"
@@ -188,9 +237,7 @@
 										{@const own = ownTagOf(data.own, line.text)}
 										<li class="flex justify-between gap-3">
 											<span
-												class="min-w-0 truncate {own && own.id === data.tag?.id
-													? 'text-amber-200'
-													: 'text-zinc-300'}"
+												class="min-w-0 truncate {hit(e, i) ? 'text-amber-200' : 'text-zinc-300'}"
 												>{line.text}
 												{#if own}<span class="rounded bg-amber-900/60 px-1.5 text-xs text-amber-200"
 														>{own.name}</span
@@ -224,8 +271,9 @@
 		</ul>
 	{:else}
 		<p class="text-sm text-zinc-400">
-			Busca por lo que pone en la tienda o en las líneas del ticket, entre dos fechas{#if data.own.tags.length},
-				por una etiqueta propia{/if}, o todo a la vez.
+			Busca por lo que pone en la tienda o en las líneas del ticket, entre dos fechas, entre dos
+			importes (ambos incluidos; del ticket entero o de una línea){#if data.own.tags.length}, por
+				una etiqueta propia{/if}, o todo a la vez.
 		</p>
 	{/if}
 </div>

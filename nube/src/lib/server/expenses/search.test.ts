@@ -192,3 +192,32 @@ test('by category, with the days', async () => {
 		)
 	).toEqual([]);
 });
+
+test('by the total, both ends included', async () => {
+	const stores = async (min: number | null, max: number | null) =>
+		(await searchExpenses(k, { text: '', from: '2026-10-01', to: '2026-10-31' }, { min, max })).map(
+			(e) => e.store
+		);
+	expect(await stores(300, 1250)).toEqual(['Café Central', 'Mercadona']);
+	expect(await stores(301, null)).toEqual(['Mercadona']);
+	expect(await stores(null, 1249)).toEqual(['Café Central']);
+	expect(await stores(1251, null)).toEqual([]);
+});
+
+test('by a line’s amount: some line in the range, and the words in that same line', async () => {
+	const stores = async (text: string, min: number | null, max: number | null) =>
+		(
+			await searchExpenses(
+				k,
+				{ text, from: '2026-10-01', to: '2026-10-31' },
+				{ min, max, byLine: true }
+			)
+		).map((e) => e.store);
+	// Mercadona's 12,50 € has Plátanos at 2,50 €; Café Central has no lines.
+	expect(await stores('', 200, 300)).toEqual(['Mercadona']);
+	expect(await stores('', 300, null)).toEqual([]);
+	expect(await stores('platano', null, 250)).toEqual(['Mercadona']);
+	expect(await stores('platano', null, 249)).toEqual([]);
+	expect(await stores('mercadona', 250, 250)).toEqual(['Mercadona']);
+	expect(await stores('leche', 200, 300)).toEqual([]);
+});
