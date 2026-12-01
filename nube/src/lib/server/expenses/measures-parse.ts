@@ -1,4 +1,4 @@
-import type { Measure } from '#lib/measures.ts';
+import { cleanKind, type Measure } from '#lib/measures.ts';
 
 /**
  * Each product's measure, for the price by litre or kilo: what the AI is asked of a batch of
@@ -27,9 +27,10 @@ export const MEASURES_SCHEMA = {
 					byWeight: { type: 'boolean' },
 					units: { type: 'integer' },
 					size: { type: 'number' },
-					unit: { type: 'string', enum: ['ml', 'g'] }
+					unit: { type: 'string', enum: ['ml', 'g'] },
+					kind: { type: 'string' }
 				},
-				required: ['n', 'byWeight', 'units', 'size', 'unit'],
+				required: ['n', 'byWeight', 'units', 'size', 'unit', 'kind'],
 				additionalProperties: false
 			}
 		}
@@ -58,7 +59,11 @@ export function measuresPrompt(products: ProductToMeasure[]) {
 		'de esas unidades, y unit, «ml» si es líquido o «g» si no: «33CL» son 330 ml, «1L» 1000 ml, ' +
 		'«1,5L» 1500 ml, «500G» 500 g, «1KG» 1000 g, «6X33CL» units 6 y size 330. Solo lo que dice ' +
 		'el texto: si no pone cuánto mide, size 0 (no lo adivines por el precio ni por lo habitual). ' +
-		'Al peso, units 1 y size 0. Nunca te saltes ninguno.\n\n' +
+		'Al peso, units 1 y size 0. Y kind, qué es, genérico, corto y en minúsculas, para comparar ' +
+		'lo mismo entre tiendas: sin marca ni tamaño ni formato («CERVEZA MAHOU LATA 33CL» y «PACK ' +
+		'6X33 HACENDADO», «cerveza»; «LECHE ENTERA PASCUAL 1L», «leche»; «ARROZ REDONDO SOS 1KG», ' +
+		'«arroz»), separando solo lo que es otra cosa («leche sin lactosa», «cerveza sin alcohol», ' +
+		'«aceite de oliva» y «aceite de girasol»). Nunca te saltes ninguno.\n\n' +
 		list
 	);
 }
@@ -76,7 +81,7 @@ export function measuresFromAnswer(
 	const items = (answer as { products?: unknown })?.products;
 	if (!Array.isArray(items)) return out;
 	for (const item of items) {
-		const { n, byWeight, units, size, unit } = (item ?? {}) as Record<string, unknown>;
+		const { n, byWeight, units, size, unit, kind } = (item ?? {}) as Record<string, unknown>;
 		const product = typeof n === 'number' ? products[n - 1] : undefined;
 		if (!product || typeof byWeight !== 'boolean') continue;
 		const known =
@@ -95,7 +100,9 @@ export function measuresFromAnswer(
 					? (units as number)
 					: 1,
 			size: known ? size : null,
-			unit: known ? unit : null
+			unit: known ? unit : null,
+			// None said: the product alone, as its text.
+			kind: cleanKind(kind) ?? cleanKind(product.key)
 		});
 	}
 	return out;

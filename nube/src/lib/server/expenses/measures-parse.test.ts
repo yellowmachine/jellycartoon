@@ -17,9 +17,9 @@ test('the prompt lists each product with its lines', () => {
 test('the answer, kept within reason', () => {
 	const found = measuresFromAnswer(products, {
 		products: [
-			{ n: 1, byWeight: false, units: 6, size: 330, unit: 'ml' },
-			{ n: 2, byWeight: true, units: 3, size: 900, unit: 'g' },
-			{ n: 3, byWeight: false, units: 1, size: 0, unit: 'ml' },
+			{ n: 1, byWeight: false, units: 6, size: 330, unit: 'ml', kind: ' Cerveza ' },
+			{ n: 2, byWeight: true, units: 3, size: 900, unit: 'g', kind: 'plátano' },
+			{ n: 3, byWeight: false, units: 1, size: 0, unit: 'ml', kind: '' },
 			{ n: 9, byWeight: false, units: 1, size: 1, unit: 'ml' }
 		]
 	});
@@ -27,12 +27,25 @@ test('the answer, kept within reason', () => {
 		byWeight: false,
 		units: 6,
 		size: 330,
-		unit: 'ml'
+		unit: 'ml',
+		kind: 'cerveza'
 	});
 	// By weight: neither units nor size.
-	expect(found.get('platanos')).toEqual({ byWeight: true, units: 1, size: null, unit: null });
-	// The text does not say: no size.
-	expect(found.get('cerveza lata')).toEqual({ byWeight: false, units: 1, size: null, unit: null });
+	expect(found.get('platanos')).toEqual({
+		byWeight: true,
+		units: 1,
+		size: null,
+		unit: null,
+		kind: 'plátano'
+	});
+	// The text does not say: no size; no kind said, the product itself.
+	expect(found.get('cerveza lata')).toEqual({
+		byWeight: false,
+		units: 1,
+		size: null,
+		unit: null,
+		kind: 'cerveza lata'
+	});
 	expect(found.size).toBe(3);
 });
 
@@ -47,5 +60,5 @@ test('nonsense, nothing', () => {
 		measuresFromAnswer(products, {
 			products: [{ n: 1, byWeight: false, units: 5000, size: 999_999, unit: 'l' }]
 		}).get('cerveza pack 6x33')
-	).toEqual({ byWeight: false, units: 1, size: null, unit: null });
+	).toEqual({ byWeight: false, units: 1, size: null, unit: null, kind: 'cerveza pack 6x33' });
 });

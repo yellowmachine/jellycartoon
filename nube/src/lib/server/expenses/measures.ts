@@ -1,10 +1,10 @@
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { lineKey } from 'comun/expenses.ts';
 import { productMeasure } from '#lib/server/db/schema.ts';
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import { houseKitchen, type Kitchen } from '#lib/server/fridge.ts';
 import { completeJson } from '#lib/server/openrouter.ts';
-import type { Measure } from '#lib/measures.ts';
+import { cleanKind, type Measure } from '#lib/measures.ts';
 import {
 	MEASURES_SCHEMA,
 	measuresFromAnswer,
@@ -15,7 +15,8 @@ import {
 /**
  * Each product's measure (product_measure), for the price by litre or kilo in Gastos → Búsqueda:
  * those of the lines a search finds, read by the AI in the background the first time (as
- * Calorías, calories.ts), or written by hand.
+ * Calorías, calories.ts), or written by hand. Those measured before kinds (#672), read again for
+ * it: the whole measure if by the AI, only the kind if by hand.
  */
 
 export type KnownMeasure = Measure & { byHand: boolean };
@@ -29,7 +30,14 @@ export async function measuresOf(k: Kitchen, keys: string[]): Promise<Map<string
 	return new Map(
 		rows.map((r) => [
 			r.text,
-			{ byWeight: r.byWeight, units: r.units, size: r.size, unit: r.unit, byHand: r.byHand }
+			{
+				byWeight: r.byWeight,
+				units: r.units,
+				size: r.size,
+				unit: r.unit,
+				kind: r.kind,
+				byHand: r.byHand
+			}
 		])
 	);
 }
@@ -82,20 +90,7 @@ export function measureMissing(familyId: string, products: ProductToMeasure[]): 
 					maxTokens: 4_096
 				});
 				const found = measuresFromAnswer(batch, answer);
-				// One it skipped, kept without a measure: else the page would ask for it forever.
-				await k.run((tx) =>
-					tx
-						.insert(productMeasure)
-						.values(
-							batch.map((p) => ({
-								familyId,
-								text: p.key,
-								...(found.get(p.key) ?? { byWeight: false, units: 1, size: null, unit: null })
-							}))
-						)
-						// One written by hand meanwhile stays.
-						.onConflictDoNothing()
-				);
+				await keepRead(k, batch, found);
 			}
 			lastProblem.delete(familyId);
 			failedAt.delete(familyId);
@@ -109,6 +104,43 @@ export function measureMissing(familyId: string, products: ProductToMeasure[]): 
 	})();
 }
 
+/**
+ * What the AI read of a batch, kept. One it skipped, without a measure (else the page would ask for
+ * it for ever). One there already, measured before kinds (#672): by the AI, all of it again; by
+ * hand, only its kind. One with its kind, untouched.
+ */
+export function keepRead(k: Kitchen, batch: ProductToMeasure[], found: Map<string, Measure>) {
+	return k.run((tx) =>
+		tx
+			.insert(productMeasure)
+			.values(
+				batch.map((p) => ({
+					familyId: k.familyId,
+					text: p.key,
+					...(found.get(p.key) ?? {
+						byWeight: false,
+						units: 1,
+						size: null,
+						unit: null,
+						kind: cleanKind(p.key)
+					})
+				}))
+			)
+			.onConflictDoUpdate({
+				target: [productMeasure.familyId, productMeasure.text],
+				set: {
+					byWeight: sql`case when ${productMeasure.byHand} then ${productMeasure.byWeight} else excluded.by_weight end`,
+					units: sql`case when ${productMeasure.byHand} then ${productMeasure.units} else excluded.units end`,
+					size: sql`case when ${productMeasure.byHand} then ${productMeasure.size} else excluded.size end`,
+					unit: sql`case when ${productMeasure.byHand} then ${productMeasure.unit} else excluded.unit end`,
+					kind: sql`coalesce(${productMeasure.kind}, excluded.kind)`,
+					updatedAt: new Date()
+				},
+				setWhere: sql`${productMeasure.kind} is null`
+			})
+	);
+}
+
 /** A product's measure as written by a person: the AI leaves it as it is. False: no such text. */
 export async function correctMeasure(k: Kitchen, text: string, m: Measure) {
 	const key = lineKey(text);
@@ -119,6 +151,7 @@ export async function correctMeasure(k: Kitchen, text: string, m: Measure) {
 		units: m.byWeight ? 1 : m.units,
 		size: known ? m.size : null,
 		unit: known ? m.unit : null,
+		kind: cleanKind(m.kind),
 		byHand: true,
 		updatedAt: new Date()
 	};

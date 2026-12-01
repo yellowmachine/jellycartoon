@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { lineKey } from 'comun/expenses.ts';
+import { cleanKind } from '#lib/measures.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { searchFromUrl } from '#lib/server/expenses/search-filters.ts';
 import { plainText } from '#lib/server/expenses/plain.ts';
@@ -52,7 +53,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			products.set(key, p);
 		}
 	const known = await measuresOf(k, [...products.keys()]);
-	const missing = [...products.values()].filter((p) => !known.has(p.key));
+	// Without a kind: measured before kinds (#672), asked again for it.
+	const missing = [...products.values()].filter((p) => !known.get(p.key)?.kind);
 	void measureMissing(k.familyId, missing);
 	return {
 		...found,
@@ -77,6 +79,7 @@ export const actions: Actions = {
 		const units = positive(form, 'units') ?? 1;
 		const size = positive(form, 'size');
 		const unit = form.get('unit') === 'g' ? 'g' : 'ml';
+		const kind = cleanKind(form.get('kind'));
 		if (!Number.isInteger(units) || units > 100 || (size !== null && size > 50_000))
 			return fail(400, { message: 'Unidades o tamaño no válidos' });
 		const done = await correctMeasure(
@@ -86,7 +89,8 @@ export const actions: Actions = {
 				byWeight,
 				units,
 				size,
-				unit: size === null ? null : unit
+				unit: size === null ? null : unit,
+				kind
 			}
 		);
 		if (!done) return fail(400, { message: 'Producto no válido' });
