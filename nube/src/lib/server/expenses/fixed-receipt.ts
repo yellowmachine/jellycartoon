@@ -132,11 +132,13 @@ export function bestFixed(
 
 /**
  * The fixed one's expense a receipt or bill just read may be of (#501): of its month or the one
- * before, without a receipt yet. Null, none.
+ * before, without a receipt yet. `sameAs`, the expense it looks the same as (#440): if that is one
+ * of them, that one, whatever its name (the bank's is not how the family named it). Null, none.
  */
 export async function fixedMatchOf(
 	k: Kitchen,
-	draft: Pick<ExpenseDraft, 'date' | 'store' | 'total' | 'bill' | 'category' | 'lines'>
+	draft: Pick<ExpenseDraft, 'date' | 'store' | 'total' | 'bill' | 'category' | 'lines'>,
+	sameAs: number | null = null
 ): Promise<FixedMatch | null> {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return null;
 	const month = monthOf(draft.date);
@@ -159,8 +161,9 @@ export async function fixedMatchOf(
 				)
 			)
 	);
-	return bestFixed(
-		draft,
-		rows.map((r) => ({ ...r, category: isCategory(r.category) ? r.category : 'Otros' }))
-	);
+	const candidates = rows.map((r) => ({
+		...r,
+		category: isCategory(r.category) ? r.category : 'Otros'
+	}));
+	return candidates.find((c) => c.id === sameAs) ?? bestFixed(draft, candidates);
 }
