@@ -24,6 +24,7 @@
 	import ChatPanel from '#lib/components/ChatPanel.svelte';
 	import ChatSheet from '#lib/components/ChatSheet.svelte';
 	import { chatPanel } from '#lib/chat-panel.svelte.ts';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { inVista, videoPlaying, vista } from '#lib/vista.svelte.ts';
 	import { shouldGoBack, shouldUpdateVista } from '#lib/vista-idle.ts';
 	import { appUpdate } from '#lib/app-update.svelte.ts';
@@ -78,6 +79,8 @@
 	let headerHeight = $state(0);
 	/** The voice is the grown-ups' (#303), and with it the Vista (#525, was the kitchen's, #60). */
 	const voiceOn = $derived(Boolean(data.user && data.family && !data.family.kid));
+	/** Speaking to it, only with the family's AI (lib/ai-state.ts): without, it would only fail. */
+	const micOn = $derived(voiceOn && aiReady(data.ai));
 	// Mensajes (#551): whether this device has them on, for the voice (its keys stay here).
 	$effect(() => {
 		if (voiceOn && data.user) void messagesVoice.init(data.user.id);
@@ -167,7 +170,7 @@
 	// page. Carretera has its own (its page says when).
 	$effect(() => {
 		if (page.url.pathname === '/carretera') return;
-		wakeWord.want(Boolean(voiceOn && vista.on && wakeWord.on.cocina));
+		wakeWord.want(Boolean(micOn && vista.on && wakeWord.on.cocina));
 	});
 	/**
 	 * «Botón de llamar siempre a mano» (#330), if theirs is on: not where a call already is, nor over
@@ -316,7 +319,7 @@
 	let keyHolding = false;
 
 	function voiceKeyDown(e: KeyboardEvent) {
-		if (!data.user || data.family?.kid || !isVoiceKey(e)) return;
+		if (!micOn || !isVoiceKey(e)) return;
 		e.preventDefault();
 		if (e.repeat || keyHolding) return;
 		// With taps (Ajustes): once to start, once more to send.
@@ -453,47 +456,49 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 					{#if !data.family?.kid}
 						<!-- Close together, as one group of tools: the bar's gap is for the sections. -->
 						<div class="-ml-3 flex shrink-0 items-center gap-1">
-							<a
-								href="/voz"
-								title={micMode.tap
-									? 'Toca para hablar y otra vez para enviar (o Ctrl+Mayús+Espacio) · Mantén pulsado para abrir Hablar'
-									: 'Mantén pulsado para hablar (o Ctrl+Mayús+Espacio) · Pulsa para abrir Hablar'}
-								aria-label="Hablar"
-								aria-current={page.url.pathname === '/voz' ? 'page' : undefined}
-								draggable="false"
-								style="-webkit-touch-callout: none"
-								class={[
-									'shrink-0 touch-none rounded-md p-1 select-none hover:bg-zinc-800 hover:text-white',
-									voice.phase === 'listening'
-										? 'bg-red-500 text-claro hover:bg-red-500'
-										: page.url.pathname === '/voz'
-											? 'text-amber-400'
-											: 'text-zinc-400'
-								]}
-								onpointerdown={(e) => {
-									if (e.button !== 0) return;
-									e.currentTarget.setPointerCapture(e.pointerId);
-									pressMic();
-								}}
-								onpointerup={() => releaseMic(false)}
-								onpointercancel={() => releaseMic(true)}
-								onclick={(e) => {
-									// The pointer's own handlers go or talk; only the keyboard (Enter) follows the link.
-									if (e.detail !== 0) e.preventDefault();
-								}}
-								oncontextmenu={(e) => e.preventDefault()}
-							>
-								<svg viewBox="0 0 24 24" class="h-6 w-6" fill="currentColor" aria-hidden="true">
-									<rect x="9" y="2.5" width="6" height="12" rx="3" />
-									<path
-										d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										stroke-linecap="round"
-									/>
-								</svg>
-							</a>
+							{#if micOn}
+								<a
+									href="/voz"
+									title={micMode.tap
+										? 'Toca para hablar y otra vez para enviar (o Ctrl+Mayús+Espacio) · Mantén pulsado para abrir Hablar'
+										: 'Mantén pulsado para hablar (o Ctrl+Mayús+Espacio) · Pulsa para abrir Hablar'}
+									aria-label="Hablar"
+									aria-current={page.url.pathname === '/voz' ? 'page' : undefined}
+									draggable="false"
+									style="-webkit-touch-callout: none"
+									class={[
+										'shrink-0 touch-none rounded-md p-1 select-none hover:bg-zinc-800 hover:text-white',
+										voice.phase === 'listening'
+											? 'bg-red-500 text-claro hover:bg-red-500'
+											: page.url.pathname === '/voz'
+												? 'text-amber-400'
+												: 'text-zinc-400'
+									]}
+									onpointerdown={(e) => {
+										if (e.button !== 0) return;
+										e.currentTarget.setPointerCapture(e.pointerId);
+										pressMic();
+									}}
+									onpointerup={() => releaseMic(false)}
+									onpointercancel={() => releaseMic(true)}
+									onclick={(e) => {
+										// The pointer's own handlers go or talk; only the keyboard (Enter) follows the link.
+										if (e.detail !== 0) e.preventDefault();
+									}}
+									oncontextmenu={(e) => e.preventDefault()}
+								>
+									<svg viewBox="0 0 24 24" class="h-6 w-6" fill="currentColor" aria-hidden="true">
+										<rect x="9" y="2.5" width="6" height="12" rx="3" />
+										<path
+											d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2"
+											stroke-linecap="round"
+										/>
+									</svg>
+								</a>
+							{/if}
 							<!-- «Preguntar» (#470), once and here at the start, not also among the sections: on a
 							     wide screen, beside the page (#504); on a phone or a tablet, over it; on its own page,
 							     its page. -->
@@ -528,7 +533,7 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 							{/if}
 							<!-- A receipt's photo for Gastos (#194), at once: on phones and tablets, with their camera; a
 					     PC has the button in Gastos. The photo is read there. As at home. -->
-							{#if data.receipts}
+							{#if aiReady(data.ai)}
 								<label
 									title="Foto de un ticket, para Gastos"
 									aria-label="Foto de un ticket"

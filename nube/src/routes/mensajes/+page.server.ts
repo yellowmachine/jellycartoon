@@ -7,7 +7,6 @@ import { citaKey, parseCita } from '#lib/cita.ts';
 import { listSavedPlaces, savePlace } from '#lib/server/trips/places.ts';
 import { addItems, kitchenOf, toBuy } from '#lib/server/fridge.ts';
 import { calls } from '#lib/server/calls.ts';
-import { openRouterKey } from '#lib/server/family-settings.ts';
 import { shoppingItems } from '#lib/server/chat.ts';
 import { linkOf, productFromBrowser, readProduct } from '#lib/server/wishes.ts';
 import { priceText } from '#lib/wishes.ts';
@@ -21,17 +20,16 @@ import {
 
 /**
  * Mensajes (#551): who is who, to put a name on each message, and whom one may write to (as whom one
- * may call: the family, and the adults of linked families). The messages are the device's. Whether
- * the family has an AI (#555), for its panel; what is to buy, for a list that comes; and which
- * recipes that came are already in the family's book; and a recipe of the book to send.
+ * may call: the family, and the adults of linked families). The messages are the device's. What
+ * is to buy, for a list that comes; which recipes that came are already in the family's book; and
+ * a recipe of the book to send.
  */
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const k = await kitchenOf(locals.user!.id);
 	const asked = Number(url.searchParams.get('receta'));
-	const [people, contacts, key, buying, saved, inAgenda, places, sharing] = await Promise.all([
+	const [people, contacts, buying, saved, inAgenda, places, sharing] = await Promise.all([
 		familyPeople(k),
 		calls.callable(locals.user!.id).catch(() => []),
-		openRouterKey(k),
 		toBuy(k),
 		recipesFromMessages(k),
 		agendaKeys(k),
@@ -55,7 +53,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			...Object.fromEntries(people.filter((p) => p.userId).map((p) => [p.userId!, p.name]))
 		} as Record<string, string>,
 		contacts: contacts.map((c) => ({ userId: c.userId, name: c.name, family: c.family ?? null })),
-		hasAi: Boolean(key),
 		toBuy: buying,
 		/** In the same family, sharing is referring: saved by one, saved for all. */
 		saved,

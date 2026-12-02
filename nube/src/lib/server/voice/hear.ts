@@ -48,7 +48,7 @@ export async function hearAudio(
 		throw new HearProblem(
 			houseDown
 				? `La casa no contesta (${houseDown}) y la familia no tiene clave de IA para oírte sin ella`
-				: 'Para hablar hace falta la clave de inteligencia artificial de la familia: Ajustes de Seilide, en «IA»',
+				: 'Para hablar hace falta la clave de inteligencia artificial de la familia: Ajustes → Conexiones → IA',
 			503
 		);
 	const format = audioFormat(type);

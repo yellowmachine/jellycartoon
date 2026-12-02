@@ -3,7 +3,6 @@ import type { ChatMessage } from '#lib/chat.ts';
 export interface ChatData {
 	messages: ChatMessage[];
 	toBuy: string[];
-	hasAi: boolean;
 }
 
 /** The chat as its page loads it, for the panel and the phone's sheet. */

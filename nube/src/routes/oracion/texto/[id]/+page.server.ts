@@ -3,6 +3,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import { prayerKitchen } from '#lib/server/prayer-pages.ts';
 import {
+	cannotGenerate,
 	deletePrayer,
 	generatePrayer,
 	listPrayers,
@@ -30,10 +31,15 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const input = parsePrayerInput(form);
 		if (!input) return fail(400, { problem: 'Falta el título, el texto o la voz' });
+		// Asked before saving: a new one saved and then refused would stay on «nuevo», and saving it
+		// again would make it twice.
+		const apiKey = form.get('generate') ? await openRouterKey(k) : null;
+		const cannot = form.get('generate') ? cannotGenerate(apiKey) : null;
+		if (cannot) return fail(400, { problem: cannot });
 		const id = await savePrayer(k, idOf(params), input);
 		if (!id) return fail(404, { problem: 'Ese texto o su voz ya no están' });
 		if (form.get('generate')) {
-			const why = await generatePrayer(k, id, await openRouterKey(k));
+			const why = await generatePrayer(k, id, apiKey);
 			if (why) return fail(400, { problem: why });
 		}
 		if (!idOf(params)) redirect(303, `/oracion/texto/${id}`);

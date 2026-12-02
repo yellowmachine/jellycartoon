@@ -1,10 +1,12 @@
 import {
 	getAppSetting,
+	noKeyWords,
 	openRouterConfig,
 	openRouterManagementKey,
 	SEILIDE_KEY,
 	setAppSetting
 } from '#lib/server/app-settings.ts';
+import { familyWithoutAiKey } from '#lib/server/family-ai-key.ts';
 import { log } from '#lib/server/log.ts';
 
 /** Where the account's credit is bought, and seen. */
@@ -105,9 +107,20 @@ function failure(error: OpenRouterError | undefined, fallback: string) {
 	return new Error(`OpenRouter: ${error?.message ?? fallback}`);
 }
 
+/**
+ * Seilide's no when the family has no key (its app-ai.ts): only its gateway says it, never
+ * OpenRouter, which also answers 403 for other things.
+ */
+const FAMILY_NO_KEY = /^Tu familia no tiene clave de OpenRouter/;
+
 /** A refused answer's error, with its HTTP status when the body has no code. */
-const refused = (res: Response, body: { error?: OpenRouterError } | null) =>
-	failure({ ...body?.error, code: body?.error?.code ?? res.status }, res.statusText);
+function refused(res: Response, body: { error?: OpenRouterError } | null) {
+	if (res.status === 403 && FAMILY_NO_KEY.test(body?.error?.message ?? '')) {
+		familyWithoutAiKey();
+		return new Error(noKeyWords({ familyKeyMissing: true }));
+	}
+	return failure({ ...body?.error, code: body?.error?.code ?? res.status }, res.statusText);
+}
 
 /** What OpenRouter says a request used and cost, in every answer: https://openrouter.ai/docs/guides/guides/usage-accounting */
 export interface Usage {
@@ -188,7 +201,7 @@ export async function completeJson<T>(request: {
 	const config = await openRouterConfig();
 	const { apiKey } = config;
 	const model = request.model ?? config.model;
-	if (!apiKey) throw new Error('No hay clave de OpenRouter: ponla en Ajustes');
+	if (!apiKey) throw new Error(noKeyWords(config));
 
 	const target = await aiTarget(apiKey, 'chat/completions', request.label);
 	const res = await fetch(target.url, {
@@ -444,8 +457,9 @@ export async function askWeb(request: {
 	timeoutMs?: number;
 }) {
 	await needCredit();
-	const { apiKey } = await openRouterConfig();
-	if (!apiKey) throw new Error('No hay clave de OpenRouter: ponla en Ajustes');
+	const config = await openRouterConfig();
+	const { apiKey } = config;
+	if (!apiKey) throw new Error(noKeyWords(config));
 	const target = await aiTarget(apiKey, 'chat/completions', request.label);
 	const res = await fetch(target.url, {
 		method: 'POST',
@@ -492,8 +506,9 @@ export async function chatWithTools(request: {
 	think?: boolean;
 }): Promise<{ content: string | null; toolCalls: ToolCall[]; usage: Usage | null }> {
 	await needCredit();
-	const { apiKey } = await openRouterConfig();
-	if (!apiKey) throw new Error('No hay clave de OpenRouter: ponla en Ajustes');
+	const config = await openRouterConfig();
+	const { apiKey } = config;
+	if (!apiKey) throw new Error(noKeyWords(config));
 	const noThinking = request.think === false && (await canSkipThinking(request.model));
 
 	const target = await aiTarget(apiKey, 'chat/completions', request.label);
@@ -548,8 +563,9 @@ export async function speech(request: {
 	timeoutMs?: number;
 }): Promise<{ pcm: Uint8Array; rate: number }> {
 	await needCredit();
-	const { apiKey } = await openRouterConfig();
-	if (!apiKey) throw new Error('No hay clave de OpenRouter: ponla en Ajustes');
+	const config = await openRouterConfig();
+	const { apiKey } = config;
+	if (!apiKey) throw new Error(noKeyWords(config));
 	const target = await aiTarget(apiKey, 'audio/speech', 'Voz');
 	const res = await fetch(target.url, {
 		method: 'POST',

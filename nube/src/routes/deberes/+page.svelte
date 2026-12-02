@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
+	import ConIa from '#lib/components/ConIa.svelte';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { goto } from '$app/navigation';
 	import { TRIES_OPTIONS } from 'comun/homework.ts';
 	import type { PageProps } from './$types';
@@ -106,11 +109,8 @@
 
 	<section class="rounded-md border border-zinc-800 p-4">
 		<h2 class="mb-3 text-lg font-semibold">Nuevos deberes</h2>
-		{#if !data.ai}
-			<p class="text-sm text-zinc-400">
-				Hace falta la IA: pon la clave de OpenRouter en
-				<a href="/ajustes?seccion=conexiones#ia" class="text-amber-400 hover:underline">Ajustes</a>.
-			</p>
+		{#if !aiReady(page.data.ai)}
+			<ConIa para="preparar deberes" />
 		{:else}
 			<form
 				method="post"

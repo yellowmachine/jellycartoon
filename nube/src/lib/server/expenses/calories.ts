@@ -123,7 +123,7 @@ export function estimateMissing(familyId: string): Promise<void> {
 			if (!apiKey) {
 				lastProblem.set(
 					familyId,
-					'Para estimarlas hace falta la clave de OpenRouter (Ajustes → IA)'
+					'Para estimarlas hace falta la clave de OpenRouter (Ajustes → Conexiones → IA)'
 				);
 				return;
 			}

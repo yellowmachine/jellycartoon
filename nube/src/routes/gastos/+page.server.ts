@@ -27,7 +27,7 @@ import {
 	updateExpense,
 	updateRecurring
 } from '#lib/server/expenses/expenses.ts';
-import { canReadReceipts, receiptFrom } from '#lib/server/expenses/receipt.ts';
+import { receiptFrom } from '#lib/server/expenses/receipt.ts';
 import {
 	isFileHash,
 	lookingSame,
@@ -59,31 +59,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const month =
 		asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked <= current ? asked : current;
 	await Promise.all([addDueRecurring(k), addDueRecurringIncome(k, today())]);
-	const [
-		expenses,
-		previous,
-		recurring,
-		favorites,
-		canRead,
-		income,
-		repeated,
-		own,
-		charges,
-		merges,
-		merged
-	] = await Promise.all([
-		monthExpenses(k, month),
-		monthTotal(k, addMonths(month, -1)),
-		recurringExpenses(k),
-		favoriteExpenses(k),
-		canReadReceipts(k),
-		monthIncomeTotal(k, month),
-		monthRepeated(k, month),
-		ownTags(k),
-		comingCharges(k, locals.user!.id, today()),
-		monthMerges(k, month),
-		monthMerged(k, month)
-	]);
+	const [expenses, previous, recurring, favorites, income, repeated, own, charges, merges, merged] =
+		await Promise.all([
+			monthExpenses(k, month),
+			monthTotal(k, addMonths(month, -1)),
+			recurringExpenses(k),
+			favoriteExpenses(k),
+			monthIncomeTotal(k, month),
+			monthRepeated(k, month),
+			ownTags(k),
+			comingCharges(k, locals.user!.id, today()),
+			monthMerges(k, month),
+			monthMerged(k, month)
+		]);
 	return {
 		month,
 		current,
@@ -96,7 +84,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		previous,
 		recurring,
 		favorites,
-		canRead,
 		income,
 		/** The family's own tags for the lines (#459), and which text has which. */
 		own,

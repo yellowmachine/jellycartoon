@@ -13,7 +13,6 @@ import {
 	savePlanFromCard,
 	saveRecipeFromCard
 } from '#lib/server/chat.ts';
-import { openRouterKey } from '#lib/server/family-settings.ts';
 import { kitchenOf, toBuy } from '#lib/server/fridge.ts';
 import { sectionOfPath } from '#lib/nav.ts';
 
@@ -24,12 +23,8 @@ import { sectionOfPath } from '#lib/nav.ts';
  */
 export const load: PageServerLoad = async ({ locals }) => {
 	const k = await kitchenOf(locals.user!.id);
-	const [messages, buying, apiKey] = await Promise.all([
-		chatHistory(k, locals.user!.id),
-		toBuy(k),
-		openRouterKey(k)
-	]);
-	return { messages, toBuy: buying, hasAi: Boolean(apiKey) };
+	const [messages, buying] = await Promise.all([chatHistory(k, locals.user!.id), toBuy(k)]);
+	return { messages, toBuy: buying };
 };
 
 const numberOf = (form: FormData, name: string) => {

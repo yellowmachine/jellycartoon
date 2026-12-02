@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { takeSharedFile } from '#lib/shared-file.ts';
 	import { addMonths, euros, MONTH_NAMES, monthName, parseEuros } from 'comun/expenses.ts';
 	import { smallerPhoto } from 'comun/receipt-photo.ts';
@@ -307,7 +308,7 @@
 					onchange={(e) => (chosen = e.currentTarget.files?.[0] ?? null)}
 				/>
 			</label>
-			{#if chosen && data.canRead}
+			{#if chosen && aiReady(page.data.ai)}
 				<button
 					type="button"
 					class="{button} bg-zinc-800 hover:bg-zinc-700"
@@ -339,7 +340,7 @@
 	{:else}
 		<!-- The same three as in Gastos, in the same order. -->
 		<div class="mb-6 flex flex-wrap gap-2">
-			{#if data.canRead}
+			{#if aiReady(page.data.ai)}
 				<label
 					class="cursor-pointer rounded-md bg-amber-500 px-4 py-2 font-semibold text-zinc-950 hover:bg-amber-400"
 				>

@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { movie, movieChatMessage, movieProgress, movieTitle } from '#lib/server/db/schema.ts';
-import { chatConfig } from '#lib/server/app-settings.ts';
+import { chatConfig, noKeyWords } from '#lib/server/app-settings.ts';
 import { streamChat, type ChatEvent, type ChatMessage } from '#lib/server/openrouter.ts';
 import { formatDuration } from 'comun/format.ts';
 import { savedMovieInfo, type MovieInfo } from './info.ts';
@@ -75,7 +75,7 @@ export async function* ask(request: {
 }): AsyncGenerator<ChatEvent> {
 	const { userId, movieId, question, spoken = false } = request;
 	const config = await chatConfig();
-	if (!config.apiKey) throw new Error('No hay clave de OpenRouter: ponla en Ajustes');
+	if (!config.apiKey) throw new Error(noKeyWords(config));
 
 	const [film] = await db
 		.select({

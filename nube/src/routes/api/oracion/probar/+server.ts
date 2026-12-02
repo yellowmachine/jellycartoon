@@ -21,7 +21,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const apiKey = await openRouterKey(k);
 	if (!apiKey)
 		return json(
-			{ message: 'Falta la clave de OpenRouter de la familia (Ajustes → Familia).' },
+			{ message: 'Falta la clave de OpenRouter de la familia (Ajustes → Conexiones → IA).' },
 			{ status: 400 }
 		);
 	try {

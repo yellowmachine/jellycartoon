@@ -3,6 +3,8 @@
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { aiReady } from '#lib/ai-state.ts';
+	import ConIa from '#lib/components/ConIa.svelte';
 	import {
 		EXPENSE_CATEGORIES,
 		euros,
@@ -371,6 +373,8 @@
 				{/each}
 				{#if data.measuring}
 					<p class="text-zinc-400">Leyendo cuánto mide cada producto…</p>
+				{:else if !aiReady(page.data.ai) && pricedCount > pricedLines.length}
+					<ConIa para="leer cuánto mide cada producto" />
 				{:else if data.measureProblem}
 					<p class="text-red-300">No se han podido leer las medidas: {data.measureProblem}</p>
 				{/if}

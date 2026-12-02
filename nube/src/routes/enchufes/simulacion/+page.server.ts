@@ -14,7 +14,6 @@ import {
 	saveSimulation,
 	simulationsOf
 } from '#lib/server/energy/simulations.ts';
-import { canReadReceipts } from '#lib/server/expenses/receipt.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 
 /**
@@ -46,7 +45,6 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 		...(await simulationOf(k, url.searchParams)),
 		/** What was typed, to show it again in the form. */
 		asked: Object.fromEntries(url.searchParams),
-		canRead: await canReadReceipts(k),
 		/** The family's kept ones; `current`, what is open now, as kept. */
 		saved,
 		current,

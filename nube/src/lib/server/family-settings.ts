@@ -3,6 +3,7 @@ import type { Place } from 'comun/weather.ts';
 import type { Kitchen } from './fridge.ts';
 import { openFor, sealFor } from './family-secret.ts';
 import { NO_CREDIT, rememberBlock, unblock, type Block } from './ai-block.ts';
+import type { AiState } from '#lib/ai-state.ts';
 
 /** The family's settings row, if it has one. */
 const settingsOf = async (k: Kitchen) => {
@@ -95,6 +96,16 @@ export async function keepBlock(k: Kitchen, block: Block | null) {
 export async function aiBlockOf(k: Kitchen): Promise<Block | null> {
 	const row = await settingsOf(k);
 	return row?.aiBlockedAt ? { at: row.aiBlockedAt, why: row.aiBlockedWhy ?? NO_CREDIT } : null;
+}
+
+/**
+ * The family's AI for its pages (lib/ai-state.ts): ready, without a key, or stopped, with why.
+ * A key that cannot be read counts as none.
+ */
+export async function aiStateOf(k: Kitchen): Promise<AiState> {
+	const [key, block] = await Promise.all([openRouterKey(k), aiBlockOf(k)]);
+	if (!key) return { status: 'sin-clave' };
+	return block ? { status: 'parada', why: block.why } : { status: 'lista' };
 }
 
 /** Its openrouteservice key, for the road mode's routes; null without one. */

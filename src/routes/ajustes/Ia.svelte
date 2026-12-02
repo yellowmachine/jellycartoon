@@ -64,6 +64,22 @@
 				de gasto y se ve lo que se gasta. La clave no sale de Seilide; la casa le pide a Seilide y
 				Seilide a OpenRouter.
 			</p>
+			{#if data.ai.familyKeyMissing}
+				<p
+					class="mb-2 rounded border border-amber-700/60 bg-amber-950/40 p-3 text-sm text-amber-200"
+					role="alert"
+				>
+					La familia aún no tiene clave de OpenRouter en Seilide: hasta que quien administra la
+					ponga allí (Ajustes → Conexiones → IA), la casa no tiene IA y no se ve lo que la usa: los
+					títulos de los capítulos, las escenas, las preguntas de las películas, las voces del DJ…
+					{#if data.cloudKeys?.kitchen}
+						<a
+							href="{data.cloudKeys.kitchen.url}/ajustes?seccion=conexiones#ia"
+							class="text-amber-400 underline">Ir a Seilide</a
+						>
+					{/if}
+				</p>
+			{/if}
 			<form method="post" action="?seccion={tab}&/aiSource" use:enhance class="mb-4">
 				<input type="hidden" name="own" value="true" />
 				<button class={secondary}>

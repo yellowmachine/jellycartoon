@@ -86,7 +86,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			canNote: !kid
 		}),
 		/** «Analizar con IA», and a light offer to Simulación: the grown-ups', with the family's key. */
-		ai: Boolean(read) && !kid && Boolean(await openRouterKey(k)),
+		canAnalyze: Boolean(read) && !kid && Boolean(await openRouterKey(k)),
 		/** A light company's (a phone's share brings no text): to read it in Simulación by a screenshot. */
 		lightCompany: !kid && isLightCompany(new URL(link).hostname.replace(/^www\./, '')),
 		/** Mensajes is the grown-ups' (#551). */

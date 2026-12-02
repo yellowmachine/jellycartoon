@@ -2,6 +2,8 @@
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import ConIa from '#lib/components/ConIa.svelte';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import {
@@ -19,6 +21,8 @@
 
 	/** A child only listens (kids.ts): nothing to change. */
 	const kid = $derived(page.data.family?.kid ?? false);
+	/** The voices are the family's AI's (lib/ai-state.ts): without it, nothing is generated. */
+	const ai = $derived(aiReady(page.data.ai));
 	const byId = $derived(new Map(data.prayers.map((p) => [p.id, p])));
 	let notice = $state<string | null>(null);
 
@@ -98,6 +102,11 @@
 
 <div class="mx-auto max-w-3xl">
 	<h1 class="mb-4 text-2xl font-bold">Oración</h1>
+	{#if !kid}
+		<div class="mb-4">
+			<ConIa para="darles voz a los textos (los que ya la tienen se rezan igual)" />
+		</div>
+	{/if}
 
 	{#if notice}
 		<p class="mb-4 text-sm text-amber-400">{notice}</p>
@@ -186,7 +195,7 @@
 					{#if p.error}<span class="block text-xs text-red-400">{p.error}</span>{/if}
 				</span>
 				{#if !kid}
-					{#if p.status === 'pendiente' || p.status === 'cambiada' || p.status === 'error'}
+					{#if ai && (p.status === 'pendiente' || p.status === 'cambiada' || p.status === 'error')}
 						<form method="post" action="?/generate" use:enhance>
 							<input type="hidden" name="id" value={p.id} />
 							<button class="text-sm text-amber-400 hover:underline"

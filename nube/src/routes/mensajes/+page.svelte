@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { page } from '$app/state';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { MessagesClient } from '#lib/mensajes/client.svelte.ts';
 	import { MAX_TEXT, describe, type Place, type StoredMessage } from '#lib/mensajes/messenger.ts';
 	import { herePosition, shrinkPhoto } from '#lib/mensajes/photo.ts';
@@ -56,8 +58,8 @@
 	const aiName = $derived(assistantName(wakeWord.word));
 	/** Open: what it was asked from the box (null, opened empty from the «+»). */
 	let panel = $state<{ first: string | null } | null>(null);
-	const forAi = $derived(data.hasAi ? askedOf(text, aiName) : null);
-	const finished = $derived(data.hasAi ? completed(text, aiName) : null);
+	const forAi = $derived(aiReady(page.data.ai) ? askedOf(text, aiName) : null);
+	const finished = $derived(aiReady(page.data.ai) ? completed(text, aiName) : null);
 	let box = $state<HTMLInputElement>();
 	// Another conversation, another panel.
 	$effect(() => {
@@ -575,7 +577,7 @@
 								(attaching = { kind: 'elegir-sitio' })
 							)}>📌 Sitio guardado</button
 						>
-						{#if data.hasAi}
+						{#if aiReady(page.data.ai)}
 							<button
 								type="button"
 								class="px-4 py-3 text-left hover:bg-zinc-800"

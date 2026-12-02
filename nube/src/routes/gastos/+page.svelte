@@ -5,6 +5,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { openedInUrl } from '#lib/opened-in-url.ts';
 	import {
 		BILL_KINDS,
@@ -290,7 +291,7 @@
 	async function readBill(file: File | undefined, into: Expense | null = null) {
 		if (!file) return;
 		close();
-		if (into && !data.canRead) return attachOnly(into, file);
+		if (into && !aiReady(page.data.ai)) return attachOnly(into, file);
 		reading = 'factura';
 		const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 		const [sent, hash] = await Promise.all([isPdf ? file : smallerPhoto(file), fileHash(file)]);
@@ -640,12 +641,16 @@
 	<ExpenseTabs current="mes" />
 	<ChargesNotice charges={data.charges} />
 	<p class="mb-4 text-sm text-zinc-400">
-		Los de la casa, para todos los adultos. Con una foto del ticket, a mano, por voz («he gastado 40
-		euros en gasolina») o fijos, que se apuntan solos.
+		{#if aiReady(page.data.ai)}
+			Los de la casa, para todos los adultos. Con una foto del ticket, a mano, por voz («he gastado
+			40 euros en gasolina») o fijos, que se apuntan solos.
+		{:else}
+			Los de la casa, para todos los adultos. A mano o fijos, que se apuntan solos.
+		{/if}
 	</p>
 
 	<div class="mb-6 flex flex-wrap gap-2">
-		{#if data.canRead}
+		{#if aiReady(page.data.ai)}
 			<label
 				class={[
 					'cursor-pointer rounded-md bg-amber-500 px-4 py-2 font-semibold text-zinc-950 hover:bg-amber-400',
