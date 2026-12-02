@@ -20,6 +20,7 @@ import {
 	waitlist
 } from './db/schema.ts';
 import { familyScope, NoFamily, type AnyDb } from './family-scope.ts';
+import { bringEmail } from './invitation-scope.ts';
 import { PAPERS_AREA_NAME } from './person-data.ts';
 import { personFiles } from './person-files.ts';
 
@@ -200,7 +201,11 @@ export function accountDeletionScope(db: AnyDb, { role }: { role?: string } = {}
 
 		// Who was invited or asked to come in, by their address: of no family, and theirs.
 		const address = email.trim().toLowerCase();
-		await db.delete(invitation).where(eq(sql`lower(${invitation.email})`, address));
+		await db.transaction(async (tx) => {
+			if (role) await tx.execute(sql`select set_config('role', ${role}, true)`);
+			await bringEmail(tx as unknown as AnyDb, address);
+			await tx.delete(invitation).where(eq(sql`lower(${invitation.email})`, address));
+		});
 		await db.delete(waitlist).where(eq(sql`lower(${waitlist.email})`, address));
 		return plan;
 	}

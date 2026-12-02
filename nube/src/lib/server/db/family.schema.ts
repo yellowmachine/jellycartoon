@@ -188,16 +188,18 @@ export const house = pgTable(
 	(t) => [familyRows('house_own', t.familyId), adminReads('house_admin_reads')]
 ).enableRLS();
 
+/** Set by invitation-scope.ts and family-join-scope.ts while a link is open: the token it carries. */
+const currentInvitationToken = sql`nullif(current_setting('app.invitation_token', true), '')`;
+/** Set by invitation-scope.ts and account-deletion-scope.ts: the email asked about, in lower case. */
+const currentInvitationEmail = sql`nullif(current_setting('app.invitation_email', true), '')`;
+
 /**
- * Who may sign up, and into which family: made by the service's administrator for a new family's
- * administrator (scripts/crear-familia.ts), and later by a family for its people. Without row-level
- * security: it is read while signing up, before anyone is anyone; only the server touches it.
- */
-/**
- * An invitation: a link with its own token (which is all it takes to read it), for one email, that
- * lapses after 7 days (invitation.ts). Into a family, with a role; or, with no family, to make one's
- * own and administer it (a family let in from the waiting list, /admin/lista-de-espera). Read before
- * having a family, so no row-level security: only invitations.ts reaches it, by token or by family.
+ * An invitation: a link with its own token, for one email, that lapses after 7 days (invitation.ts).
+ * Into a family, with a role; or, with no family, to make one's own and administer it (a family let
+ * in from the waiting list, /admin/lista-de-espera). Read before having a family, so row-level
+ * security by what each one brings (#682): its family, the link's token, the email asked about
+ * (one open per email, whichever family: also to sign up and to delete one's account), and the
+ * service's administrator making a new family's.
  */
 export const invitation = pgTable(
 	'invitation',
@@ -227,9 +229,39 @@ export const invitation = pgTable(
 		// One open invitation per email; a used or cancelled one does not stop another.
 		uniqueIndex('invitation_open_email_idx')
 			.on(sql`lower(${t.email})`)
-			.where(sql`${t.usedAt} is null and ${t.cancelledAt} is null`)
+			.where(sql`${t.usedAt} is null and ${t.cancelledAt} is null`),
+		familyRows('invitation_own', t.familyId),
+		// The link's page, accepting it and joining with it.
+		pgPolicy('invitation_by_token', {
+			for: 'select',
+			using: sql`${t.token} = ${currentInvitationToken}`
+		}),
+		pgPolicy('invitation_accept', {
+			for: 'update',
+			using: sql`${t.token} = ${currentInvitationToken}`,
+			withCheck: sql`${t.token} = ${currentInvitationToken}`
+		}),
+		// The email asked about: read, renewed or cancelled whichever family's; never added this way.
+		pgPolicy('invitation_by_email_reads', {
+			for: 'select',
+			using: sql`lower(${t.email}) = ${currentInvitationEmail}`
+		}),
+		pgPolicy('invitation_by_email_changes', {
+			for: 'update',
+			using: sql`lower(${t.email}) = ${currentInvitationEmail}`,
+			withCheck: sql`lower(${t.email}) = ${currentInvitationEmail}`
+		}),
+		pgPolicy('invitation_by_email_deletes', {
+			for: 'delete',
+			using: sql`lower(${t.email}) = ${currentInvitationEmail}`
+		}),
+		// To make a family of one's own: only the service's administrator invites to it.
+		pgPolicy('invitation_new_family', {
+			for: 'insert',
+			withCheck: sql`${t.familyId} is null and ${serviceAdmin}`
+		})
 	]
-);
+).enableRLS();
 
 /**
  * The keys the family gives its house (jellycartoon), for it to write on the family's fridge and

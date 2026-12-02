@@ -71,6 +71,7 @@ import { setFamily, Stopped } from './family-move-scope.ts';
 import type { AnyDb } from './family-scope.ts';
 import { openFileFor, openFor, sealFileFor, sealFor } from './family-secret.ts';
 import { invitationStatus } from '../invitation.ts';
+import { bringToken } from './invitation-scope.ts';
 import { PAPERS_AREA_NAME, PERSON_DATA } from './person-data.ts';
 import * as realStorage from './storage.ts';
 
@@ -196,6 +197,7 @@ export function familyJoinScope(
 	/** What this invitation means for them, to say it before they accept it. */
 	async function stateOf(token: string, userId: string): Promise<JoinState> {
 		return inTx(userId, async (tx) => {
+			await bringToken(tx, token);
 			const [inv] = await tx.select().from(invitation).where(eq(invitation.token, token));
 			const [mine] = await tx
 				.select({ familyId: familyMember.familyId })
@@ -223,6 +225,7 @@ export function familyJoinScope(
 		if (state.kind === 'none') return { ok: false, problem: 'Esta invitación no es para unirse' };
 
 		const { from, to } = await inTx(userId, async (tx) => {
+			await bringToken(tx, token);
 			const [inv] = await tx
 				.select({ familyId: invitation.familyId })
 				.from(invitation)
@@ -300,6 +303,7 @@ export function familyJoinScope(
 	) {
 		const userId = m.who.id;
 		// The invitation, and they, locked and looked at again: nothing changed since it was asked.
+		await bringToken(tx, m.token);
 		const [inv] = await tx
 			.select()
 			.from(invitation)

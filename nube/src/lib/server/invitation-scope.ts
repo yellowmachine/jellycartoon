@@ -8,13 +8,22 @@ import { invitationExpiry, invitationStatus, type InvitationStatus } from '../in
  * Invitations (family.schema.ts, `invitation`): made, read by their link's token and accepted. Apart
  * from the app's database, to be tested on PGlite as family-scope.ts; the app's are invitations.ts.
  * Joining a family is done inside it, as row-level security asks: `app.user_id` to see one's own
- * membership, `app.family_id` to write into the family.
+ * membership, `app.family_id` to write into the family. Invitations themselves, by what each call
+ * brings (#682): the link's token, the email asked about, or the family.
  */
 
 export const newToken = () => randomBytes(32).toString('base64url');
 
 const sameEmail = (column: typeof invitation.email | typeof user.email, email: string) =>
 	eq(sql`lower(${column})`, email.trim().toLowerCase());
+
+/** What a transaction brings to see invitations by (#682): a link's token, or an email. */
+export const bringToken = (tx: AnyDb, token: string) =>
+	tx.execute(sql`select set_config('app.invitation_token', ${token}, true)`);
+export const bringEmail = (tx: AnyDb, email: string) =>
+	tx.execute(sql`select set_config('app.invitation_email', ${email.trim().toLowerCase()}, true)`);
+const bringFamily = (tx: AnyDb, familyId: string) =>
+	tx.execute(sql`select set_config('app.family_id', ${familyId}, true)`);
 
 /** Not accepted nor cancelled: perhaps lapsed. */
 const open = and(isNull(invitation.usedAt), isNull(invitation.cancelledAt));
@@ -57,8 +66,12 @@ export function invitationScope(db: AnyDb, { role }: { role?: string } = {}) {
 		}): Promise<Invited> {
 			const email = i.email.trim();
 			return inTx(async (tx) => {
+				// One open per email, whichever family's: looked at, and a lapsed one cancelled, by it.
+				await bringEmail(tx, email);
+				// A family of one's own: only the service's administrator invites to it.
+				if (!i.familyId) await tx.execute(sql`select set_config('app.is_admin', 'true', true)`);
 				if (i.familyId) {
-					await tx.execute(sql`select set_config('app.family_id', ${i.familyId}, true)`);
+					await bringFamily(tx, i.familyId);
 					const [member] = await tx
 						.select({ id: user.id })
 						.from(familyMember)
@@ -104,6 +117,7 @@ export function invitationScope(db: AnyDb, { role }: { role?: string } = {}) {
 		/** What the link invites to, for its page; null if there is no such link. */
 		byToken(token: string): Promise<FoundInvitation | null> {
 			return inTx(async (tx) => {
+				await bringToken(tx, token);
 				const [found] = await tx
 					.select({
 						email: invitation.email,
@@ -154,6 +168,7 @@ export function invitationScope(db: AnyDb, { role }: { role?: string } = {}) {
 		): Promise<Accepted> {
 			return inTx(async (tx) => {
 				await tx.execute(sql`select set_config('app.user_id', ${who.id}, true)`);
+				await bringToken(tx, token);
 				const [inv] = await tx
 					.select()
 					.from(invitation)
@@ -194,21 +209,29 @@ export function invitationScope(db: AnyDb, { role }: { role?: string } = {}) {
 		},
 
 		/** The open, unlapsed invitation for this email: only with one can someone sign up. */
-		async pendingFor(email: string) {
-			const [found] = await db
-				.select({ id: invitation.id })
-				.from(invitation)
-				.where(and(sameEmail(invitation.email, email), open, gt(invitation.expiresAt, new Date())));
-			return found ?? null;
+		pendingFor(email: string) {
+			return inTx(async (tx) => {
+				await bringEmail(tx, email);
+				const [found] = await tx
+					.select({ id: invitation.id })
+					.from(invitation)
+					.where(
+						and(sameEmail(invitation.email, email), open, gt(invitation.expiresAt, new Date()))
+					);
+				return found ?? null;
+			});
 		},
 
 		/** The family's open invitations (lapsed ones too, to send again), newest first. */
 		async ofFamily(familyId: string) {
-			const rows = await db
-				.select()
-				.from(invitation)
-				.where(and(eq(invitation.familyId, familyId), open))
-				.orderBy(sql`${invitation.createdAt} desc`);
+			const rows = await inTx(async (tx) => {
+				await bringFamily(tx, familyId);
+				return tx
+					.select()
+					.from(invitation)
+					.where(and(eq(invitation.familyId, familyId), open))
+					.orderBy(sql`${invitation.createdAt} desc`);
+			});
 			return rows.map((r) => ({
 				id: r.id,
 				email: r.email,
@@ -220,17 +243,14 @@ export function invitationScope(db: AnyDb, { role }: { role?: string } = {}) {
 		},
 
 		/** Cancelled by its family: only one of its own, not yet accepted. */
-		async cancel(id: string, familyId: string | null) {
-			await db
-				.update(invitation)
-				.set({ cancelledAt: new Date() })
-				.where(
-					and(
-						eq(invitation.id, id),
-						familyId ? eq(invitation.familyId, familyId) : isNull(invitation.familyId),
-						open
-					)
-				);
+		async cancel(id: string, familyId: string) {
+			await inTx(async (tx) => {
+				await bringFamily(tx, familyId);
+				await tx
+					.update(invitation)
+					.set({ cancelledAt: new Date() })
+					.where(and(eq(invitation.id, id), eq(invitation.familyId, familyId), open));
+			});
 		}
 	};
 }
