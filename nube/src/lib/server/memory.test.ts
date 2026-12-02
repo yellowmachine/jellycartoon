@@ -143,4 +143,21 @@ describe('memory', () => {
 		});
 		expect(await recallMemories(ana, 'ana', '¿cuándo hay mercado?')).not.toContain('cautela');
 	});
+
+	/**
+	 * Phase 4 of #682: the 500 kept are each person's, not the family's. Today Ana's new ones push out
+	 * the oldest of anyone's, Alberto's here. `test.failing` until then: when it is fixed, Bun says
+	 * so, and its `.failing` goes. Last: it leaves Ana with hundreds.
+	 */
+	test.failing('one person filling theirs does not push out another’s', async () => {
+		const [old] = (
+			(await db.execute(sql`insert into memory (family_id, user_id, text, words, updated_at)
+				values ('A', 'alberto', 'Lo más viejo de Alberto', '[]'::jsonb, '2020-01-01')
+				returning id`)) as unknown as { rows: { id: number }[] }
+		).rows;
+		await db.execute(sql`insert into memory (family_id, user_id, text, words)
+			select 'A', 'ana', 'Recuerdo ' || i, '[]'::jsonb from generate_series(1, 500) i`);
+		await remember(kitchen('ana'), 'ana', 'Uno más de Ana');
+		expect((await listMemories(kitchen('alberto'), 'alberto')).map((m) => m.id)).toContain(old!.id);
+	});
 });
