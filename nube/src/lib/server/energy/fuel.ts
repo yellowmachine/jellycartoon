@@ -1,14 +1,27 @@
-import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull } from 'drizzle-orm';
 import { addDays, localDay } from 'comun/agenda.ts';
 import { euros } from 'comun/expenses.ts';
-import { expense, expenseLine, fuel, fuelEvent, fuelSpot, fuelUnit } from '../db/schema.ts';
+import {
+	expense,
+	expenseLine,
+	fuel,
+	fuelEvent,
+	fuelSpot,
+	fuelUnit,
+	plug,
+	plugReading
+} from '../db/schema.ts';
 import { searchExpenses } from '../expenses/expenses.ts';
 import { familyPlace } from '../family-settings.ts';
 import type { AnyDb } from '../family-scope.ts';
 import { houseKitchen, type Kitchen } from '../fridge.ts';
 import { tell } from '../inbox.ts';
 import { familyAdults } from '../kids.ts';
+import { localAt } from '../plugs/sensors.ts';
+import { isSensorDevice } from '../plugs/shelly.ts';
+import { dayStart } from '../plugs/stats.ts';
 import { heatingDegrees } from '../weather-read.ts';
+import { heatRuns, type HeatRun } from '#lib/heat-runs.ts';
 import { nextDays, pastDays } from './forecast.ts';
 import {
 	FUEL_KINDS,
@@ -38,11 +51,34 @@ const MAX_SPOTS = 8;
 /** Full ones at home, or bought at once, at most. */
 const MAX_UNITS = 200;
 
+/**
+ * A heating spot's hours on (#677), from the quick rises its temperature sensor reads (heat-runs.ts):
+ * estimated, and only what raised the temperature. In milliseconds.
+ */
+export interface SpotHeat {
+	sensor: string;
+	today: number;
+	/** The last 7 and 30 days, today included. */
+	week: number;
+	month: number;
+	/** The last time, ISO; `open`, the highest is its last reading: it may be on still. */
+	last: { start: string; end: string; open: boolean } | null;
+	/** Since the one going was put on; null, none going. */
+	unit: number | null;
+	/** The sensor came after the one going was put on: its hours are since this day only. */
+	unitFrom: string | null;
+}
+
+/** Days back a spot's sensor is read: the month, or the one going if it is older (at most a year). */
+const HEAT_DAYS = 30;
+
 export interface SpotState {
 	id: number;
 	name: string;
 	heats: boolean;
 	guessDays: number | null;
+	sensorId: string | null;
+	heat: SpotHeat | null;
 	/** The one going. */
 	unit: { id: number; startedOn: string } | null;
 	/** Units whole learned from. */
@@ -170,7 +206,17 @@ export async function fuelStates(k: Kitchen): Promise<FuelState[]> {
 			spots: await tx.select().from(fuelSpot).orderBy(asc(fuelSpot.id)),
 			units: await tx.select().from(fuelUnit).orderBy(asc(fuelUnit.startedOn), asc(fuelUnit.id)),
 			events: await tx.select().from(fuelEvent).orderBy(asc(fuelEvent.day), asc(fuelEvent.id)),
-			paid: await paidExpenses(tx)
+			paid: await paidExpenses(tx),
+			sensors: (
+				await tx
+					.select({
+						id: plug.id,
+						name: plug.name,
+						deviceId: plug.deviceId,
+						createdAt: plug.createdAt
+					})
+					.from(plug)
+			).filter((p) => isSensorDevice(p.deviceId))
 		};
 	});
 	if (!rows) return [];
@@ -200,6 +246,9 @@ export async function fuelStates(k: Kitchen): Promise<FuelState[]> {
 			day: addDays(today, i),
 			degrees: 0
 		}));
+
+	const runs = await sensorRuns(k, rows.spots, rows.units, rows.sensors, today);
+	const now = Date.now();
 
 	const taken = new Set(rows.events.map((e) => e.expenseId).filter((id) => id !== null));
 	return Promise.all(
@@ -237,6 +286,8 @@ export async function fuelStates(k: Kitchen): Promise<FuelState[]> {
 						name: s.name,
 						heats: s.heats,
 						guessDays: s.guessDays,
+						sensorId: s.sensorId,
+						heat: spotHeat(s, going, rows.sensors, runs, today, now),
 						unit: going && { id: going.id, startedOn: going.startedOn },
 						learnedFrom: wholeUnits(mine).length,
 						by: learned ? 'aprendido' : fit ? 'dicho' : null,
@@ -308,6 +359,87 @@ export async function fuelStates(k: Kitchen): Promise<FuelState[]> {
 			} satisfies FuelState;
 		})
 	);
+}
+
+type Sensor = { id: string; name: string; createdAt: Date };
+type Spot = typeof fuelSpot.$inferSelect;
+
+/** The heater's runs of each sensor a heating spot has, since what its hours need. */
+async function sensorRuns(
+	k: Kitchen,
+	spots: Spot[],
+	units: Unit[],
+	sensors: Sensor[],
+	today: string
+): Promise<Map<string, HeatRun[]>> {
+	const known = new Set(sensors.map((x) => x.id));
+	const watched = spots.filter(
+		(s) => s.heats && !s.archivedAt && s.sensorId && known.has(s.sensorId)
+	);
+	if (!watched.length) return new Map();
+	let from = addDays(today, -(HEAT_DAYS - 1));
+	for (const s of watched) {
+		const going = units.find((u) => u.spotId === s.id && !u.endedOn);
+		if (going && going.startedOn < from) from = going.startedOn;
+	}
+	if (from < addDays(today, -LEARN_DAYS)) from = addDays(today, -LEARN_DAYS);
+	const ids = [...new Set(watched.map((s) => s.sensorId!))];
+	const readings = await k.run((tx) =>
+		tx
+			.select({ plugId: plugReading.plugId, at: plugReading.at, tempC: plugReading.tempC })
+			.from(plugReading)
+			.where(and(inArray(plugReading.plugId, ids), gte(plugReading.at, dayStart(from))))
+			.orderBy(asc(plugReading.at))
+	);
+	return new Map(ids.map((id) => [id, heatRuns(readings.filter((r) => r.plugId === id))]));
+}
+
+/** What of the runs falls since `from` (ms), until now. */
+const onSince = (runs: HeatRun[], from: number, now: number) =>
+	runs.reduce(
+		(sum, r) =>
+			sum + Math.max(0, Math.min(r.end.getTime(), now) - Math.max(r.start.getTime(), from)),
+		0
+	);
+
+/** A heating spot's hours on, if it has a sensor; null, none (or it does not heat). */
+function spotHeat(
+	s: Spot,
+	going: Unit | null,
+	sensors: Sensor[],
+	runs: Map<string, HeatRun[]>,
+	today: string,
+	now: number
+): SpotHeat | null {
+	const sensor = s.heats && s.sensorId ? sensors.find((x) => x.id === s.sensorId) : undefined;
+	if (!sensor) return null;
+	const mine = runs.get(sensor.id) ?? [];
+	const day = (d: string) => dayStart(d).getTime();
+	const last = mine.at(-1);
+	const since = localAt(sensor.createdAt).slice(0, 10);
+	const unitFrom = going && since > going.startedOn ? since : null;
+	return {
+		sensor: sensor.name,
+		today: onSince(mine, day(today), now),
+		week: onSince(mine, day(addDays(today, -6)), now),
+		month: onSince(mine, day(addDays(today, -(HEAT_DAYS - 1))), now),
+		last: last
+			? { start: last.start.toISOString(), end: last.end.toISOString(), open: last.open }
+			: null,
+		unit: going ? onSince(mine, day(going.startedOn), now) : null,
+		unitFrom
+	};
+}
+
+/** The family's temperature sensors, to choose a heating spot's (#677). */
+export async function fuelSensors(k: Kitchen) {
+	const rows = await k.run((tx) =>
+		tx
+			.select({ id: plug.id, name: plug.name, deviceId: plug.deviceId })
+			.from(plug)
+			.orderBy(asc(plug.createdAt))
+	);
+	return rows.filter((p) => isSensorDevice(p.deviceId)).map(({ id, name }) => ({ id, name }));
 }
 
 /** Dinero's expenses of the last months that say it (shop or a line), not yet answered. */
@@ -455,7 +587,7 @@ export async function addSpot(k: Kitchen, fuelId: number, name: string) {
 export async function saveSpot(
 	k: Kitchen,
 	id: number,
-	set: { name: string; heats: boolean; guessDays: number | null }
+	set: { name: string; heats: boolean; guessDays: number | null; sensorId?: string | null }
 ) {
 	await k.run(async (tx) => {
 		const [s] = await tx.select().from(fuelSpot).where(eq(fuelSpot.id, id));
@@ -467,13 +599,22 @@ export async function saveSpot(
 		if (rest.length && !name) throw new FuelProblem('Ponle un nombre');
 		if (rest.some((o) => sameName(o.name, name)))
 			throw new FuelProblem(`Ya hay uno que se llama ${name}`);
+		let sensorId = set.heats ? (set.sensorId ?? null) : null;
+		if (sensorId) {
+			const [p] = await tx
+				.select({ deviceId: plug.deviceId })
+				.from(plug)
+				.where(eq(plug.id, sensorId));
+			if (!p || !isSensorDevice(p.deviceId)) sensorId = null;
+		}
 		await tx
 			.update(fuelSpot)
 			.set({
 				name,
 				heats: set.heats,
 				guessDays:
-					set.guessDays && set.guessDays > 0 ? Math.min(Math.round(set.guessDays), 200) : null
+					set.guessDays && set.guessDays > 0 ? Math.min(Math.round(set.guessDays), 200) : null,
+				...(set.sensorId === undefined ? {} : { sensorId })
 			})
 			.where(eq(fuelSpot.id, id));
 	});

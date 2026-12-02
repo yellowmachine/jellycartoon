@@ -3,20 +3,25 @@
 	import ConfirmForm from 'comun/components/ConfirmForm.svelte';
 	import { euros } from 'comun/expenses.ts';
 	import { FUEL_KINDS, MIN_UNITS, WINTER_DEGREES } from '#lib/fuel.ts';
+	import { heatLength } from '#lib/heat-runs.ts';
 	import type { FuelState } from '#lib/server/energy/fuel.ts';
 
 	/**
 	 * Butane or pellet (Energía → Previsión, #513 phase 2): what is at home, how long it lasts with
 	 * the cold to come, the expenses in Dinero that look like a purchase, its history and settings.
-	 * Several may be going, each in its spot (#628); with only one, the spot is not named.
+	 * Several may be going, each in its spot (#628); with only one, the spot is not named. A heating
+	 * spot with a temperature sensor shows its hours on (#677).
 	 */
 	let {
 		f,
+		sensors = [],
 		today,
 		done,
 		problem
 	}: {
 		f: FuelState;
+		/** The family's temperature sensors, to choose a heating spot's. */
+		sensors?: { id: string; name: string }[];
 		today: string;
 		/** What was just done here, and what undoes it. */
 		done: { text: string | null; undo: unknown } | null;
@@ -41,6 +46,22 @@
 		});
 	const daysBetween = (a: string, b: string) =>
 		Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+	/** «1 h 4 min»; nothing, «nada». */
+	const onText = (ms: number) => (ms < 60_000 ? 'nada' : heatLength(ms));
+	const clock = (iso: string) =>
+		new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+	const localDayOf = (iso: string) => {
+		const d = new Date(iso);
+		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+	};
+	/** «hoy, de 19:43 a 21:19», «el domingo 30 nov, desde las 19:43 (quizá sigue)». */
+	function lastText(l: { start: string; end: string; open: boolean }) {
+		const day = localDayOf(l.start);
+		const when = day === today ? 'hoy' : `el ${dayName(day)}`;
+		return l.open
+			? `${when}, desde las ${clock(l.start)} (quizá sigue)`
+			: `${when}, de ${clock(l.start)} a ${clock(l.end)}`;
+	}
 	const plural = (n: number) => (n === 1 ? meta.unit : meta.units);
 	const n0 = (n: number) => Math.round(n).toLocaleString('es-ES');
 	/** «unas 2 bombonas (entre 1 y 3)», or one figure when the range is no range. */
@@ -191,6 +212,26 @@
 					{meta.units} enteras (llevas {s.learnedFrom}).
 				{/if}
 			</p>
+			{#if s.heat}
+				<p class="mt-1 text-xs text-zinc-400">
+					Encendida, por el sensor «{s.heat.sensor}»: hoy {onText(s.heat.today)} · 7 días {onText(
+						s.heat.week
+					)} · 30 días {onText(s.heat.month)}.
+				</p>
+				{#if s.heat.last}
+					<p class="text-xs text-zinc-400">La última vez, {lastText(s.heat.last)}.</p>
+				{/if}
+				{#if s.heat.unit !== null}
+					<p class="text-xs text-zinc-400">
+						{the} de ahora lleva {onText(s.heat.unit)}{s.heat.unitFrom
+							? ` (desde el ${dayName(s.heat.unitFrom)}, cuando se puso el sensor)`
+							: ''}.
+					</p>
+				{/if}
+				<p class="mt-0.5 text-xs text-zinc-600">
+					Estimado por cómo sube la temperatura: si solo la mantiene, no se ve.
+				</p>
+			{/if}
 			{#if s.sums}
 				<p class="mt-1 text-xs text-zinc-400">
 					En el último año, {s.sums.units}
@@ -509,6 +550,17 @@
 						/>
 						días{s.heats ? ' en invierno' : ''}</label
 					>
+					{#if sensors.length}
+						<label class="flex items-center gap-1"
+							>Su sensor de temperatura
+							<select name="sensor" class={input}>
+								<option value="" selected={!s.sensorId}>Ninguno</option>
+								{#each sensors as x (x.id)}
+									<option value={x.id} selected={s.sensorId === x.id}>{x.name}</option>
+								{/each}
+							</select></label
+						>
+					{/if}
 					<button class={main}>Guardar</button>
 				</form>
 				{#if many}

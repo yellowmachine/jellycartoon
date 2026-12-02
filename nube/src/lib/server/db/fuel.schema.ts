@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { expense } from './expenses.schema.ts';
 import { family, familyRows } from './family.schema.ts';
+import { plug } from './plugs.schema.ts';
 
 /**
  * Energía → Previsión (#513, phase 2): what the family heats with that comes in units (butane
@@ -57,6 +58,11 @@ export const fuelSpot = pgTable(
 		heats: boolean('heats').notNull().default(true),
 		/** What the family says one lasts here (in winter, if it heats), in days, until learned. */
 		guessDays: integer('guess_days'),
+		/**
+		 * Its temperature sensor (#677), if it heats a room that has one: the stove's hours, from the
+		 * quick rises it reads (heat-runs.ts). Its sensor removed, none.
+		 */
+		sensorId: text('sensor_id').references(() => plug.id, { onDelete: 'set null' }),
 		/** Put away (the stove, in summer): not shown, what it learned kept. */
 		archivedAt: timestamp('archived_at'),
 		createdAt: timestamp('created_at').notNull().defaultNow()

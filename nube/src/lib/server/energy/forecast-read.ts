@@ -3,6 +3,7 @@ import { fuelStates } from './fuel.ts';
 import { solarState } from './solar.ts';
 import type { Kitchen } from '../fridge.ts';
 import { FUEL_KINDS } from '#lib/fuel.ts';
+import { heatLength } from '#lib/heat-runs.ts';
 import { euros } from 'comun/expenses.ts';
 import { euroText } from '#lib/plugs.ts';
 import type { SolarDay } from '#lib/solar.ts';
@@ -95,6 +96,11 @@ export async function describeEnergyForecast(k: Kitchen) {
 				: [])
 		].join(' ');
 		if (cost) lines.push(`${meta.name}, lo que dura y cuesta. ${cost}`);
+		for (const s of f.spots)
+			if (s.heat)
+				lines.push(
+					`${meta.name}${many ? `, ${s.name}` : ''}: encendida, estimado por las subidas de su sensor de temperatura «${s.heat.sensor}» (read_temperature con «subidas» da cada vez): hoy ${heatLength(s.heat.today)}, 7 días ${heatLength(s.heat.week)}, 30 días ${heatLength(s.heat.month)}${s.heat.unit !== null ? `; la de ahora lleva ${heatLength(s.heat.unit)}${s.heat.unitFrom ? ` desde el ${s.heat.unitFrom}, cuando se puso el sensor` : ''}` : ''}.`
+				);
 		if (!o) {
 			lines.push(
 				`${meta.name}: ${home}${each.length ? `; ${each.join('; ')}` : ''}. Aún no se puede calcular cuánto llega (falta cuándo se empezó la de ahora o cuánto dura).`

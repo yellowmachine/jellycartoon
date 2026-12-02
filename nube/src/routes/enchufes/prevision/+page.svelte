@@ -164,6 +164,7 @@
 				{#each data.fuels as fuel (fuel.id)}
 					<FuelCard
 						f={fuel}
+						sensors={data.sensors}
 						today={data.today}
 						done={fuelDone?.fuel === fuel.id ? fuelDone : null}
 						problem={fuelProblem?.fuel === fuel.id ? fuelProblem.text : null}

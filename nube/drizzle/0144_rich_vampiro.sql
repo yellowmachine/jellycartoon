@@ -1,0 +1,2 @@
+ALTER TABLE "fuel_spot" ADD COLUMN "sensor_id" text;--> statement-breakpoint
+ALTER TABLE "fuel_spot" ADD CONSTRAINT "fuel_spot_sensor_id_plug_id_fk" FOREIGN KEY ("sensor_id") REFERENCES "public"."plug"("id") ON DELETE set null ON UPDATE no action;

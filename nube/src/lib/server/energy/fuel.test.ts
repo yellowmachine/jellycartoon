@@ -4,7 +4,16 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { sql } from 'drizzle-orm';
 import * as schema from '../db/schema.ts';
-import { expense, family, familySettings, fuelEvent, fuelUnit } from '../db/schema.ts';
+import {
+	expense,
+	family,
+	familySettings,
+	fuelEvent,
+	fuelSpot,
+	fuelUnit,
+	plug,
+	plugReading
+} from '../db/schema.ts';
 import { familyOnlyScope, familyScope, NoFamily } from '../family-scope.ts';
 import type { Kitchen } from '../fridge.ts';
 
@@ -437,4 +446,99 @@ test('an expense that is not one: not offered again', async () => {
 	expect(events.filter((e) => e.kind === 'descartada')).toHaveLength(1);
 	await fuels.undoFuel(k, done!.undo);
 	expect((await state('A', 'butano')).pending).toHaveLength(1);
+});
+
+test('the stove with its temperature sensor: its hours on, of the one going since the sensor', async () => {
+	const k = kitchen('D');
+	await db.insert(family).values({ id: 'D', name: 'Casa D' });
+	await db.insert(familySettings).values({
+		familyId: 'D',
+		place: { name: 'Pueblo', region: null, country: null, lat: 37.6, lon: -2.1 }
+	});
+	const at = (day: string, time: string) => new Date(`${day}T${time}:00Z`);
+	await db.insert(plug).values([
+		{
+			id: 'sD',
+			familyId: 'D',
+			name: 'Temperatura Salón',
+			kind: 'otro',
+			hash: 'hsD',
+			deviceId: 'shellyhtg3-d',
+			createdAt: at(addDays(TODAY, -3), '10:00')
+		},
+		{
+			id: 'pD',
+			familyId: 'D',
+			name: 'Termo',
+			kind: 'termo',
+			hash: 'hpD',
+			deviceId: 'shellyplug-d'
+		},
+		{
+			id: 'sA',
+			familyId: 'A',
+			name: 'Sensor de otra',
+			kind: 'otro',
+			hash: 'hsA',
+			deviceId: 'shellyhtg3-a'
+		}
+	]);
+	// The stove twice, half an hour each (heat-runs.ts): 5 min before the first rise, 10 after the top.
+	const stove = (day: string) =>
+		(
+			[
+				['17:00', 14],
+				['18:00', 14.5],
+				['18:05', 15],
+				['18:10', 15.5],
+				['18:15', 16],
+				['18:35', 15.5]
+			] as const
+		).map(([time, tempC]) => ({ plugId: 'sD', familyId: 'D', at: at(day, time), tempC }));
+	await db.insert(plugReading).values([...stove(addDays(TODAY, -2)), ...stove(TODAY)]);
+	await fuels.addFuel(k, 'butano', { startedOn: addDays(TODAY, -10) });
+	const spot = (await state('D', 'butano')).spots[0]!;
+	expect(spot.heat).toBeNull();
+	expect(await fuels.fuelSensors(k)).toEqual([{ id: 'sD', name: 'Temperatura Salón' }]);
+
+	// Not a plug, nor another family's sensor.
+	const save = (sensorId: string | null, heats = true) =>
+		fuels.saveSpot(k, spot.id, { name: '', heats, guessDays: null, sensorId });
+	await save('pD');
+	expect((await state('D', 'butano')).spots[0]!.sensorId).toBeNull();
+	await save('sA');
+	expect((await state('D', 'butano')).spots[0]!.sensorId).toBeNull();
+	// One that does not heat has none.
+	await save('sD', false);
+	expect((await state('D', 'butano')).spots[0]!.sensorId).toBeNull();
+
+	await save('sD');
+	const s = (await state('D', 'butano')).spots[0]!;
+	const min = 60_000;
+	expect(s.sensorId).toBe('sD');
+	expect(s.heat).toEqual({
+		sensor: 'Temperatura Salón',
+		today: 30 * min,
+		week: 60 * min,
+		month: 60 * min,
+		last: {
+			start: at(TODAY, '17:55').toISOString(),
+			end: at(TODAY, '18:25').toISOString(),
+			open: false
+		},
+		unit: 60 * min,
+		unitFrom: addDays(TODAY, -3)
+	});
+	// Saved without the sensor field (no sensors offered): kept.
+	await fuels.saveSpot(k, spot.id, { name: '', heats: true, guessDays: 20 });
+	expect((await state('D', 'butano')).spots[0]!.sensorId).toBe('sD');
+	// The sensor removed: none.
+	await db.delete(plug).where(sql`id = 'sD'`);
+	expect((await state('D', 'butano')).spots[0]).toMatchObject({ sensorId: null, heat: null });
+	expect(
+		await db
+			.select({ id: fuelSpot.sensorId })
+			.from(fuelSpot)
+			.where(sql`family_id = 'D'`)
+	).toEqual([{ id: null }]);
 });
