@@ -261,8 +261,8 @@ try {
 		['shellyhtg3-capturas2', 'Salón', 21, 76]
 	] as const) {
 		await sql`
-			insert into plug (id, family_id, name, kind, hash, device_id, last_seen_at)
-			values (${id}, ${family}, ${name}, 'otro', ${id}, ${id}, now())`;
+			insert into plug (id, family_id, name, kind, hash, device_id, last_seen_at, created_at)
+			values (${id}, ${family}, ${name}, 'otro', ${id}, ${id}, now(), now() - interval '2 days')`;
 		await sql`
 			insert into plug_reading (plug_id, family_id, at, temp_c, humidity, battery, external)
 			select ${id}, ${family}, t,
@@ -274,6 +274,32 @@ try {
 
 	// The Salón is the house's sensor (#557), for the errands below.
 	await sql`update plug set home = true where id = 'shellyhtg3-capturas2'`;
+
+	// The butane stove in the Salón (#677): two half-hour runs its sensor sees (a rise of 0,5 °C every
+	// 5 minutes, heat-runs.ts), yesterday and the day before at 19:00, and the bottle put on 8 days ago.
+	for (const back of [1, 2]) {
+		const from = sql`(current_date - ${back}::int + time '18:00') at time zone 'Europe/Madrid'`;
+		await sql`
+			delete from plug_reading where plug_id = 'shellyhtg3-capturas2'
+				and at > ${from} - interval '15 minutes' and at < ${from} + interval '50 minutes'`;
+		await sql`
+			insert into plug_reading (plug_id, family_id, at, temp_c, humidity, battery, external)
+			select 'shellyhtg3-capturas2', ${family}, ${from} + n * interval '5 minutes',
+				case when n <= 6 then 18 + n * 0.5 else 20.5 end, 55, 76, false
+			from generate_series(0, 8) n where n <> 7`;
+	}
+	const [butane] = await sql`
+		insert into fuel (family_id, kind, starts_on_buy) values (${family}, 'butano', true)
+		returning id`;
+	const [stove] = await sql`
+		insert into fuel_spot (family_id, fuel_id, name, heats, guess_days, sensor_id)
+		values (${family}, ${butane!.id}, '', true, 20, 'shellyhtg3-capturas2') returning id`;
+	await sql`
+		insert into fuel_unit (family_id, fuel_id, spot_id, started_on, from_stock)
+		values (${family}, ${butane!.id}, ${stove!.id}, ${day(-8)}, false)`;
+	await sql`
+		insert into fuel_event (family_id, fuel_id, kind, day, quantity)
+		values (${family}, ${butane!.id}, 'ajuste', ${day(-8)}, 2)`;
 
 	// Encargos (#557): two to come, one done yesterday and one that was not needed.
 	const notice = (text: string) => ({ to: 'yo', userIds: [], names: [], text, level: 'normal' });

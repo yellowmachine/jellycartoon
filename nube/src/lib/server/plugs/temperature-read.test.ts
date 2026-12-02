@@ -7,6 +7,7 @@ import * as schema from '../db/schema.ts';
 import { family, plug, plugReading } from '../db/schema.ts';
 import { familyOnlyScope, familyScope, NoFamily } from '../family-scope.ts';
 import type { Kitchen } from '../fridge.ts';
+import { heatRuns } from '#lib/heat-runs.ts';
 
 /** Preguntar's read_temperature (#675) on a real Postgres (PGlite), as the app's role: only the family's. */
 const db = drizzle(new PGlite(), { schema });
@@ -14,7 +15,7 @@ const asFamily = familyOnlyScope(db, { role: 'app_user' });
 const withFamily = familyScope(db, { role: 'app_user' });
 mock.module('../db/index.ts', () => ({ db }));
 mock.module('../family.ts', () => ({ withFamily, asFamily, NoFamily }));
-const { describeTemperature, heatRuns } = await import('./temperature-read.ts');
+const { describeTemperature } = await import('./temperature-read.ts');
 const kitchen = (familyId: string): Kitchen => ({
 	familyId,
 	userId: null,

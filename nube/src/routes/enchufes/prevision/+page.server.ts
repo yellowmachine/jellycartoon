@@ -13,6 +13,7 @@ import {
 	editUnit,
 	endedFuel,
 	FuelProblem,
+	fuelSensors,
 	fuelStates,
 	removeFuel,
 	removePurchase,
@@ -40,12 +41,13 @@ import { isFuelKind } from '#lib/fuel.ts';
  */
 export const load: PageServerLoad = async ({ locals }) => {
 	const k = await kitchenOf(locals.user!.id);
-	const [forecast, fuels, solar] = await Promise.all([
+	const [forecast, fuels, solar, sensors] = await Promise.all([
 		energyForecast(k),
 		fuelStates(k),
-		solarState(k)
+		solarState(k),
+		fuelSensors(k)
 	]);
-	return { forecast, fuels, solar, today: localDay() };
+	return { forecast, fuels, solar, sensors, today: localDay() };
 };
 
 const idOf = (form: FormData) => Number(form.get('id'));
@@ -168,7 +170,9 @@ export const actions: Actions = {
 			await saveSpot(k, idOf(form), {
 				name: String(form.get('name') ?? ''),
 				heats: form.get('heats') === 'on',
-				guessDays: positive(form.get('guessDays'))
+				guessDays: positive(form.get('guessDays')),
+				// Only from a form that offers it: there are sensors to choose from.
+				sensorId: form.has('sensor') ? String(form.get('sensor')) || null : undefined
 			});
 			return 'Guardado.';
 		}),

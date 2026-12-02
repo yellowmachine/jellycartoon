@@ -56,7 +56,16 @@ test('the cold, the light learned and still learning, butane and the panels', as
 					by: 'aprendido',
 					left: 0.4,
 					ends: '2026-11-18',
-					sums: { units: 4, days: 15.2, perDay: 121.7, priced: 4 }
+					sums: { units: 4, days: 15.2, perDay: 121.7, priced: 4 },
+					heat: {
+						sensor: 'Salón',
+						today: 0,
+						week: 90 * 60_000,
+						month: 290 * 60_000,
+						last: null,
+						unit: 64 * 60_000,
+						unitFrom: null
+					}
 				}
 			],
 			unitCost: 1850,
@@ -111,6 +120,9 @@ test('the cold, the light learned and still learning, butane and the panels', as
 	expect(text).toContain('Butano: 1 bombona llena en casa');
 	expect(text).toContain('hasta el 2026-11-29');
 	expect(text).toContain('hay que comprar 1');
+	expect(text).toContain(
+		'Butano: encendida, estimado por las subidas de su sensor de temperatura «Salón» (read_temperature con «subidas» da cada vez): hoy 0 min, 7 días 1 h 30 min, 30 días 4 h 50 min; la de ahora lleva 1 h 4 min.'
+	);
 	expect(text).toContain('darán unos 14 kWh; de la red, unos 9 kWh');
 	expect(text).toContain('la batería se acaba a las 4 de madrugada, sobra sol de 11 a 14 (3 kWh)');
 	expect(text).toContain('la batería se acaba a las 19.');

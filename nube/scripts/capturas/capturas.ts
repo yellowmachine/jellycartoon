@@ -70,6 +70,19 @@ const SHOTS: {
 		path: '/enchufes/simulacion?aparato=capturas-termo&aparato=capturas-lavadora',
 		to: []
 	},
+	// Energía → Previsión → Butano with the stove's hours by its sensor (#677): only with `--salida`.
+	{
+		name: 'energia-butano',
+		path: '/enchufes/prevision',
+		to: [],
+		steps: `scrollTo(0, [...document.querySelectorAll('h2')].find((h) => h.textContent.includes('Butano')).getBoundingClientRect().top + scrollY - 70);`
+	},
+	{
+		name: 'energia-butano-ajustes',
+		path: '/enchufes/prevision',
+		to: [],
+		steps: `await tap('Ajustes', 'section button'); scrollTo(0, document.querySelector('select[name="sensor"]').getBoundingClientRect().top + scrollY - 300);`
+	},
 	{
 		name: 'energia-horario-propuesto',
 		path: '/enchufes?horario=capturas-termo&dias=0,1,2,3,4,5,6&de=05:00&a=08:00',
