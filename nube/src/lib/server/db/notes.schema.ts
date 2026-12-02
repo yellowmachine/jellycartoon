@@ -12,7 +12,7 @@ import {
 	unique
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 import { walk } from './walks.schema.ts';
 import type { NoteArticle } from '#lib/notes.ts';
 
@@ -69,6 +69,8 @@ export const note = pgTable(
 		unique('note_user_client').on(t.userId, t.clientId),
 		index('note_family_user_at_idx').on(t.familyId, t.userId, t.at),
 		index('note_walk_idx').on(t.walkId),
-		familyRows('note_own', t.familyId)
+		familyRows('note_own', t.familyId),
+		// Only theirs, by Postgres too (#682); what they share, read by all, changed only by them.
+		...onlyTheirs('note_theirs', t.userId, { alsoSeen: sql`${t.shared}` })
 	]
 ).enableRLS();

@@ -11,7 +11,7 @@ import {
 	uniqueIndex
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 import type { GameLookup } from 'comun/wikidata/game-lookup.ts';
 
 /**
@@ -127,7 +127,9 @@ export const ownGameSave = pgTable(
 	},
 	(t) => [
 		index('own_game_save_user_game').on(t.userId, t.gameId),
-		familyRows('own_game_save_own', t.familyId)
+		familyRows('own_game_save_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('own_game_save_theirs', t.userId)
 	]
 ).enableRLS();
 

@@ -9,6 +9,7 @@ import simplify from '@turf/simplify';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { MAP_DIR, ROUTE_MAPS_DIR } from '$app/env/private';
 import { mapDevice, routeMap, savedRoute } from '#lib/server/db/schema.ts';
+import { asWholeFamily } from '#lib/server/family.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import type { LngLat } from 'comun/road.ts';
 import type { DeviceOrder, HeldMap, RouteMapsView, RouteMapReport } from 'comun/route-maps.ts';
@@ -92,14 +93,14 @@ export async function forgetRouteMaps(familyId: string, routeId: number, keep?: 
  * ask, or the device it was ordered for.
  */
 export async function prepareRouteMap(k: Kitchen, routeId: number, deviceId: string | null) {
-	const [route] = await k.run((tx) =>
+	const [own] = await k.run((tx) =>
 		tx
-			.select({ userId: savedRoute.userId, line: savedRoute.line })
+			.select({ line: savedRoute.line })
 			.from(savedRoute)
-			.where(eq(savedRoute.id, routeId))
+			.where(and(eq(savedRoute.id, routeId), eq(savedRoute.userId, k.userId ?? '')))
 	);
-	if (!route) return null;
-	if (route.userId !== k.userId) {
+	let route = own;
+	if (!route) {
 		const [order] = deviceId
 			? await k.run((tx) =>
 					tx
@@ -109,6 +110,12 @@ export async function prepareRouteMap(k: Kitchen, routeId: number, deviceId: str
 				)
 			: [];
 		if (!order) return null;
+		// Ordered for this device by its owner, whose route Postgres shows only to them (#682): its
+		// line alone, from everyone's.
+		[route] = await asWholeFamily(k.familyId, (tx) =>
+			tx.select({ line: savedRoute.line }).from(savedRoute).where(eq(savedRoute.id, routeId))
+		);
+		if (!route) return null;
 	}
 	const version = await versionOf(route.line);
 	const file = fileOf(k.familyId, routeId, version);

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
 	bigint,
 	boolean,
@@ -20,7 +21,7 @@ import {
 import type { LngLat } from 'comun/road.ts';
 import type { RouteStop } from 'comun/saved-places.ts';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 import { calendarEvent, familyPerson } from './agenda.schema.ts';
 
 /**
@@ -65,7 +66,9 @@ export const trip = pgTable(
 	(t) => [
 		unique('trip_family_id').on(t.familyId, t.id),
 		index('trip_user_started_idx').on(t.userId, t.startedAt),
-		familyRows('trip_own', t.familyId)
+		familyRows('trip_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('trip_theirs', t.userId)
 	]
 ).enableRLS();
 
@@ -126,7 +129,9 @@ export const tripPhoto = pgTable(
 	},
 	(t) => [
 		index('trip_photo_user_taken_idx').on(t.userId, t.takenAt),
-		familyRows('trip_photo_own', t.familyId)
+		familyRows('trip_photo_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('trip_photo_theirs', t.userId)
 	]
 ).enableRLS();
 
@@ -146,7 +151,12 @@ export const savedPlace = pgTable(
 		/** Its address, if it was found by searching: «Calle Mayor 5, Toledo, España». */
 		address: text('address')
 	},
-	(t) => [index('saved_place_user_idx').on(t.userId), familyRows('saved_place_own', t.familyId)]
+	(t) => [
+		index('saved_place_user_idx').on(t.userId),
+		familyRows('saved_place_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('saved_place_theirs', t.userId)
+	]
 ).enableRLS();
 
 /**
@@ -169,7 +179,9 @@ export const savedRoute = pgTable(
 	(t) => [
 		unique('saved_route_family_id').on(t.familyId, t.id),
 		index('saved_route_user_idx').on(t.userId),
-		familyRows('saved_route_own', t.familyId)
+		familyRows('saved_route_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('saved_route_theirs', t.userId)
 	]
 ).enableRLS();
 
@@ -332,7 +344,9 @@ export const plannedTrip = pgTable(
 	},
 	(t) => [
 		unique('planned_trip_family_id').on(t.familyId, t.id),
-		familyRows('planned_trip_own', t.familyId)
+		familyRows('planned_trip_own', t.familyId),
+		// Only its maker's when private, by Postgres too (#682); the rest, the whole family's.
+		...onlyTheirs('planned_trip_theirs', t.userId, { privateWhen: sql`${t.private}` })
 	]
 ).enableRLS();
 

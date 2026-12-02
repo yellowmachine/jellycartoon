@@ -8,15 +8,10 @@ import { family, familyMember, user } from './db/schema.ts';
 import { familyOnlyScope, familyScope, type AnyDb } from './family-scope.ts';
 
 /**
- * Each person's rows inside their family (#682): what the schema calls «only theirs» is kept by the
- * app's queries alone today, as row-level security knows only families. These say what Postgres
- * itself must refuse once each table has its restrictive policy (phase 3 of #682).
- *
- * `test.failing` for a phase not in `CLOSED`: the hole is still there, so it passes by failing.
- * When a phase closes it, Bun reports it as failed: add the phase to `CLOSED` then, and from then
- * on its tests guard those tables.
+ * Each person's rows inside their family (#682): what the schema calls «only theirs», Postgres
+ * itself keeps from the rest of the family and from a house's or a satellite's key (`onlyTheirs`,
+ * family.schema.ts), not only the app's queries. By the phase of #682 that closed each table.
  */
-const CLOSED = new Set(['3a']);
 const db = drizzle(new PGlite(), { schema });
 const withFamily = familyScope(db, { role: 'app_user' });
 const asFamily = familyOnlyScope(db, { role: 'app_user' });
@@ -175,18 +170,17 @@ beforeAll(async () => {
 });
 
 for (const [phase, tables] of Object.entries(PHASES)) {
-	const hole = CLOSED.has(phase) ? test : test.failing;
 	describe(`phase ${phase}: only theirs, by Postgres`, () => {
 		for (const table of Object.keys(tables)) {
 			test(`${table}: Ana sees hers`, async () => {
 				expect(await withFamily('ana', (tx) => countOf(tx, table, 'ana'))).toBeGreaterThan(0);
 			});
 
-			hole(`${table}: Alberto does not see Ana's`, async () => {
+			test(`${table}: Alberto does not see Ana's`, async () => {
 				expect(await withFamily('alberto', (tx) => countOf(tx, table, 'ana'))).toBe(0);
 			});
 
-			hole(`${table}: nor the house's key or a satellite (no person)`, async () => {
+			test(`${table}: nor the house's key or a satellite (no person)`, async () => {
 				expect(await asFamily('A', (tx) => countOf(tx, table, 'ana'))).toBe(0);
 			});
 		}
@@ -229,9 +223,8 @@ describe('what stays everyone’s', () => {
 
 describe('a walk shared by link', () => {
 	/**
-	 * What walks/share-scope.ts `live()` leaves set once the token is found: the family only (today),
-	 * so the rest of that transaction could read any of its rows. Phase 3c sets the walk's owner
-	 * too (`app.user_id`): then this is what it leaves, and Alberto's walks are not there.
+	 * What walks/share-scope.ts `live()` leaves set once the token is found: its family and the
+	 * walk's owner (#682, phase 3c), so the rest of that transaction sees no one else's.
 	 */
 	const asShare = <T>(fn: (tx: AnyDb) => Promise<T>) =>
 		db.transaction(async (tx) => {
@@ -246,7 +239,7 @@ describe('a walk shared by link', () => {
 		expect(await asShare((tx) => countOf(tx, 'walk', 'ana'))).toBeGreaterThan(0);
 	});
 
-	test.failing('not another person’s walks', async () => {
+	test('not another person’s walks', async () => {
 		expect(await asShare((tx) => countOf(tx, 'walk', 'alberto'))).toBe(0);
 	});
 });

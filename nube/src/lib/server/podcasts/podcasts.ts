@@ -164,12 +164,15 @@ export async function subscribe(k: Kitchen, feedUrl: string) {
 /** No longer followed; a podcast no one of the family follows goes, with its episodes. */
 export async function unsubscribe(k: Kitchen, podcastId: number) {
 	const userId = who(k);
-	await k.run(async (tx) => {
-		await tx
+	await k.run((tx) =>
+		tx
 			.delete(podcastSubscription)
 			.where(
 				and(eq(podcastSubscription.userId, userId), eq(podcastSubscription.podcastId, podcastId))
-			);
+			)
+	);
+	// Gone when no one follows it: looked at among everyone's, as each one's are only theirs (#682).
+	await wholeFamilyKitchen(k.familyId).run(async (tx) => {
 		await tx.delete(podcast).where(
 			notExists(
 				tx
