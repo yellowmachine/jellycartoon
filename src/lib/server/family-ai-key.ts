@@ -36,7 +36,11 @@ async function ask(link: { url: string; key: string }): Promise<boolean> {
 export async function familyHasAiKey(): Promise<boolean> {
 	// Only here: what links to Seilide brings the database with it (as openrouter.ts `aiTarget`).
 	const { cloudLink } = await import('#lib/server/kitchen.ts');
-	const link = await cloudLink();
+	return hasAiKeyAt(await cloudLink());
+}
+
+/** `familyHasAiKey` for this link to Seilide (null, not connected): apart, for the tests. */
+export async function hasAiKeyAt(link: { url: string; key: string } | null): Promise<boolean> {
 	if (!link) return false;
 	const known = kept?.link === link.url ? kept : null;
 	const fresh = known && Date.now() - known.at < (known.has ? HAS_MS : HAS_NOT_MS);

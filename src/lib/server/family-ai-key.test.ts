@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-/** Seilide connected, or not. */
+import { familyWithoutAiKey, forgetFamilyAiKey, hasAiKeyAt } from './family-ai-key.ts';
+
+/** Seilide connected, or not: as kitchen.ts' `cloudLink`, without mocking it for every test. */
 let link: { url: string; key: string } | null = { url: 'https://seilide.test', key: 'casa' };
-mock.module('#lib/server/kitchen.ts', () => ({ cloudLink: async () => link }));
-const { familyHasAiKey, familyWithoutAiKey, forgetFamilyAiKey } =
-	await import('./family-ai-key.ts');
+const familyHasAiKey = () => hasAiKeyAt(link);
 
 const realFetch = globalThis.fetch;
 /** Each question to Seilide, and what it answers. */
