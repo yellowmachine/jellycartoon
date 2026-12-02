@@ -145,7 +145,7 @@ export const READ_TOOLS: Tool[] = [
 	),
 	fn(
 		'read_temperature',
-		`La temperatura y la humedad de dentro de casa, de los sensores de la familia (Enchufes → Temperatura), día a día: mínima y máxima con su hora, la media y la humedad, de uno por su nombre o de todos. Con detail «horas», además por horas (hasta 7 días de un sensor, hora a hora; más, el día típico). Para «¿qué temperatura hubo anoche en el dormitorio?», «¿a qué hora se enfría la casa?» o, junto con read_weather y read_plug_energy, «¿cuánto aísla la casa?», «¿el radiador calienta el salón?». Como mucho ${TEMPERATURE_DAYS} días por llamada.`,
+		`La temperatura y la humedad de dentro de casa, de los sensores de la familia (Enchufes → Temperatura), día a día: mínima y máxima con su hora, la media y la humedad, de uno por su nombre o de todos. Con detail «horas», además por horas (hasta 7 días de un sensor, hora a hora; más, el día típico). Con detail «subidas», cuándo estuvo encendida una estufa o calefacción, por las subidas rápidas: cada vez con su inicio, fin y grados, y el total; para «¿cuánto tiempo puse la estufa este mes?». Para «¿qué temperatura hubo anoche en el dormitorio?», «¿a qué hora se enfría la casa?» o, junto con read_weather y read_plug_energy, «¿cuánto aísla la casa?», «¿el radiador calienta el salón?». Como mucho ${TEMPERATURE_DAYS} días por llamada.`,
 		{
 			sensor: {
 				type: 'string',
@@ -155,8 +155,9 @@ export const READ_TOOLS: Tool[] = [
 			to_day: { type: 'string', description: 'El último día, AAAA-MM-DD. Vacío, solo el primero.' },
 			detail: {
 				type: 'string',
-				enum: ['dias', 'horas'],
-				description: '«horas» para las horas o el día típico. Vacío, solo por días.'
+				enum: ['dias', 'horas', 'subidas'],
+				description:
+					'«horas» para las horas o el día típico; «subidas» para cuándo estuvo puesta la estufa o la calefacción. Vacío, solo por días.'
 			}
 		},
 		['from_day']
