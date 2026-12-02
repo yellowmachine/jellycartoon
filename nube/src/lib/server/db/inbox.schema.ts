@@ -1,6 +1,6 @@
 import { index, jsonb, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 import type { Proposal } from '#lib/server/inbox-store.ts';
 
 /**
@@ -49,6 +49,8 @@ export const inbox = pgTable(
 	},
 	(t) => [
 		index('inbox_user_idx').on(t.familyId, t.userId, t.createdAt),
-		familyRows('inbox_own', t.familyId)
+		familyRows('inbox_own', t.familyId),
+		// Only theirs, by Postgres too (#682); the house's, everyone's.
+		...onlyTheirs('inbox_theirs', t.userId)
 	]
 ).enableRLS();

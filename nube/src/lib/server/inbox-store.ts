@@ -73,7 +73,10 @@ export interface Notice extends PushMessage {
 const KEEP_DAYS = 60;
 const KEEP_EACH = 200;
 
-/** Kept in their inboxes (inbox.ts’ `tell` does it, and then tells their phones). */
+/**
+ * Kept in their inboxes (inbox.ts’ `tell` does it, and then tells their phones). `k`, the whole
+ * family's (`wholeFamilyKitchen`) or the one it is for: Postgres lets no one else into theirs (#682).
+ */
 export async function keepInInbox(k: Kitchen, userIds: string[], notice: Notice) {
 	await k.run(async (tx) => {
 		for (const userId of userIds) {

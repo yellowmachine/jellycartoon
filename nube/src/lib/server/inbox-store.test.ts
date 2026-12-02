@@ -19,9 +19,11 @@ import {
 	markRead,
 	removeFromInbox
 } from './inbox-store.ts';
+import { testKitchens } from './test-kitchens.ts';
 
 const db = drizzle(new PGlite(), { schema });
 const withFamily = familyScope(db, { role: 'app_user' });
+const { wholeFamily } = testKitchens(db);
 const kitchen = (userId: string): Kitchen => ({
 	familyId: 'A',
 	userId,
@@ -68,7 +70,12 @@ describe('inbox', () => {
 	test('each one only theirs, not even the administrator sees the others', async () => {
 		const ana = kitchen('ana');
 		const alberto = kitchen('alberto');
-		await keepInInbox(ana, ['alberto'], { ...notice('Dentista'), kind: 'recado' });
+		// Not into another's with one's own kitchen (#682): Postgres refuses it.
+		await expect(
+			keepInInbox(ana, ['alberto'], { ...notice('Dentista'), kind: 'recado' })
+		).rejects.toThrow();
+		// As `tell` leaves it: the whole family's.
+		await keepInInbox(wholeFamily('A'), ['alberto'], { ...notice('Dentista'), kind: 'recado' });
 		expect((await listInbox(alberto, 'alberto')).map((n) => n.title)).toEqual(['Dentista']);
 		expect(await listInbox(ana, 'ana')).toEqual([]);
 		// Nor can she read it or take it out.

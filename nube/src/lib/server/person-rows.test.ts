@@ -12,9 +12,11 @@ import { familyOnlyScope, familyScope, type AnyDb } from './family-scope.ts';
  * app's queries alone today, as row-level security knows only families. These say what Postgres
  * itself must refuse once each table has its restrictive policy (phase 3 of #682).
  *
- * `test.failing`: the hole is still there, so today it passes by failing. When a phase closes it,
- * Bun reports it as failed: take its `.failing` away then, and it guards that table from then on.
+ * `test.failing` for a phase not in `CLOSED`: the hole is still there, so it passes by failing.
+ * When a phase closes it, Bun reports it as failed: add the phase to `CLOSED` then, and from then
+ * on its tests guard those tables.
  */
+const CLOSED = new Set(['3a']);
 const db = drizzle(new PGlite(), { schema });
 const withFamily = familyScope(db, { role: 'app_user' });
 const asFamily = familyOnlyScope(db, { role: 'app_user' });
@@ -172,22 +174,24 @@ beforeAll(async () => {
 		values ('A', 'ana', 'Viaje de todos', false)`);
 });
 
-for (const [phase, tables] of Object.entries(PHASES))
+for (const [phase, tables] of Object.entries(PHASES)) {
+	const hole = CLOSED.has(phase) ? test : test.failing;
 	describe(`phase ${phase}: only theirs, by Postgres`, () => {
 		for (const table of Object.keys(tables)) {
 			test(`${table}: Ana sees hers`, async () => {
 				expect(await withFamily('ana', (tx) => countOf(tx, table, 'ana'))).toBeGreaterThan(0);
 			});
 
-			test.failing(`${table}: Alberto does not see Ana's`, async () => {
+			hole(`${table}: Alberto does not see Ana's`, async () => {
 				expect(await withFamily('alberto', (tx) => countOf(tx, table, 'ana'))).toBe(0);
 			});
 
-			test.failing(`${table}: nor the house's key or a satellite (no person)`, async () => {
+			hole(`${table}: nor the house's key or a satellite (no person)`, async () => {
 				expect(await asFamily('A', (tx) => countOf(tx, table, 'ana'))).toBe(0);
 			});
 		}
 	});
+}
 
 describe('what stays everyone’s', () => {
 	test('the house’s memory, for each person and for a satellite', async () => {

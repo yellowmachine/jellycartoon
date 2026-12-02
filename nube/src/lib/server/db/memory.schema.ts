@@ -1,6 +1,6 @@
 import { date, index, integer, jsonb, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 import { rule } from './rule.schema.ts';
 
 /**
@@ -39,6 +39,8 @@ export const memory = pgTable(
 	},
 	(t) => [
 		index('memory_family_user_idx').on(t.familyId, t.userId),
-		familyRows('memory_own', t.familyId)
+		familyRows('memory_own', t.familyId),
+		// Only theirs, by Postgres too (#682); the house's, everyone's.
+		...onlyTheirs('memory_theirs', t.userId)
 	]
 ).enableRLS();
