@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { dayName } from 'comun/agenda.ts';
 	import WeatherIcon from '#lib/components/WeatherIcon.svelte';
 	import { upFirst } from '#lib/planned-trips.ts';
@@ -26,7 +27,9 @@
 	<title>El tiempo · Seilide</title>
 </svelte:head>
 
-<h1 class="text-2xl font-bold">El tiempo</h1>
+<h1 class="text-2xl font-bold">
+	El tiempo<GuideLink page="tiempo" label="el tiempo" />
+</h1>
 
 {#if !data.place}
 	<p class="mt-3 text-zinc-400">

@@ -1,0 +1,33 @@
+---
+title: 'El tiempo'
+description: El tiempo de ahora y de los próximos 7 días, hora a hora, donde vivís.
+---
+
+import Capturas from '../../../components/Capturas.astro';
+import tiempo from '../../../assets/guia/tiempo.webp';
+
+En el inicio de Seilide sale el tiempo de hoy y de los próximos días. Tocando la temperatura, o un
+día, se abre **El tiempo**, con todo el detalle.
+
+<Capturas
+	shots={[
+		{
+			src: tiempo,
+			alt: 'El tiempo en Madrid: 5 grados ahora, con niebla, los 7 días con su máxima y su mínima, y hoy hora a hora',
+			caption: 'Ahora, los 7 días y hora a hora'
+		}
+	]}
+/>
+
+- **Ahora:** el cielo, la temperatura y la sensación.
+- **Los 7 días**, con su máxima y su mínima. Toca uno para verlo.
+- **El día elegido:** la probabilidad de lluvia y cuánta, el viento más fuerte, cuándo sale y se
+  pone el sol, y una tabla **hora a hora** (hoy, desde la hora de ahora).
+
+Es el tiempo de donde vivís, que se pone una vez en **Ajustes → Familia → Dónde vivís**. Sin eso,
+la página dice dónde ponerlo. Los peques también lo ven.
+
+También se le puede preguntar a la voz: «¿va a llover mañana?», «¿qué tiempo hará el sábado?».
+
+El tiempo de los [viajes](/guia/viajes/) sale en cada tramo, en su salida y su llegada. La previsión
+es de [Open-Meteo](https://open-meteo.com/).

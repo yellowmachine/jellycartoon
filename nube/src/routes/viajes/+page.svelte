@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import Cars from '#lib/components/Cars.svelte';
 	import PlannedTrips from '#lib/components/PlannedTrips.svelte';
 	import RouteMaps from '#lib/components/RouteMaps.svelte';
@@ -20,7 +21,9 @@
 </svelte:head>
 
 <div class="mb-1 flex flex-wrap items-center gap-3">
-	<h1 class="mr-auto text-2xl font-bold">Viajes</h1>
+	<h1 class="mr-auto text-2xl font-bold">
+		Viajes<GuideLink page="viajes" label="los viajes" />
+	</h1>
 	<a
 		href="/carretera"
 		class="rounded-md border border-zinc-700 px-3 py-1 text-sm hover:bg-zinc-900"

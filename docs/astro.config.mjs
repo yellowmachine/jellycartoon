@@ -121,7 +121,12 @@ const guia = [
 	'mensajes',
 	'coche',
 	'preguntar',
-	'energia'
+	'energia',
+	'papeles',
+	'notas',
+	'deseos',
+	'viajes',
+	'tiempo'
 ];
 const pages = (base, slugs) => slugs.map((s) => (s ? `${base}/${s}` : base));
 
