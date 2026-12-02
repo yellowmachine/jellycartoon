@@ -1,4 +1,3 @@
-import { BILL_KINDS } from 'comun/bills.ts';
 import { inUse, removeOffer, SLOTS, slotName, type Slot } from '#lib/simulation-offers.ts';
 
 /**
@@ -11,7 +10,6 @@ export const PAGES = {
 	gastos_mes: 'Los gastos de un mes (Dinero → Gastos)',
 	analisis: 'Dinero → Análisis: los últimos 12 meses, las categorías y las tiendas',
 	busqueda: 'Dinero → Búsqueda: gastos por tienda o lo comprado, entre dos días',
-	facturas: 'Dinero → Facturas de luz, agua o gas',
 	ingresos_mes: 'Los ingresos de un mes (Dinero → Ingresos)',
 	agenda: 'La agenda de una semana o de un mes',
 	notas: 'Las notas de esta persona, buscadas por palabras',
@@ -180,13 +178,6 @@ export function openPage(
 			return {
 				href: withQuery('/gastos/busqueda', { q, desde: from, hasta: to }),
 				label: `Dinero → Búsqueda${q ? ` «${q}»` : ''}${when ? ` ${when}` : ''}`
-			};
-		}
-		case 'facturas': {
-			const kind = BILL_KINDS.find((k) => k === args.kind) ?? 'Luz';
-			return {
-				href: withQuery('/gastos/facturas', { de: kind }),
-				label: `Facturas de ${kind.toLowerCase()}`
 			};
 		}
 		case 'agenda': {

@@ -204,7 +204,7 @@ function offerText(o: TariffOffer) {
 export function describeSimulation(v: SimulationView): string {
 	const { simulation: sim, offers } = v;
 	if (!sim.bills.length)
-		return 'Aún no hay facturas de luz en Dinero → Facturas: sin ellas no se puede simular nada.';
+		return 'Aún no hay facturas de luz en Dinero (se añaden en Gastos con «📄 Factura»): sin ellas no se puede simular nada.';
 	const lines: string[] = [];
 	lines.push(
 		v.own

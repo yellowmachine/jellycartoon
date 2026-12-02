@@ -28,9 +28,3 @@ export async function billsOf(k: Kitchen, kind: BillKind) {
 	);
 	return rows.map(({ bill, ...r }) => ({ ...r, ...billOf(bill) }));
 }
-
-/** The kinds the family has bills of. */
-export async function billKinds(k: Kitchen) {
-	const rows = await k.run((tx) => tx.selectDistinct({ kind: bill.kind }).from(bill));
-	return rows.map((r) => r.kind);
-}

@@ -39,7 +39,7 @@ export interface BillDetails {
 	power: BillPeriod[];
 	/**
 	 * The price of the power contracted in each period, € per kW and day, before taxes: with
-	 * `maxPower`, what lowering it would save (bill-analysis.ts). Bills read before it, empty.
+	 * `maxPower`, what lowering it would save. Bills read before it, empty.
 	 */
 	powerPrice: BillPeriod[];
 	/** The highest power demanded in the last year, kW: what says the contracted one is too much. */
