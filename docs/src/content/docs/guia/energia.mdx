@@ -1,0 +1,138 @@
+---
+title: 'Energía: enchufes, consumo y previsión'
+description: Encender y apagar aparatos desde fuera, ver cuánto gastan, la temperatura de casa, cuánto os durará el butano y si os conviene otra tarifa de luz.
+---
+
+import Capturas from '../../../components/Capturas.astro';
+import consumo from '../../../assets/guia/energia-consumo.webp';
+import temperatura from '../../../assets/guia/energia-temperatura.webp';
+import prevision from '../../../assets/guia/energia-prevision.webp';
+import butano from '../../../assets/guia/energia-butano.webp';
+import simulacion from '../../../assets/guia/energia-simulacion-resultados.webp';
+
+**Energía** viene apagada: la enciende quien administra en **Ajustes → Familia → Secciones de la
+familia**. Tiene cinco pestañas: Enchufes, Consumo, Temperatura, Previsión y Simulación.
+
+<Capturas
+	shots={[
+		{
+			src: consumo,
+			alt: 'Energía → Consumo: la semana en barras por enchufe, con los kWh y los euros, comparada con la anterior',
+			caption: 'Lo que gasta cada enchufe'
+		},
+		{
+			src: temperatura,
+			alt: 'Energía → Temperatura: el dormitorio y el salón con su temperatura y su humedad, y fuera, en Madrid',
+			caption: 'La temperatura de casa y de fuera'
+		},
+		{
+			src: prevision,
+			alt: 'Energía → Previsión: el frío de los próximos 15 días en barras, y la luz que se gastará esos días',
+			caption: 'El frío y la luz que vienen'
+		}
+	]}
+/>
+
+## Enchufes
+
+Con enchufes **Shelly** (los de wifi) se encienden y apagan los aparatos desde donde estés, sin
+instalar nada en casa.
+
+### Añadir un enchufe
+
+En **Energía → Enchufes**, abajo, ponle un nombre («Lavadora»), elige qué hay enchufado y pulsa
+**Añadir**. Seilide te da una dirección, que solo se enseña esa vez. Después:
+
+1. Con el móvil en la wifi de casa, abre la página del enchufe: escribe su IP en el navegador (la ves
+   en la app del router o en la app Shelly).
+2. Entra en **Settings → Outbound WebSocket**, activa **Enable**, pega la dirección en **Server** y
+   guarda.
+3. Te pedirá reiniciarlo: dale a **Reboot**. En unos segundos sale en Seilide.
+
+Si tenéis un satélite de voz en casa, es más fácil: **🔎 Buscar enchufes** encuentra los de la wifi y
+los deja conectados.
+
+Ponle contraseña al enchufe en su página (**Settings → Authentication**): sin ella, cualquiera en la
+wifi de casa puede encenderlo y apagarlo. A Seilide no le afecta.
+
+Un termo gasta demasiado para un enchufe. Lo seguro es un relé Shelly que instale un electricista.
+
+### Cada enchufe
+
+En su tarjeta se ve lo que gasta **ahora**, **hoy** y **este mes**, en kWh y en euros, y desde ahí:
+
+- **Encender y apagar**, o **Encender durante** un rato.
+- **Añadir horario**: los días y las horas en que se enciende y se apaga solo, por ejemplo el termo
+  de 5 a 8.
+- **Poner en pausa**: apagado y sin horarios, para el verano o las vacaciones.
+- **El candado**: con él no se enciende ni se apaga desde Seilide (ni por voz) sin querer, como el
+  ordenador del despacho. Sus horarios siguen funcionando.
+- **Avisos**: cuando acaba la lavadora, si la nevera deja de funcionar 3 horas, si el enchufe se
+  queda sin conexión (sin luz o sin wifi) o si algo lleva demasiado rato encendido. Llegan al Buzón y
+  al móvil de los adultos, y si quieres también por los altavoces de casa.
+
+También por voz: «enciende la lámpara del salón», «¿cuánto ha gastado el termo este mes?». Y con
+las [reglas](/guia/voz/#reglas-que-avise-sola): «cuando termine la lavadora, avísame».
+
+Los euros salen del precio del kWh de vuestra última factura de la luz, si la habéis subido en
+[Dinero](/guia/dinero/). Si no, se puede poner a mano.
+
+## Consumo
+
+Lo que ha gastado cada enchufe por día, semana, mes o año, en barras de colores, comparado con el
+periodo anterior. **Ver como tabla** da las cifras hora a hora. Si una hora salió mal (un salto
+raro), tócala para corregirla o dejarla sin dato.
+
+## Temperatura
+
+Con sensores **Shelly H&T**, la temperatura y la humedad de cada cuarto. Se añaden igual que un
+enchufe, en Enchufes, y al conectarse pasan a esta pestaña. Mandan una lectura cada 10 minutos más
+o menos. Al lado sale la temperatura de fuera, la de donde vivís (**Ajustes → Familia → Dónde
+vivís**).
+
+Uno de ellos es **el de casa**: el que miran las reglas como «si en casa hay menos de 15 grados».
+**Preguntar** también lee su historial: «¿cuánto ha bajado la temperatura esta noche?».
+
+## Previsión
+
+El frío de los próximos 15 días y la luz que gastaréis con él. Lo aprende de lo que gastaron los
+enchufes con otros días de frío (hacen falta dos semanas) o, para toda la casa, de las facturas de
+la luz leídas en Dinero (hacen falta tres).
+
+<Capturas
+	shots={[
+		{
+			src: butano,
+			alt: 'Previsión → Butano: te llega para más de dos semanas, lo que le queda a la bombona de ahora y las horas que la estufa ha estado encendida',
+			caption: 'Cuánto os dura el butano'
+		}
+	]}
+/>
+
+- **Placas solares:** si tenéis, lo que darán con el sol que viene, si la batería llega a la noche y
+  las mejores horas para la lavadora o el termo.
+- **Butano y pellet:** cuánto os dura con el frío que viene, y un aviso antes de que se acabe. Apunta
+  cuándo pones una bombona nueva (**He puesto otra**), cuándo se acaba y cuándo compras: así aprende
+  lo que gastáis. Si la estufa está en un cuarto con sensor, Seilide cuenta además las horas que ha
+  estado encendida, por cómo sube la temperatura.
+
+## Simulación
+
+Cuánto habrías pagado de luz el último año con otra tarifa, con vuestras facturas de la luz subidas
+en Dinero: lo consumido en punta, llano y valle, la potencia, el contador y los impuestos.
+
+<Capturas
+	shots={[
+		{
+			src: simulacion,
+			alt: 'Simulación: tu tarifa del último año, lo que ahorraría mover el termo y la lavadora al valle, y factura a factura',
+			caption: 'Tu tarifa, y lo que ahorrarías'
+		}
+	]}
+/>
+
+- Pon los precios de una oferta tal como vienen en las comparativas (sin impuestos), o haz una foto o
+  una captura de la oferta y la IA los rellena. Se comparan hasta cuatro.
+- Marca aparatos de tus enchufes (el termo, la lavadora) para ver cuánto ahorrarías poniéndolos en
+  las horas valle, y Seilide te propone el horario.
+- **Guardar** la simulación con un nombre, para abrirla otro día.

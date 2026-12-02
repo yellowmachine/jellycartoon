@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import EnchufesTabs from '#lib/components/EnchufesTabs.svelte';
 	import Espera from '#lib/components/Espera.svelte';
 	import { enhance } from '$app/forms';
@@ -192,7 +193,9 @@
 <EnchufesTabs current="simulacion" />
 
 <div class="mx-auto max-w-3xl">
-	<h1 class="mb-1 text-2xl font-bold">¿Y si…?</h1>
+	<h1 class="mb-1 text-2xl font-bold">
+		¿Y si…?<GuideLink page="energia#simulación" label="la simulación" />
+	</h1>
 	<p class="mb-6 text-sm text-zinc-400">
 		Cuánto habrías pagado de luz con otra tarifa, con lo que dicen tus <a
 			href="/gastos"

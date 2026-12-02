@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { aiReady } from '#lib/ai-state.ts';
@@ -230,7 +231,9 @@
 			<h1 class="min-w-0 flex-1 truncate text-xl font-bold">{title}</h1>
 		</div>
 	{:else}
-		<h1 class="mb-1 text-2xl font-bold">Mensajes</h1>
+		<h1 class="mb-1 text-2xl font-bold">
+			Mensajes<GuideLink page="mensajes" label="los mensajes" />
+		</h1>
 		<p class="mb-4 text-sm text-zinc-400">
 			🔒 Cifrados de extremo a extremo: solo los leen los aparatos de quienes están en cada
 			conversación. Seilide los reparte sin poder leerlos.

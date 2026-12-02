@@ -7,13 +7,15 @@ for permission; the service worker shows them.
 	export interface PushNoticesProps {
 		/** Which notices, at home (a child asking to enter, #141) and in the cloud (an alarm, the agenda, #253). */
 		about: string;
+		/** A section of its own, with its title outside: no line over it, nor its own title. */
+		alone?: boolean;
 	}
 </script>
 
 <script lang="ts">
 	import { onMount } from 'svelte';
 
-	let { about }: PushNoticesProps = $props();
+	let { about, alone = false }: PushNoticesProps = $props();
 	type Status = 'loading' | 'unsupported' | 'blocked' | 'off' | 'on' | 'busy';
 
 	let status = $state<Status>('loading');
@@ -79,8 +81,8 @@ for permission; the service worker shows them.
 	}
 </script>
 
-<div class="mt-4 border-t border-zinc-800 pt-4">
-	<h3 class="mb-1 text-sm text-zinc-300">Avisos en este dispositivo</h3>
+<div class={alone ? '' : 'mt-4 border-t border-zinc-800 pt-4'}>
+	{#if !alone}<h3 class="mb-1 text-sm text-zinc-300">Avisos en este dispositivo</h3>{/if}
 	<p class="mb-2 text-sm text-zinc-400">
 		Te llegan aunque la app esté cerrada: {about}.
 	</p>

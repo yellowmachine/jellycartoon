@@ -107,6 +107,7 @@ const seilide = [
 ];
 const guia = [
 	'',
+	'primeros-pasos',
 	'dinero',
 	'agenda',
 	'nevera',
@@ -119,7 +120,8 @@ const guia = [
 	'llamadas',
 	'mensajes',
 	'coche',
-	'preguntar'
+	'preguntar',
+	'energia'
 ];
 const pages = (base, slugs) => slugs.map((s) => (s ? `${base}/${s}` : base));
 

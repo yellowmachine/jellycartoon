@@ -53,7 +53,12 @@ const SHOTS: {
 	tablet?: boolean;
 }[] = [
 	{ name: 'gastos', path: '/gastos', to: ['portada', 'guia'] },
-	// Energía → Simulación: not in the site nor the guide yet (only with `--salida`).
+	// Energía (guia/energia.mdx): what the plugs used, the temperature and the forecast. Not the
+	// plugs' own page: the example's plugs are not connected, and it says «Reconectando…».
+	{ name: 'energia-consumo', path: '/enchufes/consumo', to: ['guia'] },
+	{ name: 'energia-temperatura', path: '/enchufes/temperatura', to: ['guia'] },
+	{ name: 'energia-prevision', path: '/enchufes/prevision', to: ['guia'] },
+	// Energía → Simulación: its form only with `--salida`; its results in the guide.
 	{
 		name: 'energia-simulacion',
 		path: '/enchufes/simulacion?aparato=capturas-termo&aparato=capturas-lavadora',
@@ -63,7 +68,7 @@ const SHOTS: {
 	{
 		name: 'energia-simulacion-resultados',
 		path: '/enchufes/simulacion?aparato=capturas-termo&aparato=capturas-lavadora',
-		to: [],
+		to: ['guia'],
 		steps: `scrollTo(0, document.getElementById('resultados').getBoundingClientRect().top + scrollY - 70); document.querySelector('input[name="nombre"]').value = 'Con Octopus';`
 	},
 	{
@@ -71,11 +76,11 @@ const SHOTS: {
 		path: '/enchufes/simulacion?aparato=capturas-termo&aparato=capturas-lavadora',
 		to: []
 	},
-	// Energía → Previsión → Butano with the stove's hours by its sensor (#677): only with `--salida`.
+	// Energía → Previsión → Butano with the stove's hours by its sensor (#677); its Ajustes only with `--salida`.
 	{
 		name: 'energia-butano',
 		path: '/enchufes/prevision',
-		to: [],
+		to: ['guia'],
 		steps: `scrollTo(0, [...document.querySelectorAll('h2')].find((h) => h.textContent.includes('Butano')).getBoundingClientRect().top + scrollY - 70);`
 	},
 	{
@@ -143,6 +148,26 @@ const SHOTS: {
 	{ name: 'nevera', path: '/nevera', to: ['guia'] },
 	// El tiempo: Open-Meteo's real forecast for Madrid, so not in the site nor the guide yet.
 	{ name: 'tiempo', path: '/tiempo', to: [] },
+	// Ajustes, to look at its order (only with `--salida`): each tab, at a group further down.
+	{
+		name: 'ajustes-para-mi',
+		path: '/ajustes',
+		to: [],
+		steps: `scrollTo(0, [...document.querySelectorAll('h2')].find((h) => h.textContent.includes('Llamadas y mensajes')).getBoundingClientRect().top + scrollY - 260);`
+	},
+	{ name: 'ajustes-aparato', path: '/ajustes?seccion=aparato', to: [] },
+	{
+		name: 'ajustes-conexiones',
+		path: '/ajustes?seccion=conexiones',
+		to: [],
+		steps: `scrollTo(0, [...document.querySelectorAll('h2')].find((h) => h.textContent.includes('Vuestra música')).getBoundingClientRect().top + scrollY - 260);`
+	},
+	{
+		name: 'ajustes-cuenta',
+		path: '/ajustes?seccion=cuenta',
+		to: [],
+		steps: `scrollTo(0, document.getElementById('sesiones').getBoundingClientRect().top + scrollY - 260);`
+	},
 	{
 		name: 'nevera-lista',
 		path: '/nevera',

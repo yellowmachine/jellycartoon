@@ -18,7 +18,7 @@ export const TAB_LABELS: Record<SettingsTab, string> = {
 
 /** What decides which sections the page shows, as its data has it. */
 export interface SettingsShown {
-	/** Who manages the family: its house, its keys, its voice, its bot. */
+	/** Who manages the family: its house, its keys, its voice. */
 	admin: boolean;
 	/** The AI's spending line: with the family's OpenRouter key. */
 	spendLine?: boolean;
@@ -145,7 +145,7 @@ export const SETTINGS_INDEX: SettingsEntry<SettingsTab, SettingsShown>[] = [
 	{
 		id: 'avisos',
 		tab: 'aparato',
-		title: 'Avisos en este dispositivo',
+		title: 'Avisos en este aparato',
 		words: 'notificaciones push alarmas agenda móvil avisar'
 	},
 	{

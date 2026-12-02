@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import AltaAparato from '#lib/components/AltaAparato.svelte';
 	import ReglasSatelite from '#lib/components/ReglasSatelite.svelte';
 	import EnchufesTabs from '#lib/components/EnchufesTabs.svelte';
@@ -189,7 +190,9 @@
 	<title>Enchufes · Energía · Seilide</title>
 </svelte:head>
 
-<h1 class="mb-3 text-2xl font-bold">Energía</h1>
+<h1 class="mb-3 text-2xl font-bold">
+	Energía<GuideLink page="energia#enchufes" label="los enchufes" />
+</h1>
 <EnchufesTabs current="enchufes" />
 <p class="mb-6 text-sm text-zinc-400">
 	Enciende y apaga los aparatos desde donde estés, y mira cuánto gastan. Funciona con enchufes

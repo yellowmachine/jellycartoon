@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import ConfirmForm from 'comun/components/ConfirmForm.svelte';
@@ -77,7 +78,9 @@
 	<title>Temperatura · Energía · Seilide</title>
 </svelte:head>
 
-<h1 class="mb-3 text-2xl font-bold">Energía</h1>
+<h1 class="mb-3 text-2xl font-bold">
+	Energía<GuideLink page="energia#temperatura" label="la temperatura" />
+</h1>
 <EnchufesTabs current="temperatura" />
 
 {#if data.sensors.length}

@@ -171,6 +171,14 @@
 			problem={form && 'themeProblem' in form ? form.themeProblem : null}
 		/>
 
+		<MiBarra {data} {tab} />
+
+		<Noticias {data} {form} {tab} />
+
+		<GastoIa {data} {tab} />
+
+		<h2 class={group}>Series, música y juegos</h2>
+
 		<Subtitulos {data} />
 
 		{#if data.stillThere}
@@ -196,9 +204,13 @@
 
 		<FuenteJuegos {data} {tab} />
 
-		<AparatosMensajes {data} {tab} />
+		<h2 class={group}>Llamadas y mensajes</h2>
 
-		<MiBarra {data} {tab} />
+		{#if data.user}
+			<BotonLlamar {data} {tab} userId={data.user.id} />
+		{/if}
+
+		<AparatosMensajes {data} {tab} />
 
 		<h2 class={group}>La voz contigo</h2>
 		<div class="mb-4"><ConIa para="hablar con la voz" /></div>
@@ -209,32 +221,26 @@
 		<section class={section} id="reglas-y-memoria">
 			<h2 class="mb-1 font-semibold">Reglas y memoria</h2>
 			<p class="text-sm text-zinc-400">
-				Las reglas, «¿Qué pasaría…?» y lo que la voz recuerda están ahora en su página:
+				Las reglas, «¿Qué pasaría…?» y lo que la voz recuerda tienen su página:
 				<a href="/reglas" class="text-amber-400 hover:underline">Reglas →</a>
 			</p>
 		</section>
 
-		<h2 class={group}>Avisos y lo tuyo</h2>
-
-		<Noticias {data} {form} {tab} />
+		<h2 class={group}>Avisos</h2>
 
 		<ComoTeAviso {data} {tab} />
+
+		<CargosQueVienen {data} {tab} />
+
+		<Resumen {data} {tab} />
+
+		<h2 class={group}>Viajes, paseos y peso</h2>
 
 		<GuardarViajes {data} {tab} />
 
 		<OwnTracks {data} {form} {tab} />
 
 		<Peso {data} {form} {tab} />
-
-		<CargosQueVienen {data} {tab} />
-
-		<Resumen {data} {tab} />
-
-		{#if data.user}
-			<BotonLlamar {data} {tab} userId={data.user.id} />
-		{/if}
-
-		<GastoIa {data} {tab} />
 	{/if}
 
 	{#if tab === 'aparato'}
@@ -242,22 +248,31 @@
 			Solo en este móvil, tablet u ordenador: en otro puede ser distinto.
 		</p>
 
+		<h2 class={group}>Avisos y voz</h2>
+
 		<section class={section} id="avisos">
-			<h2 class="mb-1 font-semibold">Este dispositivo</h2>
-			<PushNotices about="cuando suena una alarma, y los avisos de la Agenda" />
+			<h2 class="mb-1 font-semibold">Avisos en este aparato</h2>
+			<PushNotices about="cuando suena una alarma, y los avisos de la Agenda" alone />
 		</section>
 
 		<Microfono />
 
-		<Marcador />
-
 		<TelefonoAparato />
 
-		<FondoMusica />
+		<h2 class={group}>Pantalla</h2>
 
 		<PantallaCasa />
 
-		<AparatoPeques {data} {form} {tab} />
+		<FondoMusica />
+
+		<Marcador />
+
+		<!-- Only where there are children (data.kidDevices): else, no heading over nothing. -->
+		{#if data.kidDevices}
+			<h2 class={group}>Peques</h2>
+
+			<AparatoPeques {data} {form} {tab} />
+		{/if}
 	{/if}
 
 	{#if tab === 'familia'}
@@ -464,23 +479,19 @@
 
 		<Invitaciones {data} {form} {tab} />
 
-		<FamiliasVinculadas {data} {form} {tab} />
-
-		<PasarAdministracion {data} {form} {tab} />
-
-		<Espacio {data} {form} {tab} />
-
 		<AparatoPeques {data} {form} {tab} all />
 
+		<FamiliasVinculadas {data} {form} {tab} />
+
 		<h2 class={group}>Vuestro día a día</h2>
+
+		<Secciones {data} {tab} />
 
 		<DondeVivis {data} {form} {tab} />
 
 		<Coches {data} {form} {tab} />
 
 		<AvisosPaginas {data} {tab} />
-
-		<Secciones {data} {tab} />
 
 		<!-- The administrator's (the rest is not theirs to change): its heading only with them. -->
 		{#if admin}
@@ -561,13 +572,24 @@
 
 			<Compania {data} {form} {tab} />
 		{/if}
+
+		<!-- What is kept and who runs it: once set, seldom touched, so last. -->
+		{#if data.storage || data.handOver}
+			<h2 class={group}>Espacio y administración</h2>
+
+			<Espacio {data} {form} {tab} />
+
+			<PasarAdministracion {data} {form} {tab} />
+		{/if}
 	{/if}
 
 	{#if tab === 'conexiones' && admin}
 		<p class="mb-6 text-sm text-zinc-400">
-			Lo que se pone una vez: las claves de la IA y de las rutas, el bot y cómo se habla con la
-			casa.
+			Lo que se pone una vez: las claves de la IA y de las rutas, dónde guardáis vuestra música y
+			vuestros juegos, y cómo se habla con la casa.
 		</p>
+
+		<h2 class={group}>Servicios</h2>
 
 		<section class={section} id="ia">
 			<h2 class="mb-1 font-semibold">IA (OpenRouter)</h2>
@@ -740,6 +762,15 @@
 			{/if}
 		</section>
 
+		<h2 class={group}>Vuestra música y juegos</h2>
+
+		<TuMusica {data} {form} {tab} />
+
+		<TusJuegos {data} {form} {tab} />
+
+		<!-- The house is optional (#253): last, with all that is only for it. -->
+		<h2 class={group}>La casa</h2>
+
 		<section class={section} id="casa">
 			<h2 class="mb-1 font-semibold">Tu casa</h2>
 			<p class="mb-4 text-sm text-zinc-400">
@@ -888,10 +919,6 @@
 		</section>
 
 		<EntrarConLaNube {data} {form} {tab} />
-
-		<TuMusica {data} {form} {tab} />
-
-		<TusJuegos {data} {form} {tab} />
 	{/if}
 
 	{#if tab === 'cuenta'}
@@ -905,77 +932,6 @@
 				>Descargar mis datos</a
 			>
 		</section>
-
-		{#if (form && 'left' in form) || data.leaving.kind === 'stays' || data.leaving.kind === 'handOverFirst'}
-			<section class={section} id="salir-familia">
-				<h2 class="mb-1 font-semibold">Salir de la familia</h2>
-				{#if form && 'left' in form && typeof form.left === 'object'}
-					<p class="text-sm text-green-400">
-						✓ Ya has salido. Ahora estás en «{form.left.family}», con lo tuyo. Puedes cambiarle el
-						nombre e invitar a quien quieras, en la pestaña Familia.
-					</p>
-				{:else if data.leaving.kind === 'handOverFirst'}
-					<p class="text-sm text-zinc-400">
-						Eres quien administra la familia y hay más adultos. Antes tienes que
-						<a class="text-amber-500 hover:underline" href="?seccion=familia#administracion"
-							>pasarle la administración a uno de ellos</a
-						>.
-					</p>
-				{:else}
-					<p class="mb-4 text-sm text-zinc-400">
-						Conservas tu cuenta y pasas a tu propia familia, con tus viajes, paseos, notas, fotos y
-						medicación, y una copia de lo que compartes. Dejas de ver todo lo demás de esta familia,
-						como los gastos, la nevera y las recetas, y la casa.
-					</p>
-					<ConfirmForm
-						action="?seccion={tab}&/leaveFamily"
-						label="Salir de la familia"
-						question="¿Salir de la familia? Para volver, tendrían que invitarte."
-						yes="Sí, salir"
-						class={secondary}
-					/>
-				{/if}
-				{#if form && 'leaveProblem' in form}
-					<p class="mt-3 text-sm text-red-400">{form.leaveProblem}</p>
-				{/if}
-			</section>
-		{/if}
-
-		{#if data.deletion}
-			<section class={section} id="eliminar-cuenta">
-				<h2 class="mb-1 font-semibold">Eliminar mi cuenta</h2>
-				{#if data.deletion.kind === 'handOverFirst'}
-					<p class="text-sm text-zinc-400">
-						Eres quien administra la familia y hay más adultos. Antes tienes que
-						<a class="text-amber-500 hover:underline" href="?seccion=familia#administracion"
-							>pasarle la administración a uno de ellos</a
-						>.
-					</p>
-				{:else}
-					<p class="mb-4 text-sm text-zinc-400">
-						{#if data.deletion.kind === 'lastAdult'}
-							Eres el único adulto: se borraría también toda la familia{data.deletion.kids.length
-								? `, y las cuentas de ${data.deletion.kids.join(', ')}`
-								: ''}.
-						{:else}
-							Se borra lo tuyo, y lo que compartes sigue en la familia.
-						{/if}
-						Te mandamos un correo con un enlace, y allí se ve todo lo que se pierde y se confirma. No
-						se borra nada todavía.
-					</p>
-					{#if form && 'deletionAsked' in form}
-						<p class="text-sm text-green-400">✓ Mira tu correo. El enlace dura 24 horas.</p>
-					{:else}
-						<form method="post" action="?seccion={tab}&/requestDeletion" use:enhance>
-							<button class={secondary}>Eliminar mi cuenta</button>
-						</form>
-					{/if}
-				{/if}
-				{#if form && 'deletionProblem' in form}
-					<p class="mt-3 text-sm text-red-400">{form.deletionProblem}</p>
-				{/if}
-			</section>
-		{/if}
 
 		<section class={section} id="contrasena">
 			<h2 class="mb-1 font-semibold">Contraseña</h2>
@@ -1004,71 +960,6 @@
 				<p class="mt-3 text-sm text-red-400">{form.passwordProblem}</p>
 			{:else if form && 'saved' in form && form.saved === 'password'}
 				<p role="status" class="mt-3 text-sm text-green-400">✓ Contraseña cambiada</p>
-			{/if}
-		</section>
-
-		<section class={section} id="sesiones">
-			<h2 class="mb-1 font-semibold">Dónde tienes la sesión abierta</h2>
-			<p class="mb-4 text-sm text-zinc-400">
-				Si pierdes un móvil o te lo roban, cierra aquí su sesión: deja de entrar en Seilide al
-				momento, sin cambiar la contraseña. Si tenía los enchufes, dile también al satélite «bloquea
-				los enchufes».
-			</p>
-			<form method="post" action="?seccion={tab}&/closeSession" use:enhance>
-				<ul class="mb-3 divide-y divide-zinc-800">
-					{#each data.sessions as s (s.id)}
-						<li class="flex items-center justify-between gap-3 py-2">
-							<div class="min-w-0 text-sm">
-								<p class="text-zinc-200">
-									{s.device}
-									{#if s.current}<span class="ml-1 text-xs text-green-400">· este</span>{/if}
-								</p>
-								<p class="text-xs text-zinc-500">
-									Desde el {sessionDay.format(s.createdAt)} · usada el {sessionDay.format(
-										s.updatedAt
-									)}{s.ip ? ` · ${s.ip}` : ''}
-								</p>
-							</div>
-							{#if !s.current}
-								<button class={secondary} name="id" value={s.id}>Cerrar</button>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-				{#if data.sessions.length > 1}
-					<label class="mb-3 block text-sm text-zinc-300">
-						{data.twoFactor
-							? 'Para cerrar, el código de tu app (o uno de recuperación)'
-							: 'Para cerrar, tu contraseña'}
-						{#if data.twoFactor}
-							<input
-								name="confirm"
-								required
-								autocomplete="one-time-code"
-								placeholder="123456"
-								class="{field} mt-1"
-							/>
-						{:else}
-							<PasswordInput
-								name="confirm"
-								required
-								autocomplete="current-password"
-								placeholder="Tu contraseña"
-								class="{field} mt-1"
-							/>
-						{/if}
-					</label>
-					<button class={secondary} formaction="?seccion={tab}&/closeOtherSessions"
-						>Cerrar todas las demás</button
-					>
-				{/if}
-			</form>
-			{#if form && 'sessionsProblem' in form}
-				<p class="mt-3 text-sm text-red-400">{form.sessionsProblem}</p>
-			{:else if form && 'saved' in form && (form.saved === 'session' || form.saved === 'sessions')}
-				<p role="status" class="mt-3 text-sm text-green-400">
-					✓ {form.saved === 'session' ? 'Sesión cerrada' : 'Cerradas las demás sesiones'}
-				</p>
 			{/if}
 		</section>
 
@@ -1157,5 +1048,142 @@
 				<p class="mt-3 text-sm text-red-400">{form.twoFactorProblem}</p>
 			{/if}
 		</section>
+
+		<section class={section} id="sesiones">
+			<h2 class="mb-1 font-semibold">Dónde tienes la sesión abierta</h2>
+			<p class="mb-4 text-sm text-zinc-400">
+				Si pierdes un móvil o te lo roban, cierra aquí su sesión: deja de entrar en Seilide al
+				momento, sin cambiar la contraseña. Si tenía los enchufes, dile también al satélite «bloquea
+				los enchufes».
+			</p>
+			<form method="post" action="?seccion={tab}&/closeSession" use:enhance>
+				<ul class="mb-3 divide-y divide-zinc-800">
+					{#each data.sessions as s (s.id)}
+						<li class="flex items-center justify-between gap-3 py-2">
+							<div class="min-w-0 text-sm">
+								<p class="text-zinc-200">
+									{s.device}
+									{#if s.current}<span class="ml-1 text-xs text-green-400">· este</span>{/if}
+								</p>
+								<p class="text-xs text-zinc-500">
+									Desde el {sessionDay.format(s.createdAt)} · usada el {sessionDay.format(
+										s.updatedAt
+									)}{s.ip ? ` · ${s.ip}` : ''}
+								</p>
+							</div>
+							{#if !s.current}
+								<button class={secondary} name="id" value={s.id}>Cerrar</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if data.sessions.length > 1}
+					<label class="mb-3 block text-sm text-zinc-300">
+						{data.twoFactor
+							? 'Para cerrar, el código de tu app (o uno de recuperación)'
+							: 'Para cerrar, tu contraseña'}
+						{#if data.twoFactor}
+							<input
+								name="confirm"
+								required
+								autocomplete="one-time-code"
+								placeholder="123456"
+								class="{field} mt-1"
+							/>
+						{:else}
+							<PasswordInput
+								name="confirm"
+								required
+								autocomplete="current-password"
+								placeholder="Tu contraseña"
+								class="{field} mt-1"
+							/>
+						{/if}
+					</label>
+					<button class={secondary} formaction="?seccion={tab}&/closeOtherSessions"
+						>Cerrar todas las demás</button
+					>
+				{/if}
+			</form>
+			{#if form && 'sessionsProblem' in form}
+				<p class="mt-3 text-sm text-red-400">{form.sessionsProblem}</p>
+			{:else if form && 'saved' in form && (form.saved === 'session' || form.saved === 'sessions')}
+				<p role="status" class="mt-3 text-sm text-green-400">
+					✓ {form.saved === 'session' ? 'Sesión cerrada' : 'Cerradas las demás sesiones'}
+				</p>
+			{/if}
+		</section>
+
+		<!-- What has no way back, together and last. -->
+		{#if (form && 'left' in form) || data.leaving.kind === 'stays' || data.leaving.kind === 'handOverFirst'}
+			<section class={section} id="salir-familia">
+				<h2 class="mb-1 font-semibold">Salir de la familia</h2>
+				{#if form && 'left' in form && typeof form.left === 'object'}
+					<p class="text-sm text-green-400">
+						✓ Ya has salido. Ahora estás en «{form.left.family}», con lo tuyo. Puedes cambiarle el
+						nombre e invitar a quien quieras, en la pestaña Familia.
+					</p>
+				{:else if data.leaving.kind === 'handOverFirst'}
+					<p class="text-sm text-zinc-400">
+						Eres quien administra la familia y hay más adultos. Antes tienes que
+						<a class="text-amber-500 hover:underline" href="?seccion=familia#administracion"
+							>pasarle la administración a uno de ellos</a
+						>.
+					</p>
+				{:else}
+					<p class="mb-4 text-sm text-zinc-400">
+						Conservas tu cuenta y pasas a tu propia familia, con tus viajes, paseos, notas, fotos y
+						medicación, y una copia de lo que compartes. Dejas de ver todo lo demás de esta familia,
+						como los gastos, la nevera y las recetas, y la casa.
+					</p>
+					<ConfirmForm
+						action="?seccion={tab}&/leaveFamily"
+						label="Salir de la familia"
+						question="¿Salir de la familia? Para volver, tendrían que invitarte."
+						yes="Sí, salir"
+						class={secondary}
+					/>
+				{/if}
+				{#if form && 'leaveProblem' in form}
+					<p class="mt-3 text-sm text-red-400">{form.leaveProblem}</p>
+				{/if}
+			</section>
+		{/if}
+
+		{#if data.deletion}
+			<section class={section} id="eliminar-cuenta">
+				<h2 class="mb-1 font-semibold">Eliminar mi cuenta</h2>
+				{#if data.deletion.kind === 'handOverFirst'}
+					<p class="text-sm text-zinc-400">
+						Eres quien administra la familia y hay más adultos. Antes tienes que
+						<a class="text-amber-500 hover:underline" href="?seccion=familia#administracion"
+							>pasarle la administración a uno de ellos</a
+						>.
+					</p>
+				{:else}
+					<p class="mb-4 text-sm text-zinc-400">
+						{#if data.deletion.kind === 'lastAdult'}
+							Eres el único adulto: se borraría también toda la familia{data.deletion.kids.length
+								? `, y las cuentas de ${data.deletion.kids.join(', ')}`
+								: ''}.
+						{:else}
+							Se borra lo tuyo, y lo que compartes sigue en la familia.
+						{/if}
+						Te mandamos un correo con un enlace, y allí se ve todo lo que se pierde y se confirma. No
+						se borra nada todavía.
+					</p>
+					{#if form && 'deletionAsked' in form}
+						<p class="text-sm text-green-400">✓ Mira tu correo. El enlace dura 24 horas.</p>
+					{:else}
+						<form method="post" action="?seccion={tab}&/requestDeletion" use:enhance>
+							<button class={secondary}>Eliminar mi cuenta</button>
+						</form>
+					{/if}
+				{/if}
+				{#if form && 'deletionProblem' in form}
+					<p class="mt-3 text-sm text-red-400">{form.deletionProblem}</p>
+				{/if}
+			</section>
+		{/if}
 	{/if}
 </div>
