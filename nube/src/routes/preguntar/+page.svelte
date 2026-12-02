@@ -17,5 +17,5 @@
 		Preguntar<GuideLink page="preguntar" label="Preguntar" />
 	</h1>
 	<PreguntarTabs />
-	<Chat messages={data.messages} toBuy={data.toBuy} hasAi={data.hasAi} />
+	<Chat messages={data.messages} toBuy={data.toBuy} />
 </div>

@@ -34,7 +34,6 @@
 		<Chat
 			messages={data.messages}
 			toBuy={data.toBuy}
-			hasAi={data.hasAi}
 			path={page.url.pathname + page.url.search}
 			compact
 		>

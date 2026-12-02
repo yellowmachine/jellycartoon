@@ -6,12 +6,15 @@ import { NoFamily, withFamily } from '#lib/server/family.ts';
 import { gameSource, house, musicSource } from '#lib/server/db/schema.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { satelliteVoiceOf } from '#lib/server/voice/satellite-voice.ts';
-import { aiBlockOf, familySections } from '#lib/server/family-settings.ts';
-import { canReadReceipts } from '#lib/server/expenses/receipt.ts';
+import { aiStateOf, familySections } from '#lib/server/family-settings.ts';
+import type { AiState } from '#lib/ai-state.ts';
 import { isServiceAdmin } from '#lib/server/invitations.ts';
 import { isGuardian } from '#lib/server/kid-login.ts';
 import { prayerModeOn } from '#lib/server/prayers.ts';
 import { callButtons } from '#lib/server/call-buttons.ts';
+
+/** No AI to show: not in, no family, or a child. */
+const NO_AI: AiState = { status: 'sin-clave' };
 
 /** Who is in, and their family: null if their account is in none. */
 export const load: LayoutServerLoad = async ({ locals }) => {
@@ -21,7 +24,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			family: null,
 			webUrl: null,
 			hasHouse: false,
-			receipts: false,
+			ai: NO_AI,
 			spendLine: false,
 			theme: DEFAULT_THEME,
 			guardian: false,
@@ -74,12 +77,15 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		const sections = await familySections(k);
 		/** The word of all the family's devices (Ajustes): none, each chooses. */
 		const { wakeWord } = await satelliteVoiceOf(k);
-		/** A receipt's photo from the bar (Gastos): with the family's AI to read it. */
-		const receipts = !found.kid && (await canReadReceipts(k));
+		/**
+		 * The family's AI (lib/ai-state.ts): what needs it, hidden or said (ConIa.svelte), instead of
+		 * failing when used. A child, none: nothing of it is theirs.
+		 */
+		const ai = found.kid ? NO_AI : await aiStateOf(k);
 		/** An adult who lets children in (#303): asked on any page, and «Pasar a…» in the menu. */
 		const guardian = !found.kid && (await isGuardian(k));
 		/** The family's AI stopped (ai-block.ts): the banner, with «Ya he recargado», for who runs it. */
-		const aiBlocked = found.admin ? await aiBlockOf(k) : null;
+		const aiBlocked = found.admin && ai.status === 'parada' ? ai.why : null;
 		/** «Botón de llamar siempre a mano» (#330): null, off; on, who it calls. */
 		const callButton = await callButtons.of(locals.user.id);
 		/** jellycartoon's own address, for the bar's sections of the house (nav.ts). */
@@ -89,13 +95,13 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			webUrl: found.webUrl,
 			/** A house connected (Ajustes): without one, the bar shows nothing of it (nav.ts). */
 			hasHouse: found.hasHouse,
-			receipts,
-			/** The AI's spending under the header (#193): who asked, with the family's key (as receipts). */
-			spendLine: found.spendLine && receipts,
+			ai,
+			/** The AI's spending under the header (#193): who asked, with the family's key. */
+			spendLine: found.spendLine && ai.status !== 'sin-clave',
 			/** Their colours (Ajustes), painted from the server: no flash of the default. */
 			theme: found.theme,
 			guardian,
-			aiBlocked: aiBlocked && { why: aiBlocked.why, at: aiBlocked.at.toISOString() },
+			aiBlocked: aiBlocked && { why: aiBlocked },
 			callButton
 		};
 	} catch (error) {
@@ -105,7 +111,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 				family: null,
 				webUrl: null,
 				hasHouse: false,
-				receipts: false,
+				ai: NO_AI,
 				spendLine: false,
 				theme: DEFAULT_THEME,
 				guardian: false,

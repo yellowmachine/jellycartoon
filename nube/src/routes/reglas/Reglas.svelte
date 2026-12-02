@@ -5,6 +5,9 @@
 	import { cost } from 'comun/ai-spend.ts';
 	import { addDays, localDay } from 'comun/agenda.ts';
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
+	import ConIa from '#lib/components/ConIa.svelte';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { field, section, select, secondary } from '#lib/styles.ts';
 	import type { PageData, ActionData } from './$types';
 	import type { Outcome } from '#lib/server/rule-sim.ts';
@@ -26,6 +29,8 @@
 	 * «y si…» cambia lo que haya entonces (el tiempo, un viaje, las tomas, algo dicho).
 	 */
 	let { data, form, tab }: { data: PageData; form: ActionData; tab: string } = $props();
+	/** The family's AI (lib/ai-state.ts): without it, only the ready-made rules and deleting. */
+	const ai = $derived(aiReady(page.data.ai));
 
 	let editing = $state<number | null>(null);
 	/** «Probar»'s answer, under its rule. */
@@ -127,9 +132,13 @@
 						>
 							<input type="hidden" name="id" value={r.id} />
 							<textarea name="text" rows="2" maxlength="500" class={field}>{r.said}</textarea>
-							<p class="text-xs text-zinc-500">La IA la vuelve a entender al guardar.</p>
+							<p class="text-xs text-zinc-500">
+								{ai
+									? 'La IA la vuelve a entender al guardar.'
+									: 'Cambiarla la tiene que entender la IA de la familia, que ahora no está: solo se puede borrar.'}
+							</p>
 							<div class="flex flex-wrap items-center gap-2">
-								<button class={secondary}>Guardar</button>
+								{#if ai}<button class={secondary}>Guardar</button>{/if}
 								<button type="button" class={secondary} onclick={() => (editing = null)}
 									>Cancelar</button
 								>
@@ -231,39 +240,41 @@
 		</ul>
 	{/if}
 
-	<form
-		method="post"
-		action="?ver={tab}&/saveRule"
-		use:enhance={() => {
-			understanding = true;
-			return async ({ result, update }) => {
-				await update({ reset: result.type === 'success' });
-				understanding = false;
-			};
-		}}
-		class="flex flex-col gap-2 text-sm"
-	>
-		<textarea
-			name="text"
-			rows="2"
-			maxlength="500"
-			required
-			placeholder="Cuando vengan mis padres, si estoy de viaje, recuérdame que les diga lo de las plantas"
-			class={field}></textarea>
-		<div class="flex flex-wrap items-center gap-2">
-			<select name="whose" class={select}>
-				<option value="me">Solo mía</option>
-				<option value="house">De la casa</option>
-			</select>
-			<button class={secondary}>Crear la regla</button>
-			{#if form && 'saved' in form && form.saved === 'rule' && 'ruleId' in form}
-				<Guardado class="text-amber-400">✓ Entendida</Guardado>
+	<ConIa para="crear una regla con tus palabras (las reglas listas de arriba funcionan sin ella)">
+		<form
+			method="post"
+			action="?ver={tab}&/saveRule"
+			use:enhance={() => {
+				understanding = true;
+				return async ({ result, update }) => {
+					await update({ reset: result.type === 'success' });
+					understanding = false;
+				};
+			}}
+			class="flex flex-col gap-2 text-sm"
+		>
+			<textarea
+				name="text"
+				rows="2"
+				maxlength="500"
+				required
+				placeholder="Cuando vengan mis padres, si estoy de viaje, recuérdame que les diga lo de las plantas"
+				class={field}></textarea>
+			<div class="flex flex-wrap items-center gap-2">
+				<select name="whose" class={select}>
+					<option value="me">Solo mía</option>
+					<option value="house">De la casa</option>
+				</select>
+				<button class={secondary}>Crear la regla</button>
+				{#if form && 'saved' in form && form.saved === 'rule' && 'ruleId' in form}
+					<Guardado class="text-amber-400">✓ Entendida</Guardado>
+				{/if}
+			</div>
+			{#if problemFor(null)}
+				<p class="text-sm text-red-400">{problemFor(null)}</p>
 			{/if}
-		</div>
-		{#if problemFor(null)}
-			<p class="text-sm text-red-400">{problemFor(null)}</p>
-		{/if}
-	</form>
+		</form>
+	</ConIa>
 
 	<details class="mt-4 text-sm" open={Boolean(sim)}>
 		<summary class="cursor-pointer text-amber-400">¿Qué pasaría…?</summary>
@@ -353,13 +364,15 @@
 					</p>
 				</div>
 			</details>
-			<textarea
-				name="draft"
-				rows="2"
-				maxlength="500"
-				placeholder="Y una regla nueva, para probarla sin crearla (si quieres)"
-				class={field}>{sim?.asked.draft ?? ''}</textarea
-			>
+			{#if ai}
+				<textarea
+					name="draft"
+					rows="2"
+					maxlength="500"
+					placeholder="Y una regla nueva, para probarla sin crearla (si quieres)"
+					class={field}>{sim?.asked.draft ?? ''}</textarea
+				>
+			{/if}
 			<div class="flex flex-wrap items-center gap-2">
 				<select name="whose" value={sim?.asked.draftHouse ? 'house' : 'me'} class={select}>
 					<option value="me">Solo mía</option>
@@ -370,7 +383,7 @@
 				</button>
 			</div>
 			{#await data.ruleDraftCost then price}
-				{#if price !== null}
+				{#if price !== null && ai}
 					<p class="text-xs text-zinc-500">
 						Probar una regla nueva la tiene que entender la IA: unos {cost(price)}. Las que ya
 						tienes, gratis; lo que solo se sabe por el sentido, lo preguntas tú abajo.
@@ -402,9 +415,11 @@
 								? 'la dicen'
 								: 'las dicen'} sus palabras, solo el sentido: aquí se ha mirado solo por las palabras.
 						</p>
-						<button name="ai" value="1" class={secondary} disabled={simulating}>
-							Preguntarlo a la IA{sim.cost != null ? ` (unos ${cost(sim.cost)})` : ''}
-						</button>
+						{#if ai}
+							<button name="ai" value="1" class={secondary} disabled={simulating}>
+								Preguntarlo a la IA{sim.cost != null ? ` (unos ${cost(sim.cost)})` : ''}
+							</button>
+						{/if}
 					</div>
 				{/if}
 			{/if}

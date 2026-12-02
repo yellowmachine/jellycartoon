@@ -6,6 +6,7 @@
 	import { PLUG_KINDS } from '#lib/plugs.ts';
 	import { defaultLoad, movable, PLUG_LOADS, LEARN_DAYS, type PlugLoad } from '#lib/plug-load.ts';
 	import { page } from '$app/state';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { billDays } from 'comun/bills.ts';
 	import { smallerPhoto } from 'comun/receipt-photo.ts';
 	import { euros } from 'comun/expenses.ts';
@@ -320,7 +321,7 @@
 							>
 						{/if}
 					</legend>
-					{#if data.canRead}
+					{#if aiReady(page.data.ai)}
 						<label
 							class="inline-flex cursor-pointer items-center rounded-md bg-zinc-800 px-3 py-1.5 text-sm hover:bg-zinc-700"
 							>📷 Leer la oferta

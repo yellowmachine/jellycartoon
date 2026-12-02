@@ -3,6 +3,7 @@ import { OPENROUTER_API_KEY, OPENROUTER_MODEL } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
 import { appSetting, user } from '#lib/server/db/schema.ts';
 import { decrypt, encrypt } from '#lib/server/secret-box.ts';
+import { familyHasAiKey } from '#lib/server/family-ai-key.ts';
 
 /** Cheap, fast and knows films well; changeable in Ajustes. */
 export const DEFAULT_MODEL = 'anthropic/claude-haiku-5.5';
@@ -76,6 +77,12 @@ export async function setAppSetting(key: Key, value: string | null) {
 		.onConflictDoUpdate({ target: appSetting.key, set: { value, updatedAt: new Date() } });
 }
 
+/** Why there is no AI, said for a person: no key in the house, or none in the family's Seilide. */
+export const noKeyWords = (config: { familyKeyMissing: boolean }) =>
+	config.familyKeyMissing
+		? 'Tu familia no tiene clave de OpenRouter: quien administra la pone en Seilide, Ajustes → Conexiones'
+		: 'No hay clave de OpenRouter: ponla en Ajustes';
+
 /** The key in .env wins over the one in Ajustes, like the rest of the deploy configuration. */
 /**
  * What stands for the key when the house uses the family's, in Seilide: the requests go to its
@@ -99,8 +106,11 @@ export async function openRouterConfig() {
 	]);
 	const ownKey = OPENROUTER_API_KEY ?? panelKey;
 	const viaSeilide = Boolean(cloudUrl && cloudKey) && own !== 'on';
+	/** The family has no key in Seilide (family-ai-key.ts): no AI, as with no key at all. */
+	const familyKeyMissing = viaSeilide && !(await familyHasAiKey());
 	return {
-		apiKey: viaSeilide ? SEILIDE_KEY : ownKey,
+		apiKey: viaSeilide ? (familyKeyMissing ? null : SEILIDE_KEY) : ownKey,
+		familyKeyMissing,
 		keySource: viaSeilide
 			? ('seilide' as const)
 			: OPENROUTER_API_KEY
@@ -133,12 +143,12 @@ export async function setOpenRouterManagementKey(key: string | null) {
 
 /** The conversations about films: their model, and whether the AI may search the web. */
 export async function chatConfig() {
-	const [{ apiKey }, model, web] = await Promise.all([
+	const [{ apiKey, familyKeyMissing }, model, web] = await Promise.all([
 		openRouterConfig(),
 		get('openrouter_chat_model'),
 		get('openrouter_chat_web')
 	]);
-	return { apiKey, model: model ?? DEFAULT_CHAT_MODEL, web: web === 'true' };
+	return { apiKey, familyKeyMissing, model: model ?? DEFAULT_CHAT_MODEL, web: web === 'true' };
 }
 
 /** The scenes and the episode titles: their own model, apart from the conversations'. */

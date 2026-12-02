@@ -2441,7 +2441,7 @@ const NOT_IN_THE_CAR = new Set([
 
 /** As the AI would answer, for whoever asked: a satellite reads it aloud. */
 const SAID_NO_KEY =
-	'La familia no tiene clave de inteligencia artificial: ponla en Ajustes de Seilide, en «IA».';
+	'La familia no tiene clave de inteligencia artificial: ponla en los Ajustes de Seilide, en Conexiones, «IA».';
 
 /**
  * An order from the house, done: what the device must do, and the sentence to read aloud. `k`: the

@@ -9,6 +9,7 @@
  *   bun scripts/capturas/capturas.ts --build    (builds it again first)
  *   bun scripts/capturas/capturas.ts gastos     (only those named)
  *   bun scripts/capturas/capturas.ts --salida=/tmp/x gastos   (there, not to the site or the guide)
+ *   bun scripts/capturas/capturas.ts --salida=/tmp/x --sin-ia gastos   (a family without its AI key)
  *
  * Needs Docker, openssl and Chromium (CHROMIUM, /usr/bin/chromium without it).
  */
@@ -260,10 +261,13 @@ async function devtools(wsUrl: string) {
 }
 
 const children: Subprocess[] = [];
+const out = process.argv.find((a) => a.startsWith('--salida='))?.slice('--salida='.length) ?? null;
+/** A family without its OpenRouter key (ConIa.svelte): only to look at, never for the site. */
+const noAi = process.argv.includes('--sin-ia');
+if (noAi && !out) throw new Error('--sin-ia solo con --salida: no son las capturas de la web');
 const work = await mkdtemp(path.join(tmpdir(), 'seilide-capturas-'));
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const shots = only.length ? SHOTS.filter((s) => only.includes(s.name)) : SHOTS;
-const out = process.argv.find((a) => a.startsWith('--salida='))?.slice('--salida='.length) ?? null;
 
 try {
 	console.log('· base de datos y ficheros');
@@ -369,7 +373,8 @@ try {
 		session
 	);
 	// A key that looks like one (never used: nothing is read), for Gastos' «📷 Ticket» and «📄 Factura».
-	await post(`${APP}/ajustes?/saveOpenRouter`, { key: 'sk-or-v1-capturas-de-ejemplo' }, session);
+	if (!noAi)
+		await post(`${APP}/ajustes?/saveOpenRouter`, { key: 'sk-or-v1-capturas-de-ejemplo' }, session);
 
 	console.log('· Chromium');
 	const chromium = Bun.spawn(

@@ -30,6 +30,7 @@
 	import Guardado from 'comun/components/Guardado.svelte';
 	import { avatar, isAvatar } from 'comun/avatars.ts';
 	import { page } from '$app/state';
+	import ConIa from '#lib/components/ConIa.svelte';
 	import Colores from 'comun/components/Colores.svelte';
 	import GuardarViajes from './GuardarViajes.svelte';
 	import FuenteMusica from './FuenteMusica.svelte';
@@ -200,6 +201,7 @@
 		<MiBarra {data} {tab} />
 
 		<h2 class={group}>La voz contigo</h2>
+		<div class="mb-4"><ConIa para="hablar con la voz" /></div>
 
 		<VozCaracter {data} {form} {tab} which="mio" />
 
@@ -483,6 +485,8 @@
 		<!-- The administrator's (the rest is not theirs to change): its heading only with them. -->
 		{#if admin}
 			<h2 class={group}>La voz de la casa</h2>
+			<!-- Without the family's AI none of this sounds: said once, before all of it. -->
+			<div class="mb-4"><ConIa para="que la voz y los satélites oigan y contesten" /></div>
 
 			{#if data.voiceModel}
 				<section class={section} id="voz">

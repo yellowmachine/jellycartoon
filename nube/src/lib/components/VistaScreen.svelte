@@ -2,6 +2,8 @@
 	import type { Snippet } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { page } from '$app/state';
+	import { aiReady } from '#lib/ai-state.ts';
+	import ConIa from '#lib/components/ConIa.svelte';
 	import { music } from 'comun/music-player.svelte.ts';
 	import AlarmBanner from 'comun/components/AlarmBanner.svelte';
 	import MusicBar from 'comun/components/MusicBar.svelte';
@@ -109,7 +111,12 @@
 			<TimerBar />
 			<HouseTimers />
 		</div>
-		<VoicePanel kitchen />
+		<!-- Speaking, only with the family's AI (lib/ai-state.ts); without, said why. -->
+		{#if aiReady(page.data.ai)}
+			<VoicePanel kitchen />
+		{:else}
+			<div class="p-4"><ConIa para="hablar con la voz" /></div>
+		{/if}
 	</aside>
 
 	<!-- The tabs, always at the top of the screen (on a wide one, over the right 60 %). -->

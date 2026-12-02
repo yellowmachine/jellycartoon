@@ -6,6 +6,8 @@ mock.module('#lib/server/app-settings.ts', () => ({
 	SEILIDE_KEY: 'seilide',
 	openRouterConfig: async () => ({ apiKey: 'k', model: 'anthropic/claude-haiku-5.5' }),
 	openRouterManagementKey: async () => null,
+	noKeyWords: (c: { familyKeyMissing: boolean }) =>
+		c.familyKeyMissing ? 'Tu familia no tiene clave' : 'No hay clave',
 	getAppSetting: async (key: string) => settings.get(key) ?? null,
 	setAppSetting: async (key: string, value: string | null) =>
 		void (value === null ? settings.delete(key) : settings.set(key, value))
@@ -134,6 +136,18 @@ describe('completeJson', () => {
 			schema: {},
 			maxTokens
 		});
+
+	test('Seilide saying the family has no key: said so, and not taken for no credit', async () => {
+		globalThis.fetch = (async () =>
+			Response.json(
+				{
+					error: { message: 'Tu familia no tiene clave de OpenRouter: ponla en Ajustes de Seilide' }
+				},
+				{ status: 403 }
+			)) as unknown as typeof fetch;
+		await expect(ask()).rejects.toThrow('Tu familia no tiene clave');
+		expect(await creditRunOutAt()).toBeNull();
+	});
 
 	test('limits the answer, so the key is not asked for credit for the longest one', async () => {
 		let sent: RequestInit | undefined;

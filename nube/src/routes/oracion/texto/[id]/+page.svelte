@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import ConIa from '#lib/components/ConIa.svelte';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import TryVoice from '#lib/components/TryVoice.svelte';
@@ -17,6 +20,8 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	/** The voices are the family's AI's (lib/ai-state.ts): without it, saved without one. */
+	const ai = $derived(aiReady(page.data.ai));
 
 	// The form starts as saved; after saving, as it is now. Only when what is saved changes: asking
 	// how the voice goes (every few seconds) does not undo what is being written.
@@ -75,6 +80,7 @@
 <div class="mx-auto max-w-3xl">
 	<a href="/oracion" class="mb-3 inline-block text-sm text-zinc-400 hover:underline">← Oración</a>
 	<h1 class="mb-4 text-2xl font-bold">{data.prayer ? 'Texto' : 'Nuevo texto'}</h1>
+	<div class="mb-4"><ConIa para="darle voz (se puede guardar sin ella)" /></div>
 
 	{#if !data.voices.length}
 		<p class="mb-4 text-sm text-zinc-400">
@@ -107,7 +113,7 @@
 					placeholder="Pega aquí la oración o la letanía. Cada línea se lee entera; una línea en blanco, un respiro."
 				></textarea>
 			</label>
-			{#if chosen && text.trim()}
+			{#if ai && chosen && text.trim()}
 				<div class={tryFirst ? 'rounded-md border border-amber-500/40 p-3' : ''}>
 					{#if tryFirst}
 						<p class="mb-2 text-sm text-amber-300">
@@ -125,10 +131,14 @@
 				</div>
 			{/if}
 			<div class="flex flex-wrap items-center gap-2">
-				<button name="generate" value="1" class={primary} disabled={!changed && !!data.prayer}
-					>Guardar y generar la voz</button
-				>
-				<button class={secondary} disabled={!changed}>Guardar sin generar</button>
+				{#if ai}
+					<button name="generate" value="1" class={primary} disabled={!changed && !!data.prayer}
+						>Guardar y generar la voz</button
+					>
+					<button class={secondary} disabled={!changed}>Guardar sin generar</button>
+				{:else}
+					<button class={primary} disabled={!changed}>Guardar</button>
+				{/if}
 				{#if form && 'saved' in form && !changed}<span class="text-sm text-emerald-400"
 						>Guardado</span
 					>{/if}
@@ -157,7 +167,7 @@
 				<button class={secondary} disabled={!p.audioUrl} onclick={listen}
 					><MediaIcon name="play" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Escuchar</button
 				>>
-				{#if p.status !== 'generando' && !changed}
+				{#if ai && p.status !== 'generando' && !changed}
 					<form method="post" action="?/generate" use:enhance>
 						<button class={secondary}>{p.audioUrl ? 'Regenerar' : 'Generar'}</button>
 					</form>

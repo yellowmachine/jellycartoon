@@ -1,7 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { AGE_BANDS, MAX_QUESTIONS, ageBand, checkRules } from 'comun/homework.ts';
-import { openRouterKey } from '#lib/server/family-settings.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import {
 	NoAi,
@@ -42,7 +41,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		chosen: chosen?.id ?? null,
 		watched,
 		houseProblem,
-		ai: Boolean(await openRouterKey(k)),
 		bands: AGE_BANDS.map((b) => ({ id: b.id, label: b.label, questions: b.questions })),
 		homework: list.map((h) => ({
 			id: h.id,

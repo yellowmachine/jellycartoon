@@ -71,7 +71,7 @@ export function measureMissing(familyId: string, products: ProductToMeasure[]): 
 			if (!apiKey) {
 				lastProblem.set(
 					familyId,
-					'Para leer las medidas hace falta la clave de OpenRouter (Ajustes → IA)'
+					'Para leer las medidas hace falta la clave de OpenRouter (Ajustes → Conexiones → IA)'
 				);
 				failedAt.set(familyId, Date.now());
 				return;

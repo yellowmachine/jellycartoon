@@ -152,7 +152,7 @@ export async function importRecipe(k: Kitchen, address: string) {
 	} else {
 		if (!apiKey)
 			throw new Error(
-				'Esta página no trae la receta en sus datos, y sin IA (Ajustes) no se puede leer'
+				'Esta página no trae la receta en sus datos, y sin la IA de la familia (Ajustes → Conexiones → IA) no se puede leer'
 			);
 		if (read.text.length < 200) throw new Error('En esa página no hay una receta');
 		const fromText = await readText(apiKey, read.text, read.title);

@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
+	import { aiReady } from '#lib/ai-state.ts';
+	import ConIa from '#lib/components/ConIa.svelte';
 	import { refreshAll } from '$app/navigation';
 	import ExpenseTabs from '#lib/components/ExpenseTabs.svelte';
 	import GuideLink from '#lib/components/GuideLink.svelte';
@@ -138,7 +141,9 @@
 			: ''}.
 	</p>
 
-	{#if data.estimating || data.pending.products || data.problem}
+	{#if !aiReady(page.data.ai) && data.pending.products}
+		<div class="mb-4"><ConIa para="estimar las calorías de los productos que faltan" /></div>
+	{:else if data.estimating || data.pending.products || data.problem}
 		<p
 			class={[
 				'mb-4 rounded-md px-3 py-2 text-sm',

@@ -197,6 +197,8 @@ export const load: PageServerLoad = async ({ locals, cookies, url, request }) =>
 						: null,
 			/** The family's key in Seilide can be used (connected), and whether there is one of its own. */
 			canUseSeilide: config.canUseSeilide,
+			/** With the family's key, there is none in Seilide: the house has no AI until it is put. */
+			familyKeyMissing: config.familyKeyMissing,
 			hasOwnKey: config.hasOwnKey,
 			/** Only whether there is one: it never leaves the server. */
 			hasManagementKey: Boolean(await openRouterManagementKey()),

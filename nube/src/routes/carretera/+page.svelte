@@ -2,6 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { beforeNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { aiReady } from '#lib/ai-state.ts';
 	import { SvelteSet } from 'svelte/reactivity';
 	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import MicButton from '#lib/components/MicButton.svelte';
@@ -73,6 +74,8 @@
 	 */
 
 	let { data }: PageProps = $props();
+	/** Speaking and the receipt's photo, only with the family's AI (lib/ai-state.ts). */
+	const ai = $derived(aiReady(page.data.ai));
 
 	type Tab =
 		'radio' | 'musica' | 'listas' | 'podcasts' | 'ruta' | 'mas' | 'llamar' | 'dj' | 'mensajes';
@@ -996,7 +999,7 @@
 	$effect(() => {
 		// During a call (#330), with the echo cancelled, so that the other's voice does not wake it: to
 		// answer it while it rings, and to hang up («cuelga»).
-		wakeWord.want(wakeWord.on.carretera, tel.busy);
+		wakeWord.want(ai && wakeWord.on.carretera, tel.busy);
 		return () => wakeWord.want(false);
 	});
 
@@ -2160,46 +2163,48 @@ home. -->
 									>
 								</span>
 							</button>
-							<!-- The wake word, on this tablet: off until turned on. -->
-							<div class="flex flex-col gap-2">
-								<button
-									class={[
-										tile,
-										'w-full',
-										wakeWord.on.carretera
-											? 'border-amber-400 bg-amber-500/15'
-											: 'border-zinc-50/10 bg-zinc-900'
-									]}
-									aria-pressed={wakeWord.on.carretera}
-									onclick={() => wakeWord.set('carretera', !wakeWord.on.carretera)}
-								>
-									<span class="min-w-0">
-										<span class="block text-xl font-semibold"
-											>Decir «{WAKE_WORDS[wakeWord.word]}»</span
-										>
-										<span class="block text-base text-zinc-400"
-											>{wakeWord.on.carretera
-												? 'Sí: se le habla sin tocar la pantalla'
-												: 'No: solo con el micrófono'}</span
-										>
-									</span>
-								</button>
-								{#if wakeWord.on.carretera && !wakeWord.familyWord}
-									<select
-										class="rounded-xl border-zinc-700 bg-zinc-900 py-3 text-lg text-zinc-200"
-										aria-label="Palabra"
-										value={wakeWord.word}
-										onchange={(e) => {
-											const word = e.currentTarget.value;
-											if (isWakeWord(word)) wakeWord.setWord(word);
-										}}
+							<!-- The wake word, on this tablet: off until turned on; only with the family's AI. -->
+							{#if ai}
+								<div class="flex flex-col gap-2">
+									<button
+										class={[
+											tile,
+											'w-full',
+											wakeWord.on.carretera
+												? 'border-amber-400 bg-amber-500/15'
+												: 'border-zinc-50/10 bg-zinc-900'
+										]}
+										aria-pressed={wakeWord.on.carretera}
+										onclick={() => wakeWord.set('carretera', !wakeWord.on.carretera)}
 									>
-										{#each Object.entries(WAKE_WORDS) as [model, name] (model)}
-											<option value={model}>{name}</option>
-										{/each}
-									</select>
-								{/if}
-							</div>
+										<span class="min-w-0">
+											<span class="block text-xl font-semibold"
+												>Decir «{WAKE_WORDS[wakeWord.word]}»</span
+											>
+											<span class="block text-base text-zinc-400"
+												>{wakeWord.on.carretera
+													? 'Sí: se le habla sin tocar la pantalla'
+													: 'No: solo con el micrófono'}</span
+											>
+										</span>
+									</button>
+									{#if wakeWord.on.carretera && !wakeWord.familyWord}
+										<select
+											class="rounded-xl border-zinc-700 bg-zinc-900 py-3 text-lg text-zinc-200"
+											aria-label="Palabra"
+											value={wakeWord.word}
+											onchange={(e) => {
+												const word = e.currentTarget.value;
+												if (isWakeWord(word)) wakeWord.setWord(word);
+											}}
+										>
+											{#each Object.entries(WAKE_WORDS) as [model, name] (model)}
+												<option value={model}>{name}</option>
+											{/each}
+										</select>
+									{/if}
+								</div>
+							{/if}
 							<!-- Its page in the family's guide (#495), in another tab: parked, with time to read. -->
 							<a
 								href="https://docs.seilide.app/guia/carretera/"
@@ -2339,10 +2344,12 @@ home. -->
 						onclick={() => changeCarVolume(-CAR_VOLUME_STEP)}>−</button
 					>
 				</div>
-				{@render mic(
-					'h-20 w-20 sm:h-24 sm:w-24 short:h-16 short:w-16',
-					'h-10 w-10 sm:h-12 sm:w-12 short:h-9 short:w-9'
-				)}
+				{#if ai}
+					{@render mic(
+						'h-20 w-20 sm:h-24 sm:w-24 short:h-16 short:w-16',
+						'h-10 w-10 sm:h-12 sm:w-12 short:h-9 short:w-9'
+					)}
+				{/if}
 			</div>
 		</div>
 	</div>
@@ -2353,6 +2360,7 @@ home. -->
 			position={here}
 			onclose={() => (fueling = false)}
 			urls={{ read: '/gastos/leer', save: '/api/gastos/gasolina' }}
+			canRead={ai}
 		/>
 	{/if}
 

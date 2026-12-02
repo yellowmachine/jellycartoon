@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { AI_KEY_WORDS } from '#lib/ai-state.ts';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile as readLocal, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -337,6 +338,13 @@ export async function tryVoice(
 	return inTurn(familyId, async () => toOpus((await readAloud(apiKey, text, voice)).wav));
 }
 
+/** Why no voice can be recorded now, said for a person; null, it can. */
+export function cannotGenerate(apiKey: string | null): string | null {
+	if (!storageReady) return 'No hay dónde guardar la voz (falta el almacenamiento de ficheros).';
+	if (!apiKey) return `Falta la clave de OpenRouter de la familia (${AI_KEY_WORDS}).`;
+	return null;
+}
+
 /**
  * Starts recording it with the family's key, in the background (its state says how it goes); a
  * reason, said for a person, if it cannot start.
@@ -346,8 +354,8 @@ export async function generatePrayer(
 	id: number,
 	apiKey: string | null
 ): Promise<string | null> {
-	if (!storageReady) return 'No hay dónde guardar la voz (falta el almacenamiento de ficheros).';
-	if (!apiKey) return 'Falta la clave de OpenRouter de la familia (Ajustes → Familia).';
+	const cannot = cannotGenerate(apiKey);
+	if (cannot || !apiKey) return cannot;
 	const [started] = await k.run((tx) =>
 		tx
 			.update(prayer)

@@ -49,11 +49,6 @@ async function knownStores(k: Kitchen) {
 	return rows.map((r) => r.store);
 }
 
-/** Whether the family's receipts can be read: with its OpenRouter key (Ajustes → IA). */
-export async function canReadReceipts(k: Kitchen) {
-	return Boolean(await openRouterKey(k));
-}
-
 export async function readReceipt(k: Kitchen, image: Buffer): Promise<ExpenseDraft> {
 	const prompt = receiptPrompt(await knownStores(k).catch(() => []));
 	const answer = await read(k, {
@@ -238,7 +233,7 @@ async function read(k: Kitchen, reading: Reading) {
 	const apiKey = await openRouterKey(k);
 	if (!apiKey)
 		throw new Error(
-			'Para leer tickets y facturas hace falta la clave de OpenRouter (Ajustes → IA)'
+			'Para leer tickets y facturas hace falta la clave de OpenRouter (Ajustes → Conexiones → IA)'
 		);
 	return completeJson<unknown>({
 		apiKey,

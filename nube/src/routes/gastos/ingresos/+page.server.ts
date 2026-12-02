@@ -4,7 +4,6 @@ import { addMonths, monthOf, parseEuros } from 'comun/expenses.ts';
 import { parseIncomeInput, parseRecurringIncome } from 'comun/income.ts';
 import { kitchenOf, today } from '#lib/server/fridge.ts';
 import { addDueRecurring, monthTotal } from '#lib/server/expenses/expenses.ts';
-import { canReadReceipts } from '#lib/server/expenses/receipt.ts';
 import {
 	addDueRecurringIncome,
 	addIncome,
@@ -33,10 +32,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const month =
 		asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked <= current ? asked : current;
 	await Promise.all([addDueRecurring(k), addDueRecurringIncome(k, today())]);
-	const [incomes, spent, canRead, recurring] = await Promise.all([
+	const [incomes, spent, recurring] = await Promise.all([
 		monthIncome(k, month),
 		monthTotal(k, month),
-		canReadReceipts(k),
 		recurringIncomes(k)
 	]);
 	return {
@@ -44,7 +42,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		current,
 		incomes,
 		spent,
-		canRead,
 		recurring,
 		today: today(),
 		previousMonth: addMonths(month, -1)

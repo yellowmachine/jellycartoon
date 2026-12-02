@@ -127,7 +127,8 @@
 
 	/** A light offer, from its site or its text: first, to calculate it with the bills. */
 	const lightOffer = $derived(
-		(data.ai && pageText !== null && looksLikeLightOffer(host, pageText)) || data.lightCompany
+		(data.canAnalyze && pageText !== null && looksLikeLightOffer(host, pageText)) ||
+			data.lightCompany
 	);
 	let readingOffer = $state(false);
 </script>
@@ -223,7 +224,7 @@
 					class="{field} py-1 text-sm"
 				/>
 			</div>
-			{#if data.ai && pageText}
+			{#if data.canAnalyze && pageText}
 				<form method="post" action="?/analyze" use:enhance={analyze} class="mt-3">
 					<input type="hidden" name="pagina" value={pageText} />
 					<button class={price ? secondary : primary} disabled={analyzing || Boolean(kept)}
@@ -249,7 +250,7 @@
 			<h2 class="flex items-center gap-2 font-semibold">
 				<SectionIcon name="enchufes" class="h-6 w-6" />Es una oferta de luz
 			</h2>
-			{#if data.ai && pageText}
+			{#if data.canAnalyze && pageText}
 				<form
 					method="post"
 					action="?/offer"

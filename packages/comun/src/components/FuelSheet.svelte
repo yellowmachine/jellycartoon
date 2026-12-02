@@ -17,18 +17,20 @@ as «Gasolina»: typed, named after where we are (GPS); read, as the receipt say
 		 * in the cloud, there.
 		 */
 		urls?: { read: string; save: string };
+		/** The receipt's photo can be read: with the family's AI. Without, only typed. */
+		canRead: boolean;
 	}
 </script>
 
 <script lang="ts">
-	import { page } from '$app/state';
 	import { euros, parseEuros, type ExpenseDraft, type ExpenseLine } from 'comun/expenses.ts';
 	import { smallerPhoto } from 'comun/receipt-photo.ts';
 
 	let {
 		position,
 		onclose,
-		urls = { read: '/api/gastos/leer', save: '/api/gastos/gasolina' }
+		urls = { read: '/api/gastos/leer', save: '/api/gastos/gasolina' },
+		canRead
 	}: FuelSheetProps = $props();
 
 	/** As written in the box, «50,30». */
@@ -121,7 +123,7 @@ as «Gasolina»: typed, named after where we are (GPS); read, as the receipt say
 					class="{button} bg-amber-500 text-black"
 					disabled={saving || reading || !amount.trim()}>{saving ? 'Guardando…' : 'Guardar'}</button
 				>
-				{#if page.data.receipts && !read}
+				{#if canRead && !read}
 					<label class={[button, 'cursor-pointer bg-zinc-800', reading && 'opacity-60']}>
 						{reading ? 'Leyendo el ticket…' : '📷 Ticket'}
 						<input

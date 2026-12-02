@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { goto, refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import ConIa from '#lib/components/ConIa.svelte';
+	import { aiReady } from '#lib/ai-state.ts';
 	import BarsBlock from '#lib/components/BarsBlock.svelte';
 	import { tick, type Snippet } from 'svelte';
 	import Caracol from '#lib/components/Caracol.svelte';
@@ -26,7 +29,6 @@
 	let {
 		messages: initial,
 		toBuy: initialToBuy,
-		hasAi,
 		path = null,
 		compact = false,
 		over,
@@ -34,7 +36,6 @@
 	}: {
 		messages: ChatMessage[];
 		toBuy: string[];
-		hasAi: boolean;
 		path?: string | null;
 		/** The panel: smaller, and its examples shorter. */
 		compact?: boolean;
@@ -141,11 +142,8 @@
 		{/if}
 	</header>
 
-	{#if !hasAi}
-		<p class="rounded-lg bg-zinc-900 p-4 text-zinc-300">
-			Para preguntar hace falta la clave de IA de la familia: quien administra la pone en
-			<a href="/ajustes" class="text-amber-400 hover:underline">Ajustes</a>.
-		</p>
+	{#if !aiReady(page.data.ai)}
+		<ConIa para="preguntar" />
 	{:else}
 		{#if !messages.length && !pending}
 			<div class="mb-6 text-zinc-400">

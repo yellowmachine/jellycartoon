@@ -136,7 +136,8 @@ interface Readable {
  */
 export async function proposeHomework(k: Kitchen, asker: Asker, request: HomeworkRequest) {
 	const apiKey = await openRouterKey(k);
-	if (!apiKey) throw new NoAi('La familia no tiene clave de IA: ponla en Ajustes → Familia');
+	if (!apiKey)
+		throw new NoAi('La familia no tiene clave de IA: ponla en Ajustes → Conexiones → IA');
 	const { titulo, capitulos: episodes } = await askHouse<{ titulo: string; capitulos: Readable[] }>(
 		asker.userId,
 		asker.email,
