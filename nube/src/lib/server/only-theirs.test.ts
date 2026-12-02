@@ -96,6 +96,11 @@ beforeAll(async () => {
 		onlyTheirs('t_shared_theirs', userId, { alsoSeen: sql.raw('shared') })
 	);
 	await makeTable('t_inbox', onlyTheirs('t_inbox_theirs', userId, { othersMayAdd: true }));
+	// `shared` here as «not private»: a planned trip, private or not.
+	await makeTable(
+		't_trip',
+		onlyTheirs('t_trip_theirs', userId, { privateWhen: sql.raw('not shared') })
+	);
 });
 
 describe('onlyTheirs', () => {
@@ -171,6 +176,22 @@ describe('onlyTheirs', () => {
 				tx.execute(sql`insert into t_inbox (family_id, user_id) values ('B', 'berta')`)
 			)
 		).rejects.toThrow();
+	});
+	test('privateWhen: what is not private, the whole family’s for all; the private, theirs', async () => {
+		expect(await withFamily('alberto', (tx) => who(tx, 't_trip'))).toEqual([
+			'ana+',
+			'alberto',
+			'casa'
+		]);
+		// Nor made private, being another's.
+		await expect(
+			withFamily('alberto', (tx) =>
+				tx.execute(sql`update t_trip set shared = false where user_id = 'ana'`)
+			)
+		).rejects.toThrow();
+		// What is the family's, changed and deleted by anyone of it; the private, by no one else.
+		await withFamily('alberto', (tx) => tx.execute(sql`delete from t_trip where user_id = 'ana'`));
+		expect(await withFamily('ana', (tx) => who(tx, 't_trip'))).toEqual(['ana', 'casa']);
 	});
 });
 

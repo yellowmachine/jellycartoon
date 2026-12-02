@@ -14,7 +14,7 @@ import {
 	session,
 	user
 } from './db/schema.ts';
-import { familyOnlyScope, familyScope, NoFamily } from './family-scope.ts';
+import { familyOnlyScope, familyScope, NoFamily, wholeFamilyScope } from './family-scope.ts';
 import type { Kitchen } from './fridge.ts';
 
 /**
@@ -27,7 +27,12 @@ const withFamily = familyScope(db, { role: 'app_user' });
 const asFamily = familyOnlyScope(db, { role: 'app_user' });
 mock.module('#lib/server/db/index.ts', () => ({ db }));
 // The whole module, as kids.test.ts's: a mock is the process's, whichever test runs first.
-mock.module('#lib/server/family.ts', () => ({ withFamily, asFamily, NoFamily }));
+mock.module('#lib/server/family.ts', () => ({
+	withFamily,
+	asFamily,
+	asWholeFamily: wholeFamilyScope(db, { role: 'app_user' }),
+	NoFamily
+}));
 mock.module('#lib/server/family-secret.ts', () => ({
 	kmsOn: true,
 	sealFor: async (_: string, text: string) => text,

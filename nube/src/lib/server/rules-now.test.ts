@@ -6,10 +6,9 @@ import { sql } from 'drizzle-orm';
 import { localDay, localTime } from 'comun/agenda.ts';
 import * as schema from './db/schema.ts';
 import { family, rule, user } from './db/schema.ts';
-import { familyOnlyScope } from './family-scope.ts';
-import type { Kitchen } from './fridge.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import { minutesOf, momentOf } from './rule-check.ts';
+import { testKitchens } from './test-kitchens.ts';
 
 /**
  * «Ahora mismo» (#666) on a real Postgres (PGlite) as the app's role: what a rule deduced and still
@@ -18,12 +17,7 @@ import { minutesOf, momentOf } from './rule-check.ts';
  */
 
 const db = drizzle(new PGlite(), { schema });
-const asFamily = familyOnlyScope(db, { role: 'app_user' });
-const kitchen = (familyId: string, userId: string | null): Kitchen => ({
-	familyId,
-	userId,
-	run: (fn) => asFamily(familyId, fn)
-});
+const { kitchen, wholeFamily } = testKitchens(db);
 
 type Fact = {
 	id: number;
@@ -61,6 +55,7 @@ mock.module('#lib/server/fridge.ts', () => ({
 	// calories.ts's (#562), unused here.
 	dayOf: (d: Date) => d.toISOString().slice(0, 10),
 	houseKitchen: (familyId: string) => kitchen(familyId, null),
+	wholeFamilyKitchen: (familyId: string) => wholeFamily(familyId),
 	kitchenOf: async (userId: string) => kitchen('A', userId),
 	fridgeState: async () => ({ notes: [], list: { items: [] } })
 }));

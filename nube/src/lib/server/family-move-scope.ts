@@ -240,11 +240,14 @@ async function pick(tx: AnyDb, userId: string): Promise<Picked> {
 					plannedTripPerson.personId,
 					personId
 				);
-	// Private: only its maker's, whoever is on it: theirs go, another's are not theirs to see.
+	// Private: only its maker's, whoever is on it: theirs go, another's are not theirs to see. Which
+	// are another's, Postgres says only to the whole family (#682): for this, and only their ids.
+	await tx.execute(sql`select set_config('app.whole_family', 'true', true)`);
 	const privates = await tx
 		.select({ id: plannedTrip.id, userId: plannedTrip.userId })
 		.from(plannedTrip)
 		.where(eq(plannedTrip.private, true));
+	await tx.execute(sql`select set_config('app.whole_family', '', true)`);
 	const isHidden = new Set(privates.filter((t) => t.userId !== userId).map((t) => t.id));
 	const trips = {
 		only: [

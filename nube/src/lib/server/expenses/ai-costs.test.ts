@@ -24,6 +24,7 @@ const k: Kitchen = {
 // Bun's module mocks are the whole run's: the same as search.test.ts's.
 mock.module('#lib/server/fridge.ts', () => ({
 	houseKitchen: () => k,
+	wholeFamilyKitchen: () => k,
 	today: localDay, // chat.test.ts's, unused here: a mock's names are fixed by the first one.
 	toBuy: async () => [],
 	addItems: async () => []

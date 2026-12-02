@@ -24,6 +24,9 @@ mock.module('#lib/server/family.ts', () => ({
 	asFamily: () => {
 		throw new Error('Sin familia en esta prueba');
 	},
+	asWholeFamily: () => {
+		throw new Error('Sin familia en esta prueba');
+	},
 	withFamily: () => {
 		throw new Error('Sin familia en esta prueba');
 	}

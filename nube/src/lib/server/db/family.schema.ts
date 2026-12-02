@@ -52,14 +52,21 @@ export const wholeFamily = sql`current_setting('app.whole_family', true) = 'true
  * house's rows (no person) and the clock's jobs. Restrictive, so it goes with `familyRows` by AND:
  * their family's, and theirs. One policy per command, as reading may be wider than changing:
  * `alsoSeen`, who else may read it (a note shared with the house), never change nor delete it;
- * `othersMayAdd`, the family may leave rows for someone (a message for Ana), never read theirs.
+ * `othersMayAdd`, the family may leave rows for someone (a message for Ana), never read theirs;
+ * `privateWhen`, only the rows that hold it are theirs, the rest the whole family's for all (a
+ * planned trip, private or not).
  */
 export const onlyTheirs = (
 	name: string,
 	userId: unknown,
-	{ alsoSeen, othersMayAdd = false }: { alsoSeen?: SQL; othersMayAdd?: boolean } = {}
+	{
+		alsoSeen,
+		othersMayAdd = false,
+		privateWhen
+	}: { alsoSeen?: SQL; othersMayAdd?: boolean; privateWhen?: SQL } = {}
 ) => {
-	const theirs = sql`(${userId} is null or ${userId} = ${currentUser} or ${wholeFamily})`;
+	const own = sql`${userId} is null or ${userId} = ${currentUser} or ${wholeFamily}`;
+	const theirs = privateWhen ? sql`(not (${privateWhen}) or ${own})` : sql`(${own})`;
 	return [
 		pgPolicy(`${name}_reads`, {
 			as: 'restrictive',

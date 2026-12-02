@@ -13,7 +13,13 @@ import { familyPlace, openRouterKey } from '#lib/server/family-settings.ts';
 import { familyHasHouse, sendHouse } from '#lib/server/house.ts';
 import { dosesFor, listMedication } from '#lib/server/medication.ts';
 import { hoursAhead, type HourAhead } from 'comun/weather.ts';
-import { fridgeState, houseKitchen, kitchenOf, type Kitchen } from '#lib/server/fridge.ts';
+import {
+	fridgeState,
+	houseKitchen,
+	type Kitchen,
+	kitchenOf,
+	wholeFamilyKitchen
+} from '#lib/server/fridge.ts';
 import { keepQuietly, tell } from '#lib/server/inbox.ts';
 import { bySatellite, heldRuleIds } from '#lib/server/plugs/held-rules.ts';
 import type { RuleDone } from 'comun/plug-rules.ts';
@@ -1066,7 +1072,7 @@ export async function onEvent(
 	if (kind === 'compra') return bought ? onPurchase(k, text, bought) : undefined;
 	if (kind === 'enchufe') return plug ? onPlug(k, plug) : undefined;
 	if (kind === 'lugar') return place ? onPlace(k, place) : undefined;
-	const rules = (await allRules(houseKitchen(k.familyId))).filter(
+	const rules = (await allRules(wholeFamilyKitchen(k.familyId))).filter(
 		(r) => !r.paused && r.spec.when.kind === kind && waitsFor(r, kind, ownerId)
 	);
 	const w = worldNow(k.familyId);
@@ -1092,7 +1098,7 @@ export async function onEvent(
  * it (not once per line), if any of its lines is what it waits for, with them in why.
  */
 async function onPurchase(k: Kitchen, store: string, bought: Bought) {
-	const rules = (await allRules(houseKitchen(k.familyId))).filter(
+	const rules = (await allRules(wholeFamilyKitchen(k.familyId))).filter(
 		(r) => !r.paused && r.spec.when.kind === 'compra'
 	);
 	if (!rules.length) return;
@@ -1117,7 +1123,7 @@ async function onPurchase(k: Kitchen, store: string, bought: Bought) {
  */
 async function onPlug(k: Kitchen, p: PlugHappened) {
 	const held = await heldRuleIds(k.familyId);
-	const rules = (await allRules(houseKitchen(k.familyId))).filter(
+	const rules = (await allRules(wholeFamilyKitchen(k.familyId))).filter(
 		(r) => !r.paused && !bySatellite(held, r.id) && plugFits(r, p)
 	);
 	if (!rules.length) return;
@@ -1130,7 +1136,7 @@ async function onPlug(k: Kitchen, p: PlugHappened) {
 
 /** Arriving at or leaving a place (#593): the person's own rules waiting for it. */
 async function onPlace(k: Kitchen, p: PlaceHappened) {
-	const rules = (await allRules(houseKitchen(k.familyId))).filter(
+	const rules = (await allRules(wholeFamilyKitchen(k.familyId))).filter(
 		(r) => !r.paused && placeFits(r, p)
 	);
 	if (!rules.length) return;
@@ -1143,7 +1149,7 @@ async function onPlace(k: Kitchen, p: PlaceHappened) {
 
 /** An event of the Agenda marked as done (#600), for every rule that waits for it: once each. */
 async function onDone(k: Kitchen, done: DoneEvent) {
-	const rules = (await allRules(houseKitchen(k.familyId))).filter(
+	const rules = (await allRules(wholeFamilyKitchen(k.familyId))).filter(
 		(r) => !r.paused && r.spec.when.kind === 'cita_hecha'
 	);
 	if (!rules.length) return;
@@ -1168,9 +1174,12 @@ export async function forgetDone(
 	done: Pick<DoneEvent, 'eventId' | 'day'>
 ) {
 	const key = doneKey(done);
-	for (const r of await allRules(houseKitchen(k.familyId)))
+	for (const r of await allRules(wholeFamilyKitchen(k.familyId)))
 		if (ruleIds.includes(r.id) && r.fired.includes(key))
-			await k.run((tx) =>
+			// As its owner, as the rest of the engine (#682): whoever unmarked it may not see it.
+			await (
+				await kitchenFor(k.familyId, r.userId)
+			).run((tx) =>
 				tx
 					.update(rule)
 					.set({
@@ -1232,8 +1241,8 @@ async function setFired(k: Kitchen, r: Rule, fired: string[]) {
 
 /** Every minute, for a family (scheduler.ts): the rules that wait for the clock. */
 export async function checkTimedRules(familyId: string) {
-	const every = await allRules(houseKitchen(familyId));
-	await forgetOldErrands(houseKitchen(familyId), every);
+	const every = await allRules(wholeFamilyKitchen(familyId));
+	await forgetOldErrands(wholeFamilyKitchen(familyId), every);
 	// Those a satellite does itself (#651): not here too.
 	const held = await heldRuleIds(familyId);
 	const rules = every.filter(
@@ -1543,7 +1552,9 @@ const SATELLITE_TELL_MS = 30 * 60_000;
  * paused with why, as `missedMoment`. Only a plug rule of the family, and each time once.
  */
 export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDone) {
-	const [r] = await k.run((tx) =>
+	// Its rule may be someone's (#682): the route took only what was offered to that satellite.
+	const wk = wholeFamilyKitchen(k.familyId);
+	const [r] = await wk.run((tx) =>
 		tx
 			.select(COLUMNS)
 			.from(rule)
@@ -1562,7 +1573,7 @@ export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDon
 			? `a las ${time}, «${satelliteName}» no ha podido: «${p.name}» ${d.failed}`
 			: `a las ${time}, «${satelliteName}»: ${plugSaid(p, 'hecho')}`;
 	const fired = [...r.fired.filter((f) => f !== key), key].slice(-KEEP_FIRED);
-	await k.run((tx) =>
+	await wk.run((tx) =>
 		tx
 			.update(rule)
 			.set({

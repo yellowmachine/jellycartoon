@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, or } from 'drizzle-orm';
 import { user } from '#lib/server/db/auth.schema.ts';
 import { fridgeItem, fridgeNote, shoppingPhoto } from '#lib/server/db/schema.ts';
-import { asFamily, withFamily } from '#lib/server/family.ts';
+import { asFamily, asWholeFamily, withFamily } from '#lib/server/family.ts';
 import type { AnyDb } from '#lib/server/family-scope.ts';
 import { agendaToday } from '#lib/server/agenda/agenda.ts';
 import { ruleEvent } from '#lib/server/rule-events.ts';
@@ -27,11 +27,25 @@ export async function kitchenOf(userId: string): Promise<Kitchen> {
 	return { familyId, userId, run: (fn) => withFamily(userId, (tx) => fn(tx)) };
 }
 
-/** The family's, for its house: no person. */
+/**
+ * The family's, for its house: no person. What comes with a house's or a satellite's key: Postgres
+ * shows it the house's rows, not what is only someone's (#682).
+ */
 export const houseKitchen = (familyId: string): Kitchen => ({
 	familyId,
 	userId: null,
 	run: (fn) => asFamily(familyId, fn)
+});
+
+/**
+ * The family's, for the server's own work over everyone's rows (#682): the clock's jobs, the rules'
+ * engine, leaving something in someone's Buzón. No person, as `houseKitchen`, but it sees what is
+ * only someone's: never for what answers a request that came with a house's or a satellite's key.
+ */
+export const wholeFamilyKitchen = (familyId: string): Kitchen => ({
+	familyId,
+	userId: null,
+	run: (fn) => asWholeFamily(familyId, fn)
 });
 
 const listeners = new Map<string, Set<() => void>>();

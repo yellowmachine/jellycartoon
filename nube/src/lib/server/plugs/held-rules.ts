@@ -1,6 +1,6 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { voiceSatellite } from '#lib/server/db/schema.ts';
-import { houseKitchen } from '#lib/server/fridge.ts';
+import { wholeFamilyKitchen } from '#lib/server/fridge.ts';
 import type { SatelliteRule } from 'comun/plug-rules.ts';
 
 /**
@@ -10,7 +10,7 @@ import type { SatelliteRule } from 'comun/plug-rules.ts';
  * Those `asked` (phase 4) Seilide still looks at, and asks the satellite to do: see `bySatellite`.
  */
 export async function heldRuleIds(familyId: string) {
-	const rows = await houseKitchen(familyId).run((tx) =>
+	const rows = await wholeFamilyKitchen(familyId).run((tx) =>
 		tx
 			.select({ offered: voiceSatellite.plugRules, kept: voiceSatellite.plugRulesKept })
 			.from(voiceSatellite)

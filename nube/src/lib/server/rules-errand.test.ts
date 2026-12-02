@@ -6,10 +6,10 @@ import { eq, sql } from 'drizzle-orm';
 import { localDay, localTime } from 'comun/agenda.ts';
 import * as schema from './db/schema.ts';
 import { family, rule, user } from './db/schema.ts';
-import { familyOnlyScope } from './family-scope.ts';
 import type { Kitchen } from './fridge.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import { minutesOf, momentOf } from './rule-check.ts';
+import { testKitchens } from './test-kitchens.ts';
 
 /**
  * An errand (#557) as the server does it, every minute, on a real Postgres (PGlite) as the app's
@@ -19,12 +19,7 @@ import { minutesOf, momentOf } from './rule-check.ts';
  */
 
 const db = drizzle(new PGlite(), { schema });
-const asFamily = familyOnlyScope(db, { role: 'app_user' });
-const kitchen = (familyId: string, userId: string | null): Kitchen => ({
-	familyId,
-	userId,
-	run: (fn) => asFamily(familyId, fn)
-});
+const { kitchen, wholeFamily } = testKitchens(db);
 
 class PlugOffline extends Error {}
 const switched: { id: string; on: boolean; backAfterS?: number }[] = [];
@@ -83,6 +78,7 @@ mock.module('#lib/server/fridge.ts', () => ({
 	// calories.ts's (#562), unused here.
 	dayOf: (d: Date) => d.toISOString().slice(0, 10),
 	houseKitchen: (familyId: string) => kitchen(familyId, null),
+	wholeFamilyKitchen: (familyId: string) => wholeFamily(familyId),
 	kitchenOf: async (userId: string) => kitchen('A', userId),
 	fridgeState: async () => ({ notes: [], list: { items: [] } })
 }));

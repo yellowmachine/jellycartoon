@@ -11,7 +11,7 @@ import type {
 } from 'comun/games.ts';
 import { lookUpGameInfo, type GameLookup } from 'comun/wikidata/game-lookup.ts';
 import { libretroPicture, SYSTEMS, type LibretroPicture } from 'comun/game-systems.ts';
-import { asFamily } from './family.ts';
+import { asFamily, withFamily } from './family.ts';
 import { openFor, sealFor } from './family-secret.ts';
 import {
 	familyMember,
@@ -496,11 +496,11 @@ export async function romResponse(
 	});
 }
 
-// What each person keeps of a game.
+// What each person keeps of a game: as that person (#682), so Postgres shows only theirs.
 
 /** A person's cartridge save of a game, gzipped; or whether nobody in the family has one. */
 export async function cartridgeOf(familyId: string, userId: string, gameId: number) {
-	const rows = await asFamily(familyId, (tx) =>
+	const rows = await withFamily(userId, (tx) =>
 		tx
 			.select({ id: ownGameCartridge.id, userId: ownGameCartridge.userId })
 			.from(ownGameCartridge)
@@ -517,7 +517,7 @@ export async function saveCartridge(
 	gameId: number,
 	gzipped: Uint8Array
 ) {
-	const [row] = await asFamily(familyId, (tx) =>
+	const [row] = await withFamily(userId, (tx) =>
 		tx
 			.insert(ownGameCartridge)
 			.values({ familyId, userId, gameId })
@@ -536,7 +536,7 @@ export async function savesOf(
 	userId: string,
 	gameId: number
 ): Promise<GameSave[]> {
-	const rows = await asFamily(familyId, (tx) =>
+	const rows = await withFamily(userId, (tx) =>
 		tx
 			.select()
 			.from(ownGameSave)
@@ -553,7 +553,7 @@ export async function savesOf(
 /** One of the person's saved games; 404 if it is not theirs. */
 export async function ownSave(familyId: string, userId: string, saveId: number) {
 	const [row] = Number.isSafeInteger(saveId)
-		? await asFamily(familyId, (tx) =>
+		? await withFamily(userId, (tx) =>
 				tx
 					.select()
 					.from(ownGameSave)
@@ -571,7 +571,7 @@ export async function addSave(
 	state: Uint8Array,
 	png: Uint8Array | null
 ) {
-	const [row] = await asFamily(familyId, (tx) =>
+	const [row] = await withFamily(userId, (tx) =>
 		tx
 			.insert(ownGameSave)
 			.values({ familyId, userId, gameId, hasPicture: Boolean(png) })
@@ -582,14 +582,14 @@ export async function addSave(
 		if (png) await putFile(familyId, SAVES, `${row.id}.png`, png, 'image/png');
 	} catch (err) {
 		// Without its state it is nothing: the row goes too.
-		await removeSave(familyId, row.id);
+		await removeSave(familyId, userId, row.id);
 		throw err;
 	}
 	return row.id;
 }
 
-export async function removeSave(familyId: string, saveId: number) {
-	await asFamily(familyId, (tx) => tx.delete(ownGameSave).where(eq(ownGameSave.id, saveId)));
+export async function removeSave(familyId: string, userId: string, saveId: number) {
+	await withFamily(userId, (tx) => tx.delete(ownGameSave).where(eq(ownGameSave.id, saveId)));
 	await removeFile(familyId, SAVES, `${saveId}.state`).catch(() => {});
 	await removeFile(familyId, SAVES, `${saveId}.png`).catch(() => {});
 }
@@ -601,7 +601,7 @@ export const savePicture = (familyId: string, saveId: number) =>
 
 /** A new session; null with «Guardar lo que veo» off, as the house's keeps nothing then. */
 export async function startSession(familyId: string, userId: string, gameId: number) {
-	return asFamily(familyId, async (tx) => {
+	return withFamily(userId, async (tx) => {
 		const [me] = await tx
 			.select({ keep: familyMember.keepHistory })
 			.from(familyMember)
@@ -623,7 +623,7 @@ export async function reportSession(
 	seconds: number
 ) {
 	if (!Number.isSafeInteger(sessionId)) return false;
-	return asFamily(familyId, async (tx) => {
+	return withFamily(userId, async (tx) => {
 		const [row] = await tx
 			.select({ endedAt: ownGameSession.endedAt, gameId: ownGame.id, title: ownGame.title })
 			.from(ownGameSession)
@@ -651,7 +651,7 @@ export async function reportSession(
 
 /** What a person has played of one game: in all, and the last time. */
 async function gameTotals(familyId: string, userId: string, gameId: number) {
-	const [row] = await asFamily(familyId, (tx) =>
+	const [row] = await withFamily(userId, (tx) =>
 		tx
 			.select({
 				seconds: sum(ownGameSession.seconds).mapWith(Number),

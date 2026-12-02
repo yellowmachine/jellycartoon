@@ -13,7 +13,13 @@ import {
 	user,
 	voiceSatellite
 } from './db/schema.ts';
-import { familyOnlyScope, familyScope, NoFamily, userScope } from './family-scope.ts';
+import {
+	familyOnlyScope,
+	familyScope,
+	NoFamily,
+	userScope,
+	wholeFamilyScope
+} from './family-scope.ts';
 import { familyLinkScope } from './family-link-scope.ts';
 
 /**
@@ -33,7 +39,13 @@ let ai: (name: string, prompt: string) => unknown = () => {
 };
 
 mock.module('#lib/server/db/index.ts', () => ({ db }));
-mock.module('#lib/server/family.ts', () => ({ withFamily, asFamily, asUser, NoFamily }));
+mock.module('#lib/server/family.ts', () => ({
+	withFamily,
+	asFamily,
+	asWholeFamily: wholeFamilyScope(db, { role: 'app_user' }),
+	asUser,
+	NoFamily
+}));
 // As the app's role: its links are read through row-level security, as in Seilide.
 mock.module('#lib/server/family-links.ts', () => ({
 	familyLinks: familyLinkScope(db, { role: 'app_user' })
@@ -47,6 +59,11 @@ mock.module('#lib/server/fridge.ts', () => ({
 	// calories.ts's (#562), unused here.
 	dayOf: (d: Date) => d.toISOString().slice(0, 10),
 	houseKitchen: (familyId: string) => ({
+		familyId,
+		userId: null,
+		run: <T>(fn: (tx: never) => Promise<T>) => asFamily(familyId, fn as never)
+	}),
+	wholeFamilyKitchen: (familyId: string) => ({
 		familyId,
 		userId: null,
 		run: <T>(fn: (tx: never) => Promise<T>) => asFamily(familyId, fn as never)

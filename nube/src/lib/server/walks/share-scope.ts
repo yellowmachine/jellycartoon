@@ -48,6 +48,8 @@ export function shareReader(db: AnyDb, { role }: { role?: string } = {}) {
 			.where(and(eq(walkShare.tokenHash, shareHash(token)), isNull(walkShare.revokedAt)));
 		if (!share) return null;
 		await tx.execute(sql`select set_config('app.family_id', ${share.familyId}, true)`);
+		// And its owner (#682): what is only someone's in the family, only theirs is seen from here.
+		await tx.execute(sql`select set_config('app.user_id', ${share.userId}, true)`);
 		return share;
 	}
 

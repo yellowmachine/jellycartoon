@@ -3,7 +3,7 @@ import { takeOutImpossible } from '#lib/server/plugs/energy-fix.ts';
 import { sql } from 'drizzle-orm';
 import { localDay, localTime } from 'comun/agenda.ts';
 import { db } from '#lib/server/db/index.ts';
-import { houseKitchen } from '#lib/server/fridge.ts';
+import { houseKitchen, wholeFamilyKitchen } from '#lib/server/fridge.ts';
 import { newDay, sendDue } from '#lib/server/agenda/agenda.ts';
 import { ringDue } from '#lib/server/alarms/alarms.ts';
 import { sendDueDoses } from '#lib/server/medication.ts';
@@ -120,11 +120,11 @@ export function startScheduler() {
 				newDay();
 				// What the voice was to remember until yesterday (#331).
 				await eachFamily('Lo que ya no hay que recordar', async (id) => {
-					await forgetOver(houseKitchen(id));
+					await forgetOver(wholeFamilyKitchen(id));
 				});
 				// Preguntar's messages over CHAT_DAYS old (#470); the reports stay.
 				await eachFamily('Conversaciones antiguas', async (id) => {
-					await forgetOldChat(houseKitchen(id));
+					await forgetOldChat(wholeFamilyKitchen(id));
 				});
 				// Which sections each one opened, over 90 days ago (/admin, «Qué usa»).
 				await visits

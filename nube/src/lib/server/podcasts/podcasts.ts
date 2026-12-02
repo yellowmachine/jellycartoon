@@ -5,7 +5,7 @@ import {
 	podcastProgress,
 	podcastSubscription
 } from '#lib/server/db/schema.ts';
-import { houseKitchen, type Kitchen } from '#lib/server/fridge.ts';
+import { type Kitchen, wholeFamilyKitchen } from '#lib/server/fridge.ts';
 import { DONE_BEFORE_END, type PodcastPlaying, type PodcastResult } from 'comun/podcasts.ts';
 import { isWebUrl, parseFeed, type Feed } from './feed.ts';
 import { addListened } from '#lib/server/watch-log.ts';
@@ -413,7 +413,7 @@ export const REFRESH_HOURS = 4;
 
 /** A family's followed podcasts' feeds, one after the other (scheduler.ts); what failed, said. */
 export async function refreshAll(familyId: string) {
-	const k = houseKitchen(familyId);
+	const k = wholeFamilyKitchen(familyId);
 	const all = await k.run((tx) =>
 		tx
 			.selectDistinct({ id: podcast.id, title: podcast.title })

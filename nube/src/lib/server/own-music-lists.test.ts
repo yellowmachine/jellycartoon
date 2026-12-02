@@ -5,7 +5,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { family, musicSource, ownAlbum, ownTrack } from './db/schema.ts';
-import { familyOnlyScope } from './family-scope.ts';
+import { familyOnlyScope, wholeFamilyScope } from './family-scope.ts';
 
 /**
  * A list of «Tu música» with its songs dragged into place, on a real Postgres (PGlite) as the
@@ -13,7 +13,10 @@ import { familyOnlyScope } from './family-scope.ts';
  */
 const db = drizzle(new PGlite(), { schema });
 const asFamily = familyOnlyScope(db, { role: 'app_user' });
-mock.module('#lib/server/family.ts', () => ({ asFamily }));
+mock.module('#lib/server/family.ts', () => ({
+	asFamily,
+	asWholeFamily: wholeFamilyScope(db, { role: 'app_user' })
+}));
 
 const { createOwnPlaylist, moveInOwnPlaylistBefore, ownPlaylistOf } =
 	await import('./own-music-lists.ts');

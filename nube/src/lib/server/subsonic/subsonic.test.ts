@@ -6,7 +6,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { sql } from 'drizzle-orm';
 import * as schema from '../db/schema.ts';
 import { family, familyMember, musicSource, ownAlbum, ownTrack, user } from '../db/schema.ts';
-import { familyOnlyScope, familyScope, userScope } from '../family-scope.ts';
+import { familyOnlyScope, familyScope, userScope, wholeFamilyScope } from '../family-scope.ts';
 import { userSecrets } from '../user-secret-scope.ts';
 import { eq } from 'drizzle-orm';
 
@@ -20,8 +20,9 @@ const asFamily = familyOnlyScope(db, { role });
 const asUser = userScope(db, { role });
 const withFamily = familyScope(db, { role });
 
-mock.module('#lib/server/family.ts', () => ({ asFamily, asUser, withFamily }));
-mock.module('../family.ts', () => ({ asFamily, asUser, withFamily }));
+const asWholeFamily = wholeFamilyScope(db, { role: 'app_user' });
+mock.module('#lib/server/family.ts', () => ({ asFamily, asWholeFamily, asUser, withFamily }));
+mock.module('../family.ts', () => ({ asFamily, asWholeFamily, asUser, withFamily }));
 mock.module('../storage.ts', () => ({
 	fileResponse: async (familyId: string, _area: string, name: string) =>
 		new Response(`${familyId}/${name}`)
