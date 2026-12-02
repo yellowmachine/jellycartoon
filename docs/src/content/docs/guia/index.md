@@ -33,6 +33,8 @@ conectar la IA, invitar a la familia y dar cuenta a los peques.
   voz.
 - **[Llamar a la familia](/guia/llamadas/):** llamadas por internet entre los mayores, también con
   los abuelos.
+- **[Viajes](/guia/viajes/):** preparar un viaje con sus tramos y el tiempo que hará, tus sitios y
+  rutas, y los viajes hechos.
 - **[¿Dónde está el coche?](/guia/coche/):** dónde se aparcó cada coche y cómo llegar andando.
 - **[Preguntar](/guia/preguntar/):** preguntarle a la IA por lo de la familia, el resumen de cada
   semana o mes, y guardar informes.
@@ -40,6 +42,7 @@ conectar la IA, invitar a la familia y dar cuenta a los peques.
   encontrar.
 - **[Notas](/guia/notas/):** lo que dices, una foto o lo que escribes, y las webs para leer luego.
 - **[Deseos](/guia/deseos/):** la lista de regalos de cada uno, sin que se vea quién regala qué.
+- **[El tiempo](/guia/tiempo/):** el de ahora y el de los próximos 7 días, hora a hora.
 - **[Energía](/guia/energia/):** encender y apagar aparatos desde fuera, lo que gastan, la
   temperatura de casa, cuánto os dura el butano y si os conviene otra tarifa de luz.
 

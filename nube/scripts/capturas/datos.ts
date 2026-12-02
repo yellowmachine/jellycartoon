@@ -607,6 +607,30 @@ try {
 				${priority}, ${note}, ${userId}, ${gift ? userId : null})`;
 	}
 
+	// Viajes → Próximos: a long weekend at the grandmother's in Toledo, there and back, with who goes.
+	const [trip] = await sql`
+		insert into planned_trip (family_id, user_id, name)
+		values (${family}, ${userId}, 'Puente en Toledo con la abuela') returning id`;
+	for (const name of ['Lucía', 'Pablo'])
+		await sql`
+			insert into planned_trip_person (family_id, trip_id, person_id)
+			values (${family}, ${trip!.id}, ${people[name]!})`;
+	const madrid: [number, number] = [-3.7038, 40.4168];
+	const toledo: [number, number] = [-4.0273, 39.8628];
+	for (const [from, to, fromName, toName, days, time] of [
+		[madrid, toledo, 'Casa', 'Casa de la abuela', 9, '10:00'],
+		[toledo, madrid, 'Casa de la abuela', 'Casa', 11, '18:30']
+	] as const) {
+		const stops = [
+			{ name: fromName, at: from },
+			{ name: toName, at: to }
+		];
+		await sql`
+			insert into planned_leg (family_id, trip_id, day, time, stops, line, distance, duration)
+			values (${family}, ${trip!.id}, ${day(days)}, ${time}, ${sql.json(stops)},
+				${sql.json([from, to])}, 72400, 3960)`;
+	}
+
 	// Dónde vivís: Madrid's centre, for the weather of the home page and /tiempo (Open-Meteo's own).
 	await sql`
 		insert into family_settings (family_id, place)
