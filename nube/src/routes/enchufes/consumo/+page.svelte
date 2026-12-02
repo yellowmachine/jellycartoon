@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { primary, secondary, field } from '#lib/styles.ts';
@@ -119,7 +120,9 @@
 	<title>Consumo · Energía · Seilide</title>
 </svelte:head>
 
-<h1 class="mb-3 text-2xl font-bold">Energía</h1>
+<h1 class="mb-3 text-2xl font-bold">
+	Energía<GuideLink page="energia#consumo" label="el consumo" />
+</h1>
 <EnchufesTabs current="consumo" />
 
 <!-- The hour being corrected, under its row. -->

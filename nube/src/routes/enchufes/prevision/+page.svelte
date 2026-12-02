@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import DegreeDayBars from '#lib/components/DegreeDayBars.svelte';
 	import EnchufesTabs from '#lib/components/EnchufesTabs.svelte';
 	import FuelCard from '#lib/components/FuelCard.svelte';
@@ -38,7 +39,9 @@
 	<title>Previsión · Energía · Seilide</title>
 </svelte:head>
 
-<h1 class="mb-3 text-2xl font-bold">Energía</h1>
+<h1 class="mb-3 text-2xl font-bold">
+	Energía<GuideLink page="energia#previsión" label="la previsión" />
+</h1>
 <EnchufesTabs current="prevision" />
 
 {#if data.forecast === null}

@@ -10,6 +10,9 @@ solo lo ve tu familia.
 Aquí se cuenta cómo se usa, paso a paso. Las capturas son de una familia de ejemplo, los García:
 en la tuya saldrán vuestras cosas.
 
+Si acabas de llegar, empieza por **[Primeros pasos](/guia/primeros-pasos/)**: entrar, instalarla,
+conectar la IA, invitar a la familia y dar cuenta a los peques.
+
 - **[Apuntar los gastos](/guia/dinero/):** con una foto del ticket, a mano o por voz, y en qué se
   va el dinero cada mes.
 - **[Apuntar algo en la agenda](/guia/agenda/):** citas, cumpleaños y lo de cada semana, con aviso
@@ -33,6 +36,8 @@ en la tuya saldrán vuestras cosas.
 - **[¿Dónde está el coche?](/guia/coche/):** dónde se aparcó cada coche y cómo llegar andando.
 - **[Preguntar](/guia/preguntar/):** preguntarle a la IA por lo de la familia, el resumen de cada
   semana o mes, y guardar informes.
+- **[Energía](/guia/energia/):** encender y apagar aparatos desde fuera, lo que gastan, la
+  temperatura de casa, cuánto os dura el butano y si os conviene otra tarifa de luz.
 
 ## Instalarla en el móvil
 
