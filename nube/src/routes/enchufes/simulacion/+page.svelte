@@ -194,7 +194,7 @@
 	<h1 class="mb-1 text-2xl font-bold">¿Y si…?</h1>
 	<p class="mb-6 text-sm text-zinc-400">
 		Cuánto habrías pagado de luz con otra tarifa, con lo que dicen tus <a
-			href="/gastos/facturas?tipo=Luz"
+			href="/gastos"
 			class="text-amber-400 hover:underline">facturas</a
 		>: lo consumido (en punta, llano y valle) y la potencia contratada, con el contador, el bono
 		social y los impuestos. Pon los precios de una oferta sin impuestos, como vienen en las

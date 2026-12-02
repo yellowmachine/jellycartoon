@@ -268,7 +268,7 @@ export function highestDemand(bills: SimBill[]): { P1: number | null; P2: number
 	let P2: number | null = null;
 	for (const b of bills) {
 		const list = b.details.maxPower;
-		// One without a period (as bill-analysis.ts takes it): the same for both.
+		// One without a period: the same for both.
 		const one = list.length === 1 && !periodOf(list[0]!.name) ? list[0]!.value : null;
 		const max = byPeriod(list, [])!;
 		const p1 = max.P1 ?? one;

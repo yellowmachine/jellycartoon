@@ -22,9 +22,6 @@ test('each page, with the filters its own page reads from the address', () => {
 		href: '/gastos/busqueda?q=Mercadona&desde=2026-07-12&hasta=2026-07-14',
 		label: 'Dinero → Búsqueda «Mercadona» del 2026-07-12 al 2026-07-14'
 	});
-	expect(openPage('facturas', { kind: 'Agua' })).toMatchObject({
-		href: '/gastos/facturas?de=Agua'
-	});
 	expect(openPage('agenda', { day: '2026-11-16', month_view: true })).toMatchObject({
 		href: '/agenda?dia=2026-11-16&vista=mes'
 	});
@@ -42,9 +39,6 @@ test('what is wrong, in words for the AI; never an address it wrote', () => {
 	// Filters it does not know, or out of range, left out or by default.
 	expect(openPage('analisis', { months: 7, href: '//malo' })).toMatchObject({
 		href: '/gastos/analisis'
-	});
-	expect(openPage('facturas', { kind: 'Teléfono' })).toMatchObject({
-		href: '/gastos/facturas?de=Luz'
 	});
 	expect(openPage('agenda', { day: '2026-13-01' })).toMatchObject({ href: '/agenda' });
 	// Every page opens with no filters but those that need one.
