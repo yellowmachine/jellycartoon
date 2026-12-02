@@ -183,3 +183,50 @@ describe('invitations', () => {
 		expect((await invitations.ofFamily('A')).map((i) => i.email)).not.toContain('z@test.es');
 	});
 });
+
+describe('row-level security (#682)', () => {
+	/** As the app's role, with only what is given set: how many invitations it sees. */
+	const seen = (settings: Record<string, string>) =>
+		db.transaction(async (tx) => {
+			await tx.execute(sql`set local role app_user`);
+			for (const [key, value] of Object.entries(settings))
+				await tx.execute(sql`select set_config(${key}, ${value}, true)`);
+			const rows = await tx.select({ email: invitation.email }).from(invitation);
+			return rows.map((r) => r.email);
+		});
+
+	test('nothing brought, nothing seen; another family’s, neither', async () => {
+		const made = await invitations.invite({
+			email: 'rls@test.es',
+			familyId: 'A',
+			role: 'member',
+			invitedBy: 'ana'
+		});
+		expect(made.ok).toBe(true);
+		expect(await seen({})).toEqual([]);
+		expect(await seen({ 'app.family_id': 'B' })).not.toContain('rls@test.es');
+		expect(await seen({ 'app.family_id': 'A' })).toContain('rls@test.es');
+	});
+
+	test('by its token or its email alone, only that one', async () => {
+		const [row] = await db.select().from(invitation).where(eq(invitation.email, 'rls@test.es'));
+		expect(await seen({ 'app.invitation_token': row!.token })).toEqual(['rls@test.es']);
+		expect(await seen({ 'app.invitation_email': 'rls@test.es' })).toEqual(['rls@test.es']);
+		expect(await seen({ 'app.invitation_token': 'otro' })).toEqual([]);
+	});
+
+	test('a family of one’s own: only the service’s administrator adds it', async () => {
+		const add = (settings: Record<string, string>) =>
+			db.transaction(async (tx) => {
+				await tx.execute(sql`set local role app_user`);
+				for (const [key, value] of Object.entries(settings))
+					await tx.execute(sql`select set_config(${key}, ${value}, true)`);
+				await tx
+					.insert(invitation)
+					.values({ id: crypto.randomUUID(), email: 'sola@test.es', token: crypto.randomUUID() });
+			});
+		await expect(add({ 'app.invitation_email': 'sola@test.es' })).rejects.toThrow();
+		await expect(add({ 'app.family_id': 'A' })).rejects.toThrow();
+		await add({ 'app.is_admin': 'true' });
+	});
+});
