@@ -1,5 +1,6 @@
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { car, carDriver, trip, user } from '#lib/server/db/schema.ts';
+import { asWholeFamily } from '#lib/server/family.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { latestPlace, type CarPlace, type CarView } from '#lib/cars.ts';
 import type { LngLat } from 'comun/road.ts';
@@ -12,8 +13,8 @@ import { who } from './trips.ts';
 
 /** All of them, by name, with where they are. */
 export async function listCars(k: Kitchen): Promise<CarView[]> {
-	return k.run(async (tx) => {
-		const cars = await tx
+	const cars = await k.run((tx) =>
+		tx
 			.select({
 				id: car.id,
 				name: car.name,
@@ -25,10 +26,30 @@ export async function listCars(k: Kitchen): Promise<CarView[]> {
 			})
 			.from(car)
 			.leftJoin(user, eq(user.id, car.parkedBy))
-			.orderBy(car.name);
-		if (!cars.length) return [];
-		// Each car's last trip: where its last position was, and who drove.
-		const trips = await tx
+			.orderBy(car.name)
+	);
+	if (!cars.length) return [];
+	const trips = await lastTrips(k.familyId);
+	return cars.map((c) => {
+		const t = trips.find((t) => t.carId === c.id);
+		const marked: CarPlace | null =
+			c.lon !== null && c.lat !== null && c.parkedAt
+				? { at: [c.lon, c.lat], when: c.parkedAt, by: c.by, note: c.note, trip: false }
+				: null;
+		const ended: CarPlace | null = t?.last
+			? { at: [t.last[0], t.last[1]], when: t.endedAt, by: t.by, note: null, trip: true }
+			: null;
+		return { id: c.id, name: c.name, place: latestPlace(marked, ended) };
+	});
+}
+
+/**
+ * Each car's last trip: where its last position was, and who drove. Where the car is, the whole
+ * family's (#317), though each trip is only its driver's (#682): from everyone's, only this.
+ */
+function lastTrips(familyId: string) {
+	return asWholeFamily(familyId, (tx) =>
+		tx
 			.selectDistinctOn([trip.carId], {
 				carId: trip.carId,
 				endedAt: trip.endedAt,
@@ -38,19 +59,8 @@ export async function listCars(k: Kitchen): Promise<CarView[]> {
 			.from(trip)
 			.leftJoin(user, eq(user.id, trip.userId))
 			.where(isNotNull(trip.carId))
-			.orderBy(trip.carId, desc(trip.startedAt));
-		return cars.map((c) => {
-			const t = trips.find((t) => t.carId === c.id);
-			const marked: CarPlace | null =
-				c.lon !== null && c.lat !== null && c.parkedAt
-					? { at: [c.lon, c.lat], when: c.parkedAt, by: c.by, note: c.note, trip: false }
-					: null;
-			const ended: CarPlace | null = t?.last
-				? { at: [t.last[0], t.last[1]], when: t.endedAt, by: t.by, note: null, trip: true }
-				: null;
-			return { id: c.id, name: c.name, place: latestPlace(marked, ended) };
-		});
-	});
+			.orderBy(trip.carId, desc(trip.startedAt))
+	);
 }
 
 /** Their car's id, if they said which. */

@@ -5,9 +5,9 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { expense, family, user } from './db/schema.ts';
-import { familyOnlyScope } from './family-scope.ts';
 import type { Kitchen } from './fridge.ts';
 import type { ToolCall, ToolChatMessage } from './openrouter.ts';
+import { testKitchens } from './test-kitchens.ts';
 
 /**
  * «Preguntar» (#470) on a real Postgres (PGlite) as the app's role: the AI (faked) proposes, the
@@ -16,12 +16,7 @@ import type { ToolCall, ToolChatMessage } from './openrouter.ts';
  */
 
 const db = drizzle(new PGlite(), { schema });
-const asFamily = familyOnlyScope(db, { role: 'app_user' });
-const kitchen = (familyId: string, userId: string): Kitchen => ({
-	familyId,
-	userId,
-	run: (fn) => asFamily(familyId, fn)
-});
+const { kitchen, wholeFamily } = testKitchens(db);
 
 /** The faked AI: each call, the next of these answers; what it was sent, kept. */
 type Answer = { content: string | null; toolCalls: ToolCall[] };
@@ -109,6 +104,7 @@ const fridge = () => ({
 	houseKitchen: () => {
 		throw new Error('Sin cocina en esta prueba');
 	},
+	wholeFamilyKitchen: (familyId: string) => wholeFamily(familyId),
 	kitchenOf: () => {
 		throw new Error('Sin cocina en esta prueba');
 	},

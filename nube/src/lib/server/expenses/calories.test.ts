@@ -51,7 +51,8 @@ mock.module('#lib/server/openrouter.ts', () => ({
 mock.module('#lib/server/family-settings.ts', () => ({ openRouterKey: async () => 'clave' }));
 mock.module('#lib/server/fridge.ts', () => ({
 	dayOf: (d: Date) => d.toISOString().slice(0, 10),
-	houseKitchen: (familyId: string) => kitchenOf(familyId)
+	houseKitchen: (familyId: string) => kitchenOf(familyId),
+	wholeFamilyKitchen: (familyId: string) => kitchenOf(familyId)
 }));
 
 const {

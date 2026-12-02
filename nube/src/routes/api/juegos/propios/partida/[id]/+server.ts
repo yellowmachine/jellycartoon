@@ -7,6 +7,6 @@ import { ownSave, removeSave } from '#lib/server/own-games.ts';
 export const DELETE: RequestHandler = async ({ params, locals }) => {
 	const { familyId } = await kitchenOf(locals.user!.id);
 	const save = await ownSave(familyId, locals.user!.id, Number(params.id));
-	await removeSave(familyId, save.id);
+	await removeSave(familyId, locals.user!.id, save.id);
 	return json({ ok: true });
 };

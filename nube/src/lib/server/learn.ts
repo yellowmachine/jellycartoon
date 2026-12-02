@@ -8,7 +8,7 @@ import { keepInInbox, listInbox } from '#lib/server/inbox-store.ts';
 import { heardOf, markLearned, pendingHeard } from '#lib/server/heard.ts';
 import { repeatsOf } from '#lib/server/learn-evidence.ts';
 import { listRules } from '#lib/server/rules.ts';
-import { fridgeState, houseKitchen, kitchenOf } from '#lib/server/fridge.ts';
+import { fridgeState, kitchenOf, wholeFamilyKitchen } from '#lib/server/fridge.ts';
 import { forget, learnedToday, listMemories, MAX_MEMORY, remember } from '#lib/server/memory.ts';
 import { agendaBetween } from '#lib/server/agenda/agenda.ts';
 import { pickLearned, sharesWords } from '#lib/server/voice/learned.ts';
@@ -232,7 +232,7 @@ const GIVE_UP_MS = 24 * 3600_000;
  * from the voice, in OpenRouter's background lane.
  */
 export async function learnPending(familyId: string) {
-	const k = houseKitchen(familyId);
+	const k = wholeFamilyKitchen(familyId);
 	const apiKey = await openRouterKey(k);
 	if (apiKey && quietFor(apiKey) < QUIET_MS) return;
 	const pending = await pendingHeard(k);
@@ -265,7 +265,7 @@ export const SUMMARY_AT = '21:00';
  * phone, each to take out with ×. Nothing learned, nothing.
  */
 export async function summarizeLearned(familyId: string) {
-	const k = houseKitchen(familyId);
+	const k = wholeFamilyKitchen(familyId);
 	const learned = await learnedToday(k);
 	if (!learned.length) return;
 	const adults = await asFamily(familyId, (tx) =>

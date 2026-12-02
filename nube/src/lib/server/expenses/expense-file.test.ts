@@ -38,6 +38,9 @@ mock.module('#lib/server/fridge.ts', () => ({
 	houseKitchen: () => {
 		throw new Error('Sin cocina en esta prueba');
 	},
+	wholeFamilyKitchen: () => {
+		throw new Error('Sin cocina en esta prueba');
+	},
 	kitchenOf: () => {
 		throw new Error('Sin cocina en esta prueba');
 	},

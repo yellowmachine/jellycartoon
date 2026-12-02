@@ -16,7 +16,10 @@ import { fold } from 'comun/music.ts';
  */
 
 export const MAX_MEMORY = 300;
-/** More than this and the oldest go: a family's notebook, not an archive. */
+/**
+ * More than this of one person's (or of the house's) and their oldest go: a notebook, not an
+ * archive. Each one's own (#682): one filling theirs never pushes out another's.
+ */
 const MAX_MEMORIES = 500;
 
 export interface Memory {
@@ -164,7 +167,12 @@ export async function remember(
 		tx
 			.select({ id: memory.id })
 			.from(memory)
-			.where(eq(memory.familyId, k.familyId))
+			.where(
+				and(
+					eq(memory.familyId, k.familyId),
+					userId ? eq(memory.userId, userId) : isNull(memory.userId)
+				)
+			)
 			.orderBy(desc(memory.updatedAt))
 			.offset(MAX_MEMORIES)
 	);

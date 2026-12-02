@@ -4,7 +4,7 @@ import type { PlugGuard } from 'comun/plug-rules.ts';
 import { plug, voiceSatellite } from '#lib/server/db/schema.ts';
 import type { OfferedPlugRules } from '#lib/server/db/voice.schema.ts';
 import { asFamily } from '#lib/server/family.ts';
-import { houseKitchen, type Kitchen } from '#lib/server/fridge.ts';
+import { type Kitchen, wholeFamilyKitchen } from '#lib/server/fridge.ts';
 import { allRules } from '#lib/server/rules.ts';
 import { satelliteRuleOf } from './satellite-rule-of.ts';
 import { tellSatellite } from '#lib/server/satellite-live.ts';
@@ -103,7 +103,7 @@ export async function offerSignedRules(
 	envelope: string,
 	sig: string
 ) {
-	const k = houseKitchen(familyId);
+	const k = wholeFamilyKitchen(familyId);
 	const s = (await satellitesOf(k)).find((x) => x.id === satelliteId);
 	if (!s) return 'Ese satélite no es de la familia, o aún no ha dicho su clave';
 	let e: { sat?: unknown; plug?: unknown; method?: unknown; params?: unknown };
@@ -139,7 +139,7 @@ export async function offerSignedRules(
  * changes from what it was offered: the others still wait for a device to sign them.
  */
 export async function offerSaidRule(k: Kitchen, satelliteId: string, ruleId: number) {
-	const house = houseKitchen(k.familyId);
+	const house = wholeFamilyKitchen(k.familyId);
 	const s = (await satellitesOf(house)).find((x) => x.id === satelliteId);
 	if (!s) return;
 	const said = (await satelliteRulesFor(house, s.trustFp!)).find((r) => r.id === ruleId);
@@ -170,7 +170,7 @@ export async function offeredRulesOf(k: Kitchen, satelliteId: string) {
  * Else the list waits for a device to sign it.
  */
 export async function offerDoneErrands(familyId: string, satelliteId: string) {
-	const house = houseKitchen(familyId);
+	const house = wholeFamilyKitchen(familyId);
 	const s = (await satellitesOf(house)).find((x) => x.id === satelliteId);
 	if (!s?.plugRules) return;
 	const rules = await satelliteRulesFor(house, s.trustFp!);

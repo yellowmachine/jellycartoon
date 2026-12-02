@@ -30,7 +30,9 @@ export async function houseRequest(request: Request): Promise<Kitchen> {
 			.innerJoin(user, eq(user.id, familyMember.userId))
 			.where(eq(sql`lower(${user.email})`, email))
 	);
-	return { ...houseKitchen(familyId), userId: person?.id ?? null };
+	if (!person) return houseKitchen(familyId);
+	// As that person (#682): what is only theirs, Postgres shows them; not the rest of the family's.
+	return { familyId, userId: person.id, run: (fn) => withFamily(person.id, (tx) => fn(tx)) };
 }
 
 /** The family's keys, for Ajustes: never the keys, only how they start. */

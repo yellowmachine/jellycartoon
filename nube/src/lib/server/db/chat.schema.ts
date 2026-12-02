@@ -2,7 +2,7 @@ import { date, index, jsonb, pgTable, serial, text, timestamp } from 'drizzle-or
 import type { ChatCard } from '#lib/chat.ts';
 import type { ReportPiece } from '#lib/reports.ts';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 
 /**
  * «Preguntar» (#470): each person's chat with the family's AI, what they wrote and what it
@@ -27,7 +27,9 @@ export const chatMessage = pgTable(
 	},
 	(t) => [
 		index('chat_message_user_idx').on(t.userId, t.id),
-		familyRows('chat_message_own', t.familyId)
+		familyRows('chat_message_own', t.familyId),
+		// Only theirs, by Postgres too (#682); the house's, everyone's.
+		...onlyTheirs('chat_message_theirs', t.userId)
 	]
 ).enableRLS();
 
@@ -57,5 +59,10 @@ export const report = pgTable(
 		/** When its figures were taken: made, or «Actualizar». */
 		refreshedAt: timestamp('refreshed_at').notNull().defaultNow()
 	},
-	(t) => [index('report_user_idx').on(t.userId, t.id), familyRows('report_own', t.familyId)]
+	(t) => [
+		index('report_user_idx').on(t.userId, t.id),
+		familyRows('report_own', t.familyId),
+		// Only theirs, by Postgres too (#682); the house's, everyone's.
+		...onlyTheirs('report_theirs', t.userId)
+	]
 ).enableRLS();

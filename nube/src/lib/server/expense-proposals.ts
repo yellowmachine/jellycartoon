@@ -5,7 +5,7 @@ import type { LooksSame } from 'comun/page-notices.ts';
 import { inbox } from '#lib/server/db/schema.ts';
 import { lookingSame } from '#lib/server/expenses/duplicates.ts';
 import { addExpense } from '#lib/server/expenses/expenses.ts';
-import type { Kitchen } from '#lib/server/fridge.ts';
+import { wholeFamilyKitchen, type Kitchen } from '#lib/server/fridge.ts';
 import { answerProposal, listInbox } from '#lib/server/inbox-store.ts';
 import type { ExpenseProposal } from '#lib/server/inbox-store.ts';
 
@@ -56,7 +56,8 @@ const sameAs = (k: Kitchen, date: string, store: string, total: number) =>
  * rules whose proposal was.
  */
 export async function withdrawExpenses(k: Kitchen, eventId: number, day: string) {
-	const gone = await k.run((tx) =>
+	// From everyone's Buzón, whoever unmarked it (#682).
+	const gone = await wholeFamilyKitchen(k.familyId).run((tx) =>
 		tx
 			.delete(inbox)
 			.where(

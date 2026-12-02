@@ -1,6 +1,6 @@
 import { boolean, index, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 
 /**
  * What was said to the voice these last days (#331): to see what repeats («pongo la lavadora»
@@ -30,6 +30,8 @@ export const heard = pgTable(
 	},
 	(t) => [
 		index('heard_family_user_idx').on(t.familyId, t.userId, t.createdAt),
-		familyRows('heard_own', t.familyId)
+		familyRows('heard_own', t.familyId),
+		// Only theirs, by Postgres too (#682); the house's, everyone's.
+		...onlyTheirs('heard_theirs', t.userId)
 	]
 ).enableRLS();

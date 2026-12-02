@@ -5,7 +5,13 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq, sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { family, familyMember, gameSource, ownGame, user, watchLog } from './db/schema.ts';
-import { familyOnlyScope, familyScope, NoFamily, userScope } from './family-scope.ts';
+import {
+	familyOnlyScope,
+	familyScope,
+	NoFamily,
+	userScope,
+	wholeFamilyScope
+} from './family-scope.ts';
 
 /**
  * «Tus juegos» (#564), on a real Postgres (PGlite) as the app's role, with a faked bucket and
@@ -30,7 +36,13 @@ let keys: string[] = [];
 const files = new Map<string, Uint8Array>();
 
 mock.module('#lib/server/db/index.ts', () => ({ db }));
-mock.module('#lib/server/family.ts', () => ({ withFamily, asFamily, asUser, NoFamily }));
+mock.module('#lib/server/family.ts', () => ({
+	withFamily,
+	asFamily,
+	asWholeFamily: wholeFamilyScope(db, { role: 'app_user' }),
+	asUser,
+	NoFamily
+}));
 mock.module('#lib/server/family-secret.ts', () => ({
 	sealFor: async (_: string, text: string) => text,
 	openFor: async (_: string, text: string) => text
@@ -195,7 +207,7 @@ describe('«Tus juegos» (#564)', () => {
 		const logged = await db.select().from(watchLog).where(eq(watchLog.userId, 'ana'));
 		expect(logged.map((r) => [r.item, r.kind, r.seconds])).toEqual([[`pj${gameId}`, 'juego', 3]]);
 
-		await games.removeSave('A', saveId);
+		await games.removeSave('A', 'ana', saveId);
 		expect(await games.savesOf('A', 'ana', gameId)).toEqual([]);
 		expect(await games.saveState('A', saveId)).toBeNull();
 	});

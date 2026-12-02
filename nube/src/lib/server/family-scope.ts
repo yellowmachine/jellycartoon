@@ -52,6 +52,26 @@ export function familyOnlyScope(db: AnyDb, { role }: { role?: string } = {}) {
 }
 
 /**
+ * A family's rows, everyone's (#682): only for the clock's jobs, which go through each person's
+ * (the rules, learning from what was heard, forgetting the old). What is only a person's
+ * (`onlyTheirs`, family.schema.ts) is seen here too; never use it for a request that comes with a
+ * house's or a satellite's key, which is `familyOnlyScope`'s.
+ */
+export function wholeFamilyScope(db: AnyDb, { role }: { role?: string } = {}) {
+	return async function asWholeFamily<T>(
+		familyId: string,
+		fn: (tx: AnyDb) => Promise<T>
+	): Promise<T> {
+		return db.transaction(async (tx) => {
+			if (role) await tx.execute(sql`select set_config('role', ${role}, true)`);
+			await tx.execute(sql`select set_config('app.family_id', ${familyId}, true)`);
+			await tx.execute(sql`select set_config('app.whole_family', 'true', true)`);
+			return fn(tx as unknown as AnyDb);
+		});
+	};
+}
+
+/**
  * A person's rows of no family (user.schema.ts): they go with them, so no membership is looked for.
  * Only `app.user_id`: no family's rows are seen here.
  */

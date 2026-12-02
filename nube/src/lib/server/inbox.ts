@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { familyMember, user } from '#lib/server/db/schema.ts';
 import { asFamily } from '#lib/server/family.ts';
-import { houseKitchen, type Kitchen } from '#lib/server/fridge.ts';
+import { type Kitchen, wholeFamilyKitchen } from '#lib/server/fridge.ts';
 import { sendInboxMail } from '#lib/server/emails.ts';
 import { notify } from '#lib/server/push.ts';
 import { keepInInbox, type InboxLevel, type Notice } from '#lib/server/inbox-store.ts';
@@ -27,7 +27,7 @@ export async function tell(familyId: string, userIds: string[], notice: Notice) 
 	if (!to.length) return;
 	const level = notice.level ?? 'normal';
 	try {
-		await keepInInbox(houseKitchen(familyId), to, notice);
+		await keepInInbox(wholeFamilyKitchen(familyId), to, notice);
 	} catch (error) {
 		console.error('[buzón] No se pudo guardar', { kind: notice.kind, error });
 	}
@@ -43,7 +43,7 @@ export async function keepQuietly(familyId: string, userIds: string[], notice: N
 	const to = [...new Set(userIds)];
 	if (!to.length) return;
 	try {
-		await keepInInbox(houseKitchen(familyId), to, notice);
+		await keepInInbox(wholeFamilyKitchen(familyId), to, notice);
 	} catch (error) {
 		console.error('[buzón] No se pudo guardar', { kind: notice.kind, error });
 	}

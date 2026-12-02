@@ -20,6 +20,7 @@ import {
 	walkPhoto
 } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
+import { testKitchens } from './test-kitchens.ts';
 
 /**
  * Periods and places (#505, phase 1) on a real Postgres (PGlite) as the app's role: the trips of
@@ -27,20 +28,12 @@ import type { Kitchen } from '#lib/server/fridge.ts';
  * same days; and everything of a few days, only what that person sees.
  */
 const db = drizzle(new PGlite(), { schema });
-const kitchen = (familyId: string, userId: string): Kitchen => ({
-	familyId,
-	userId,
-	run: (fn) =>
-		db.transaction(async (tx) => {
-			await tx.execute(sql`set local role app_user`);
-			await tx.execute(sql`select set_config('app.family_id', ${familyId}, true)`);
-			return fn(tx);
-		})
-});
+const { kitchen, wholeFamily } = testKitchens(db);
 mock.module('#lib/server/fridge.ts', () => ({
 	// calories.ts's (#562), unused here.
 	dayOf: (d: Date) => d.toISOString().slice(0, 10),
 	houseKitchen: () => k,
+	wholeFamilyKitchen: (familyId: string) => wholeFamily(familyId),
 	today: localDay,
 	toBuy: async () => [],
 	addItems: async () => []

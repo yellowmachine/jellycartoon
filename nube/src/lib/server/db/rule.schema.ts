@@ -1,7 +1,7 @@
 import { boolean, index, jsonb, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
 import type { RuleSpec } from '#lib/rules.ts';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 
 /**
  * The family's rules (#331, phase 2): «cuando vengan mis padres, si estoy de viaje, recuérdame que
@@ -41,6 +41,8 @@ export const rule = pgTable(
 	},
 	(t) => [
 		index('rule_family_user_idx').on(t.familyId, t.userId),
-		familyRows('rule_own', t.familyId)
+		familyRows('rule_own', t.familyId),
+		// Only theirs, by Postgres too (#682); the house's, everyone's.
+		...onlyTheirs('rule_theirs', t.userId)
 	]
 ).enableRLS();

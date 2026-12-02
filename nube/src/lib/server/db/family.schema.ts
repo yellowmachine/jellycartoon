@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import {
 	boolean,
 	index,
@@ -39,6 +39,52 @@ export const familyRows = (name: string, familyId: unknown) =>
 		using: sql`${familyId} = ${currentFamily}`,
 		withCheck: sql`${familyId} = ${currentFamily}`
 	});
+
+/**
+ * Set by `asWholeFamily` (family-scope.ts) only: the clock's jobs, which go through everyone's rows
+ * (the rules, learning from what was heard, forgetting the old). Never by a request with a house's
+ * or a satellite's key: those see the house's rows, not each person's (#682).
+ */
+export const wholeFamily = sql`current_setting('app.whole_family', true) = 'true'`;
+
+/**
+ * What is a person's inside their family (#682): Postgres shows it only to them, besides the
+ * house's rows (no person) and the clock's jobs. Restrictive, so it goes with `familyRows` by AND:
+ * their family's, and theirs. One policy per command, as reading may be wider than changing:
+ * `alsoSeen`, who else may read it (a note shared with the house), never change nor delete it;
+ * `othersMayAdd`, the family may leave rows for someone (a message for Ana), never read theirs;
+ * `privateWhen`, only the rows that hold it are theirs, the rest the whole family's for all (a
+ * planned trip, private or not).
+ */
+export const onlyTheirs = (
+	name: string,
+	userId: unknown,
+	{
+		alsoSeen,
+		othersMayAdd = false,
+		privateWhen
+	}: { alsoSeen?: SQL; othersMayAdd?: boolean; privateWhen?: SQL } = {}
+) => {
+	const own = sql`${userId} is null or ${userId} = ${currentUser} or ${wholeFamily}`;
+	const theirs = privateWhen ? sql`(not (${privateWhen}) or ${own})` : sql`(${own})`;
+	return [
+		pgPolicy(`${name}_reads`, {
+			as: 'restrictive',
+			for: 'select',
+			using: alsoSeen ? sql`(${theirs} or ${alsoSeen})` : theirs
+		}),
+		...(othersMayAdd
+			? []
+			: [pgPolicy(`${name}_adds`, { as: 'restrictive', for: 'insert', withCheck: theirs })]),
+		pgPolicy(`${name}_changes`, {
+			as: 'restrictive',
+			for: 'update',
+			using: theirs,
+			withCheck: theirs
+		}),
+		pgPolicy(`${name}_deletes`, { as: 'restrictive', for: 'delete', using: theirs })
+	];
+};
 
 export const family = pgTable(
 	'family',

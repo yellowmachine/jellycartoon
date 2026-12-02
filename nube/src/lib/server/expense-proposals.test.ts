@@ -5,23 +5,17 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq, sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { family, inbox, rule, user } from './db/schema.ts';
-import { familyOnlyScope } from './family-scope.ts';
-import type { Kitchen } from './fridge.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import type { LooksSame } from 'comun/page-notices.ts';
 import type { ExpenseInput } from 'comun/expenses.ts';
+import { testKitchens } from './test-kitchens.ts';
 
 /**
  * An event marked as done → an expense proposed → answered (#600), on PGlite as the app's role; what
  * the rules do not need here, and Dinero itself, faked.
  */
 const db = drizzle(new PGlite(), { schema });
-const asFamily = familyOnlyScope(db, { role: 'app_user' });
-const kitchen = (familyId: string, userId: string | null): Kitchen => ({
-	familyId,
-	userId,
-	run: (fn) => asFamily(familyId, fn)
-});
+const { kitchen, wholeFamily } = testKitchens(db);
 
 mock.module('#lib/server/plugs/hub.ts', () => ({
 	PlugOffline: class extends Error {},
@@ -63,6 +57,7 @@ mock.module('#lib/server/fridge.ts', () => ({
 	// calories.ts's (#562), unused here.
 	dayOf: (d: Date) => d.toISOString().slice(0, 10),
 	houseKitchen: (familyId: string) => kitchen(familyId, null),
+	wholeFamilyKitchen: (familyId: string) => wholeFamily(familyId),
 	kitchenOf: async (userId: string) => kitchen('A', userId),
 	fridgeState: async () => ({ notes: [], list: { items: [] } })
 }));

@@ -5,7 +5,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq, sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { family, familyMember, familyPerson, kidAccount, user } from './db/schema.ts';
-import { familyOnlyScope, familyScope } from './family-scope.ts';
+import { familyOnlyScope, familyScope, wholeFamilyScope } from './family-scope.ts';
 import type { Kitchen } from './fridge.ts';
 import { NoFamily } from './family-scope.ts';
 
@@ -31,6 +31,7 @@ const withFamily = familyScope(db, { role: 'app_user' });
 mock.module('#lib/server/family.ts', () => ({
 	withFamily,
 	asFamily: familyOnlyScope(db, { role: 'app_user' }),
+	asWholeFamily: wholeFamilyScope(db, { role: 'app_user' }),
 	NoFamily
 }));
 mock.module('#lib/server/family-secret.ts', () => ({
