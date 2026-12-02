@@ -11,6 +11,7 @@ import { listRules } from '#lib/server/rules.ts';
 import { plannedTripsByVoice } from '#lib/server/trips/voice.ts';
 import { describeWeather, WEATHER_DAYS } from '#lib/server/weather-read.ts';
 import { describePlugEnergy, ENERGY_DAYS } from '#lib/server/plugs/energy-read.ts';
+import { describeTemperature, TEMPERATURE_DAYS } from '#lib/server/plugs/temperature-read.ts';
 import { describeEnergyForecast } from '#lib/server/energy/forecast-read.ts';
 import { describeAiSpending } from '#lib/server/expenses/ai-costs.ts';
 import { describeWishes } from '#lib/server/wishes.ts';
@@ -18,7 +19,7 @@ import { describeWishes } from '#lib/server/wishes.ts';
 /**
  * What «Preguntar» can read of the family's sections (#504, phase 2), to answer and to cross them:
  * the agenda, the money, the notes, what the voice remembers, the rules, the trips, and everything
- * of a few days (#505: periods.ts), and the weather (Open-Meteo, with degree-days: weather-read.ts) and what the plugs used (energy-read.ts), and Energía's forecast (forecast-read.ts), and what
+ * of a few days (#505: periods.ts), and the weather (Open-Meteo, with degree-days: weather-read.ts) and what the plugs used (energy-read.ts), what the temperature sensors read (temperature-read.ts), and Energía's forecast (forecast-read.ts), and what
  * the AI costs (ai-costs.ts). The same reads as the voice (command.ts) where it has them,
  * with what each person may see: their own notes and memories, the family's agenda and money. Only
  * reading: what is done, the chat proposes as cards.
@@ -138,6 +139,24 @@ export const READ_TOOLS: Tool[] = [
 				type: 'string',
 				enum: ['dias', 'horas'],
 				description: '«horas» para lo de las horas o el reposo. Vacío, solo por días.'
+			}
+		},
+		['from_day']
+	),
+	fn(
+		'read_temperature',
+		`La temperatura y la humedad de dentro de casa, de los sensores de la familia (Enchufes → Temperatura), día a día: mínima y máxima con su hora, la media y la humedad, de uno por su nombre o de todos. Con detail «horas», además por horas (hasta 7 días de un sensor, hora a hora; más, el día típico). Para «¿qué temperatura hubo anoche en el dormitorio?», «¿a qué hora se enfría la casa?» o, junto con read_weather y read_plug_energy, «¿cuánto aísla la casa?», «¿el radiador calienta el salón?». Como mucho ${TEMPERATURE_DAYS} días por llamada.`,
+		{
+			sensor: {
+				type: 'string',
+				description: 'El sensor, por su nombre o parte («dormitorio»). Vacío, todos.'
+			},
+			from_day: { type: 'string', description: 'El primer día, AAAA-MM-DD.' },
+			to_day: { type: 'string', description: 'El último día, AAAA-MM-DD. Vacío, solo el primero.' },
+			detail: {
+				type: 'string',
+				enum: ['dias', 'horas'],
+				description: '«horas» para las horas o el día típico. Vacío, solo por días.'
 			}
 		},
 		['from_day']
@@ -307,6 +326,8 @@ export async function runRead(
 			return describeWeather(k, args);
 		case 'read_plug_energy':
 			return describePlugEnergy(k, args);
+		case 'read_temperature':
+			return describeTemperature(k, args);
 		case 'read_energy_forecast':
 			return describeEnergyForecast(k);
 		case 'read_ai_spending':
