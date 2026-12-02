@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import NoteButton from '#lib/components/NoteButton.svelte';
@@ -230,7 +231,9 @@
 	</label>
 {/snippet}
 
-<h1 class="mb-1 text-2xl font-bold">Notas</h1>
+<h1 class="mb-1 text-2xl font-bold">
+	Notas<GuideLink page="notas" label="las notas" />
+</h1>
 <p class="mb-4 text-sm text-zinc-400">
 	Lo que dices, fotografías o escribes, y las webs para leer luego. Solo para ti, si no la compartes
 	con la casa; las dichas a un altavoz, para todos.

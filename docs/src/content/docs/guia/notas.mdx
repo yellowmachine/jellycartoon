@@ -1,0 +1,66 @@
+---
+title: 'Notas'
+description: Notas dictadas, con foto o escritas, y webs guardadas para leer luego, para encontrarlas cuando las necesites.
+---
+
+import Capturas from '../../../components/Capturas.astro';
+import voz from '../../../assets/guia/notas.webp';
+import textos from '../../../assets/guia/notas-textos.webp';
+
+En **Notas** se guarda lo que quieres recordar: lo que dices, una foto o lo que escribes, y las webs
+que quieres leer luego. Cada nota es **solo tuya**, salvo que la compartas con la casa. Las que se le
+dicen a un altavoz de la casa (un satélite) son de todos.
+
+<Capturas
+	shots={[
+		{
+			src: voz,
+			alt: 'Notas → Voz: el botón Nota para grabar, la búsqueda, las etiquetas y dos notas dichas',
+			caption: 'Las notas dichas'
+		},
+		{
+			src: textos,
+			alt: 'Notas → Textos: el cuadro para escribir una nota o pegar un enlace, y una nota para toda la casa',
+			caption: 'Escribir una nota o guardar una web'
+		}
+	]}
+/>
+
+Tiene tres pestañas, cada una con su forma de hacer una nota.
+
+## Voz
+
+Pulsa **Nota**, habla y para: se escribe sola. También puedes decírselo a la voz («toma nota: la
+pintura del salón es Blanco Roto») o grabarla en un [paseo](/guia/paseos/).
+
+Si algo se entendió mal, **Corregir**: el audio sigue ahí para escucharlo. Para escribir lo que se
+dice hace falta la IA de la familia; sin ella, o si falla, la nota se guarda con su audio y se puede
+pulsar **Transcribir otra vez**.
+
+## Foto
+
+**Hacer una foto** o **Elegir una foto**, y escribe debajo lo que es. Se guarda con la hora de la
+foto y, si quieres, con dónde se hizo (eso solo lo ves tú).
+
+## Textos
+
+Escribe la nota y guárdala. Si lo que pegas es **solo el enlace de una web**, se guarda para leerla
+luego, limpia, como en el modo lectura del navegador: el texto, sin anuncios ni fotos. Se lee ahí
+mismo, con **Leer**.
+
+Una web también llega a Notas compartiendo el enlace con Seilide desde el móvil («Para leerlo
+luego»), o en el ordenador con el marcador **📥 A Seilide** (Ajustes → Este aparato → Marcador del
+ordenador). Algunas webs no dejan leerlas desde Seilide: entonces se guarda su nombre y el enlace.
+
+Arriba se elige entre **Todo**, **Notas** y **Para leer**.
+
+## Encontrarlas
+
+- **Buscar en todas las notas** mira en todas las pestañas a la vez.
+- **Etiquetas:** al guardar una nota puedes ponerle etiquetas («casa», «cole»), y luego tocarlas
+  para ver solo esas.
+- **Solo de la casa** enseña las compartidas.
+- A la voz: «¿qué apunté sobre la caldera?».
+
+**Para toda la casa** (o **Compartir con la casa** en una que ya tienes) hace que la vean todos los
+adultos de la familia. Solo tú puedes cambiarla o borrarla.

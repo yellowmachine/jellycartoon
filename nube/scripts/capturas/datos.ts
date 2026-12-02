@@ -527,6 +527,86 @@ try {
 			'Planta -2, plaza 47') returning id`;
 	await sql`insert into car_driver (family_id, user_id, car_id) values (${family}, ${userId}, ${car!.id})`;
 
+	// Notas: Ana's, two said (one to the voice, one recorded on the page) and one written for the
+	// whole house, with their tags.
+	for (const [text, source, shared, tags, hoursAgo] of [
+		['Preguntar en el cole por la excursión de Lucía del día 15', 'voz', false, ['cole'], 3],
+		[
+			'La pintura del salón es Blanco Roto de Bruguer, la de la puerta el gris perla',
+			'pagina',
+			false,
+			['casa'],
+			26
+		],
+		[
+			'Revisión de la caldera: llamar al técnico en marzo, el teléfono está en la factura',
+			'escrita',
+			true,
+			['casa'],
+			50
+		]
+	] as const) {
+		await sql`
+			insert into note (family_id, user_id, text, source, shared, tags, at)
+			values (${family}, ${userId}, ${text}, ${source}, ${shared}, ${tags as unknown as string[]},
+				now() - make_interval(hours => ${hoursAgo}))`;
+	}
+
+	// Deseos: one for each, from shops of any kind; Pablo's, given by Ana (he does not see it).
+	const [javierPerson] = await sql`select id from family_person where user_id = ${javier}`;
+	for (const [person, title, shop, url, cents, shipping, priority, note, gift] of [
+		[
+			people['Lucía']!,
+			'Bicicleta infantil 20 pulgadas',
+			'Decathlon',
+			'https://www.decathlon.es/',
+			18999,
+			0,
+			'pronto',
+			'Azul o verde',
+			false
+		],
+		[
+			people['Pablo']!,
+			'LEGO City Comisaría de policía',
+			'Amazon',
+			'https://www.amazon.es/',
+			4999,
+			0,
+			'primero',
+			null,
+			true
+		],
+		[
+			people['Abuela Carmen']!,
+			'Auriculares inalámbricos',
+			'MediaMarkt',
+			'https://www.mediamarkt.es/',
+			7990,
+			399,
+			'mas_adelante',
+			'Negros',
+			false
+		],
+		[
+			javierPerson!.id,
+			'Cafetera italiana de 6 tazas',
+			'IKEA',
+			'https://www.ikea.com/es/',
+			1999,
+			null,
+			'pronto',
+			null,
+			false
+		]
+	] as const) {
+		await sql`
+			insert into wish (family_id, person_id, url, shop, title, price_cents, currency, price_at,
+				shipping_cents, priority, note, added_by, gift_by)
+			values (${family}, ${person}, ${url}, ${shop}, ${title}, ${cents}, 'EUR', now(), ${shipping},
+				${priority}, ${note}, ${userId}, ${gift ? userId : null})`;
+	}
+
 	// Dónde vivís: Madrid's centre, for the weather of the home page and /tiempo (Open-Meteo's own).
 	await sql`
 		insert into family_settings (family_id, place)

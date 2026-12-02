@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
@@ -490,7 +491,7 @@
 <svelte:head><title>Deseos</title></svelte:head>
 
 <h1 class="mb-1 flex items-center gap-2 text-2xl font-bold">
-	<SectionIcon name="deseos" class="h-7 w-7" />Deseos
+	<SectionIcon name="deseos" class="h-7 w-7" />Deseos<GuideLink page="deseos" label="los deseos" />
 </h1>
 <p class="mb-6 text-sm text-zinc-400">
 	{#if data.kid}

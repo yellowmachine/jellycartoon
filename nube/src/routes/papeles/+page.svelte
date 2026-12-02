@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { euros } from 'comun/expenses.ts';
@@ -187,7 +188,9 @@
 </svelte:head>
 
 <div class="mx-auto max-w-3xl">
-	<h1 class="mb-3 text-2xl font-bold">Papeles</h1>
+	<h1 class="mb-3 text-2xl font-bold">
+		Papeles<GuideLink page="papeles" label="los papeles" />
+	</h1>
 	<p class="mb-4 text-sm text-zinc-400">
 		Los documentos importantes de la casa: el contrato de alquiler, un seguro… Para los adultos de
 		la familia. Se guardan cifrados, con sus anotaciones, y la IA no los lee.

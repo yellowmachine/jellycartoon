@@ -148,6 +148,10 @@ const SHOTS: {
 	{ name: 'nevera', path: '/nevera', to: ['guia'] },
 	// El tiempo: Open-Meteo's real forecast for Madrid, so not in the site nor the guide yet.
 	{ name: 'tiempo', path: '/tiempo', to: [] },
+	// Notas and Deseos (guia/notas.mdx, guia/deseos.mdx).
+	{ name: 'notas', path: '/notas', to: ['guia'] },
+	{ name: 'notas-textos', path: '/notas?texto', to: ['guia'] },
+	{ name: 'deseos', path: '/deseos', to: ['guia'] },
 	// Ajustes, to look at its order (only with `--salida`): each tab, at a group further down.
 	{
 		name: 'ajustes-para-mi',
