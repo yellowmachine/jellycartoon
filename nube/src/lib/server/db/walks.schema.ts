@@ -13,7 +13,7 @@ import {
 	unique
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 import type { WalkDiagnosis } from '#lib/walks.ts';
 
 /**
@@ -45,7 +45,9 @@ export const walk = pgTable(
 	(t) => [
 		unique('walk_user_started').on(t.userId, t.startedAt),
 		index('walk_user_started_idx').on(t.userId, t.startedAt),
-		familyRows('walk_own', t.familyId)
+		familyRows('walk_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('walk_theirs', t.userId)
 	]
 ).enableRLS();
 
@@ -73,7 +75,9 @@ export const walkPhoto = pgTable(
 	(t) => [
 		unique('walk_photo_user_client').on(t.userId, t.clientId),
 		index('walk_photo_walk_idx').on(t.walkId),
-		familyRows('walk_photo_own', t.familyId)
+		familyRows('walk_photo_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('walk_photo_theirs', t.userId)
 	]
 ).enableRLS();
 
@@ -113,6 +117,10 @@ export const walkShare = pgTable(
 		index('walk_share_user_idx').on(t.userId),
 		index('walk_share_walk_idx').on(t.walkId),
 		familyRows('walk_share_own', t.familyId),
+		// Only theirs, by Postgres too (#682); and the one its link's hash finds, for the guest.
+		...onlyTheirs('walk_share_theirs', t.userId, {
+			alsoSeen: sql`${t.tokenHash} = nullif(current_setting('app.share_hash', true), '')`
+		}),
 		pgPolicy('walk_share_by_token', {
 			for: 'select',
 			using: sql`${t.tokenHash} = nullif(current_setting('app.share_hash', true), '')`

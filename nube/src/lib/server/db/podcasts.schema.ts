@@ -12,7 +12,7 @@ import {
 	unique
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { family, familyRows, onlyTheirs } from './family.schema.ts';
 
 /**
  * The family's podcasts (#253; jellycartoon's #10): public feeds, followed by each of its people,
@@ -96,7 +96,9 @@ export const podcastSubscription = pgTable(
 			columns: [t.familyId, t.podcastId],
 			foreignColumns: [podcast.familyId, podcast.id]
 		}).onDelete('cascade'),
-		familyRows('podcast_subscription_own', t.familyId)
+		familyRows('podcast_subscription_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('podcast_subscription_theirs', t.userId)
 	]
 ).enableRLS();
 
@@ -120,6 +122,8 @@ export const podcastProgress = pgTable(
 			columns: [t.familyId, t.episodeId],
 			foreignColumns: [podcastEpisode.familyId, podcastEpisode.id]
 		}).onDelete('cascade'),
-		familyRows('podcast_progress_own', t.familyId)
+		familyRows('podcast_progress_own', t.familyId),
+		// Only theirs, by Postgres too (#682).
+		...onlyTheirs('podcast_progress_theirs', t.userId)
 	]
 ).enableRLS();

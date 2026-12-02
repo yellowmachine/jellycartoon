@@ -1,6 +1,7 @@
+import { sql } from 'drizzle-orm';
 import { date, index, integer, pgTable, real, serial, text, unique } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
-import { family, familyRows } from './family.schema.ts';
+import { currentUser, family, familyMember, familyRows, onlyTheirs } from './family.schema.ts';
 
 /**
  * What a person watched at home (#421): a copy the house sends, to read here without asking it. One
@@ -41,6 +42,10 @@ export const watchLog = pgTable(
 	(t) => [
 		unique('watch_log_slot').on(t.userId, t.day, t.minute, t.item),
 		index('watch_log_family_day_idx').on(t.familyId, t.day),
-		familyRows('watch_log_own', t.familyId)
+		familyRows('watch_log_own', t.familyId),
+		// Only theirs, by Postgres too (#682); a child's, for the grown-ups of the family as well.
+		...onlyTheirs('watch_log_theirs', t.userId, {
+			alsoSeen: sql`${currentUser} is not null and exists (select 1 from ${familyMember} where ${familyMember.userId} = ${t.userId} and ${familyMember.role} = 'peque')`
+		})
 	]
 ).enableRLS();
