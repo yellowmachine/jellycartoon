@@ -1153,15 +1153,17 @@ const markDoseTool: Tool = {
 				},
 				name: {
 					type: 'string',
-					description: 'El nombre del medicamento, si lo dice; si no, vacío.'
-				},
-				time: {
-					type: 'string',
 					description:
-						'La hora de la toma, si la dice, en HH:MM («la de las nueve» → 09:00, «la de la noche» → 21:00); si no, vacío.'
+						'El nombre del medicamento, si lo dice («el Sintrom»); vacío si no, o si solo dice «la medicación», «la pastilla».'
+				},
+				times: {
+					type: 'array',
+					items: { type: 'string' },
+					description:
+						'Las horas de las tomas, si las dice, cada una en HH:MM («la de las nueve» → ["09:00"], «las de las siete y las ocho» → ["07:00", "08:00"], «la de la noche» → ["21:00"]); si no, vacía.'
 				}
 			},
-			required: ['person', 'name', 'time'],
+			required: ['person', 'name', 'times'],
 			additionalProperties: false
 		}
 	}
@@ -1169,6 +1171,10 @@ const markDoseTool: Tool = {
 
 /** A dose counts as «now» from this long before its time. */
 const DOSE_EARLY_MIN = 60;
+
+/** Said instead of a medicine's name: every one. */
+const GENERIC_MEDICINE =
+	/^((la|las|el|los|mis|sus|su|mi)\s+)?(medicaci[oó]n(es)?|medicinas?|medicamentos?|pastillas?|pastis|tomas?|dosis)$/i;
 
 /**
  * What the model knows before calling anything: how to answer, the library and the stations. The
@@ -1699,9 +1705,13 @@ async function runTool(
 			return result;
 		}
 		case 'mark_dose': {
-			const name = typeof args.name === 'string' ? args.name.trim() : '';
+			const said = typeof args.name === 'string' ? args.name.trim() : '';
+			// «La medicación», «las pastillas»: no name, all of them.
+			const name = GENERIC_MEDICINE.test(said) ? '' : said;
 			const who = typeof args.person === 'string' ? args.person.trim() : '';
-			const time = typeof args.time === 'string' ? args.time.trim() : '';
+			const times = (Array.isArray(args.times) ? args.times : [])
+				.filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+				.map((t) => t.trim());
 			const today = localDay();
 			const soon = localTime(new Date(Date.now() + DOSE_EARLY_MIN * 60_000));
 			const people = await familyPeople(ctx.k);
@@ -1714,42 +1724,46 @@ async function runTool(
 				const me = await personOf(ctx.k, ctx.k.userId);
 				if (me) personId = String(me);
 			}
-			const found = (
+			const pending = (
 				await dosesFor(
 					ctx.k,
 					await listMedication(ctx.k, personId ? Number(personId) : null),
 					today
 				)
-			).filter(
-				(d) =>
-					!d.takenAt &&
-					(time ? sameDoseTime(d.time, time) : d.time <= soon) &&
-					(!name || sameName(d.name, name))
-			);
-			// «La de las nueve» with both 09:00 and 21:00 to take: the one said, as said.
-			const exact = found.filter((d) => d.time === time.padStart(5, '0'));
-			const due = exact.length ? exact : found;
+			).filter((d) => !d.takenAt && (!name || sameName(d.name, name)));
+			// Each time said: its own dose, or the one twelve hours apart («la de las nueve», at night).
+			const due = times.length
+				? times.flatMap((t) => {
+						const exact = pending.filter((d) => d.time === t.padStart(5, '0'));
+						return exact.length ? exact : pending.filter((d) => sameDoseTime(d.time, t));
+					})
+				: pending.filter((d) => d.time <= soon);
 			const nameOf = (id: string) => people.find((p) => String(p.id) === id)?.name ?? 'alguien';
 			const whose = [...new Set(due.map((d) => d.personId))];
+			const at = times.length ? `de las ${times.join(' y ')}` : '';
 			if (!due.length) {
-				const what = [name && `«${name}»`, time && `de las ${time}`].filter(Boolean).join(' ');
+				const what = [name && `«${name}»`, at].filter(Boolean).join(' ');
 				const of = personId ? ` de ${nameOf(personId)}` : '';
-				return `No hay ninguna toma${what ? ` ${what}` : ''}${of} por marcar hoy${time ? '' : ' ahora'}.`;
+				const left = pending.length
+					? ` Sin marcar hoy quedan: ${pending.map((d) => `${nameOf(d.personId)}, ${doseText(d)} de las ${d.time}`).join('; ')}.`
+					: ' No queda ninguna sin marcar hoy.';
+				return `No hay ninguna toma${what ? ` ${what}` : ''}${of} por marcar${times.length ? ' hoy' : ' ahora'}.${left}`;
 			}
 			// Several people's, and no one said: whose, asked (it marks nothing yet).
 			if (whose.length > 1) {
 				const names = whose.map(nameOf);
-				const said = [name, time && `de las ${time}`].filter(Boolean).join(' ');
+				const which = [name, at].filter(Boolean).join(' ');
 				ctx.outcome.options = names.slice(0, 4).map((n) => ({
 					label: n,
-					command: `${n} se ha tomado la medicación${said ? ` ${said}` : ''}`
+					command: `${n} se ha tomado la medicación${which ? ` ${which}` : ''}`
 				}));
 				ctx.outcome.asked = `¿Quién se la ha tomado? ¿${names.slice(0, -1).join(', ')} o ${names.at(-1)}?`;
 				return 'Pregunta hecha: no hagas nada más.';
 			}
-			for (const d of due) await markDose(ctx.k, d.medicationId, today, d.time, true);
+			const marked = [...new Map(due.map((d) => [`${d.medicationId}-${d.time}`, d])).values()];
+			for (const d of marked) await markDose(ctx.k, d.medicationId, today, d.time, true);
 			ctx.outcome.done++;
-			return `Marcado como tomado, de ${nameOf(whose[0])}: ${due.map((d) => `${doseText(d)} de las ${d.time}`).join(', ')}.`;
+			return `Marcado como tomado, de ${nameOf(whose[0])}: ${marked.map((d) => `${doseText(d)} de las ${d.time}`).join(', ')}.`;
 		}
 		case 'forget_memory': {
 			const id = Number(args.id);
