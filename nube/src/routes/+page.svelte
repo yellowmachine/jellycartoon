@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Landing from '#lib/components/Landing.svelte';
 	import Home from '#lib/components/Home.svelte';
+	import ShortcutRow from '#lib/components/ShortcutRow.svelte';
 	import SummaryCard from '#lib/components/SummaryCard.svelte';
 	import ChargesNotice from '#lib/components/ChargesNotice.svelte';
 	import CardIcon from '#lib/components/CardIcon.svelte';
@@ -21,6 +22,7 @@
 {:else if 'kid' in data && data.kid}
 	<!-- A child's (#303): only what it may open. -->
 	<h1 class="mb-6 text-2xl font-bold">Hola, {data.user.name}</h1>
+	<ShortcutRow shortcuts={data.shortcuts} />
 	{#each shows('/deberes') ? data.homework : [] as h (h.id)}
 		<a
 			href="/deberes/hacer/{h.id}"
@@ -105,6 +107,7 @@
 		trip={data.trip}
 		sections={data.family?.sections}
 		mine={data.family?.mine}
+		shortcuts={data.shortcuts}
 	/>
 	{#if data.summary && shows('/preguntar')}
 		<SummaryCard summary={data.summary} sections={data.family?.sections} mine={data.family?.mine} />

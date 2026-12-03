@@ -120,6 +120,8 @@ export const familyMember = pgTable(
 		recordTrips: boolean('record_trips').notNull().default(false),
 		/** «Mostrar el gasto en IA bajo la cabecera» (Ajustes, #193). */
 		spendLine: boolean('spend_line').notNull().default(false),
+		/** «Accesos directos» (#691) also under the header, on every page, as icons only. */
+		shortcutBar: boolean('shortcut_bar').notNull().default(false),
 		/** «Cómo te aviso» (Ajustes, #331): the messages left for them by email too. */
 		inboxByEmail: boolean('inbox_by_email').notNull().default(false),
 		/** How their subtitles look (Ajustes, comun/subtitle-style.ts); unset choices, the default. */

@@ -197,6 +197,8 @@ export const familySettings = pgTable(
 			greet?: boolean;
 			greetings?: string[];
 			wakeWord?: string;
+			/** «Nombre del asistente» (#690); none, the wake word's. */
+			name?: string;
 			/** The other languages' voice and phrases (#647); Spanish's, the ones above. */
 			languages?: Partial<Record<string, { voice: string; fillers: string[] }>>;
 		}>(),

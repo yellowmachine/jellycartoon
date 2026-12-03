@@ -53,10 +53,10 @@
 	});
 
 	/**
-	 * The AI's panel (#555), called by the family's wake word: «@makoto…» or «Makoto, …» in the box,
-	 * or ✨ in the «+». Only with the family's AI; children have no Mensajes.
+	 * The AI's panel (#555), called by its name (Ajustes, #690; none, this device's wake word):
+	 * «@makoto…» or «Makoto, …» in the box, or ✨ in the «+». Only with the family's AI; children have no Mensajes.
 	 */
-	const aiName = $derived(assistantName(wakeWord.word));
+	const aiName = $derived(page.data.family?.assistantName ?? assistantName(wakeWord.word));
 	/** Open: what it was asked from the box (null, opened empty from the «+»). */
 	let panel = $state<{ first: string | null } | null>(null);
 	const forAi = $derived(aiReady(page.data.ai) ? askedOf(text, aiName) : null);

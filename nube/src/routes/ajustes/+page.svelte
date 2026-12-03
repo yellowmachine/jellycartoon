@@ -18,6 +18,7 @@
 	import DondeVivis from './DondeVivis.svelte';
 	import Secciones from './Secciones.svelte';
 	import MiBarra from './MiBarra.svelte';
+	import AccesosDirectos from './AccesosDirectos.svelte';
 	import AvisosPaginas from './AvisosPaginas.svelte';
 	import VozInternet from './VozInternet.svelte';
 	import VozSilencio from './VozSilencio.svelte';
@@ -172,6 +173,8 @@
 		/>
 
 		<MiBarra {data} {tab} />
+
+		<AccesosDirectos {data} {tab} />
 
 		<Noticias {data} {form} {tab} />
 

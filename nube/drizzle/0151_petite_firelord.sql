@@ -1,0 +1,1 @@
+ALTER TABLE "family_member" ADD COLUMN "shortcut_bar" boolean DEFAULT false NOT NULL;

@@ -32,6 +32,16 @@ export interface Headline {
 	at: string | null;
 }
 
+/** When a headline came out: «hace 5 min», «hace 3 h», or the day. */
+export function headlineAgo(at: string | null, now = Date.now()) {
+	if (!at) return '';
+	const minutes = Math.round((now - Date.parse(at)) / 60_000);
+	if (minutes < 1) return 'ahora';
+	if (minutes < 60) return `hace ${minutes} min`;
+	if (minutes < 24 * 60) return `hace ${Math.round(minutes / 60)} h`;
+	return new Date(at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+}
+
 /** Spoken ones first in each language. */
 export const STATIONS: RadioStation[] = [
 	{
@@ -221,6 +231,20 @@ export const STATIONS: RadioStation[] = [
 		description: 'Música clásica'
 	}
 ];
+
+/**
+ * A station's own address in Seilide (#691): `/radio/cope`, `/radio/cadena-ser`, from its name, not
+ * its uuid (which Radio Browser may change): a shortcut to it keeps working.
+ */
+export const stationSlug = (station: Pick<RadioStation, 'name'>) =>
+	station.name
+		.normalize('NFD')
+		.replace(/\p{M}/gu, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-|-$/g, '');
+
+export const stationBySlug = (slug: string) => STATIONS.find((s) => stationSlug(s) === slug);
 
 export const LANGUAGES: { code: RadioLanguage; label: string }[] = [
 	{ code: 'en', label: 'Inglés' },

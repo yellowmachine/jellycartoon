@@ -5,7 +5,7 @@ the whole house (`snapcast`, at home, with its `switcher`).
 -->
 <script lang="ts" module>
 	import type { Snippet } from 'svelte';
-	import type { RadioStationInfo } from '../radio.ts';
+	import type { RadioStation, RadioStationInfo } from '../radio.ts';
 
 	export interface RadioStationsProps {
 		/** How each did in Radio Browser's last check; null, it could not be asked. */
@@ -24,20 +24,26 @@ the whole house (`snapcast`, at home, with its `switcher`).
 		 * other sites.
 		 */
 		external?: boolean;
+		/**
+		 * Each station's own page (Seilide's `/radio/<emisora>`, #691): the station is a link to it,
+		 * which puts it on on arriving. Without it, the station plays from the list (at home).
+		 */
+		stationHref?: (station: RadioStation) => string;
 	}
 </script>
 
 <script lang="ts">
 	import { music } from '../music-player.svelte.ts';
 	import { musicTarget } from '../music-target.svelte.ts';
-	import { COUNTRIES, LANGUAGES, STATIONS, type Headline, type RadioStation } from '../radio.ts';
+	import { COUNTRIES, LANGUAGES, STATIONS, headlineAgo, type Headline } from '../radio.ts';
 
 	let {
 		info,
 		snapcast = false,
 		switcher,
 		headlines,
-		external = true
+		external = true,
+		stationHref
 	}: RadioStationsProps = $props();
 
 	/** The station playing, if it has its broadcaster's feed. */
@@ -61,16 +67,6 @@ the whole house (`snapcast`, at home, with its `switcher`).
 			});
 		return () => controller.abort();
 	});
-
-	/** «hace 5 min», «hace 3 h», or the day. */
-	function ago(at: string | null) {
-		if (!at) return '';
-		const minutes = Math.round((Date.now() - Date.parse(at)) / 60_000);
-		if (minutes < 1) return 'ahora';
-		if (minutes < 60) return `hace ${minutes} min`;
-		if (minutes < 24 * 60) return `hace ${Math.round(minutes / 60)} h`;
-		return new Date(at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
-	}
 
 	let loading = $state<string | null>(null);
 
@@ -115,7 +111,7 @@ the whole house (`snapcast`, at home, with its `switcher`).
 							class="group flex items-baseline gap-3"
 						>
 							<span class={['min-w-0 flex-1', external && 'group-hover:underline']}>{h.title}</span>
-							<span class="shrink-0 text-xs text-zinc-500">{ago(h.at)}</span>
+							<span class="shrink-0 text-xs text-zinc-500">{headlineAgo(h.at)}</span>
 						</svelte:element>
 					</li>
 				{/each}
@@ -135,13 +131,16 @@ the whole house (`snapcast`, at home, with its `switcher`).
 			{#each STATIONS.filter((s) => s.language === language.code) as station (station.uuid)}
 				{@const checked = info?.[station.uuid]}
 				{@const on = music.radio?.uuid === station.uuid}
-				<button
+				<svelte:element
+					this={stationHref ? 'a' : 'button'}
+					href={stationHref?.(station)}
 					class={[
 						'flex items-center gap-3 rounded-md border p-3 text-left hover:bg-zinc-900',
 						on ? 'border-amber-500' : 'border-zinc-800'
 					]}
-					disabled={loading !== null}
-					onclick={() => play(station)}
+					disabled={stationHref ? undefined : loading !== null}
+					onclick={stationHref ? undefined : () => play(station)}
+					role={stationHref ? undefined : 'button'}
 				>
 					{#if checked?.favicon}
 						<img
@@ -171,7 +170,7 @@ the whole house (`snapcast`, at home, with its `switcher`).
 						</span>
 					</span>
 					<span class="shrink-0 text-zinc-500">{on && music.playing ? '♪' : '▶︎'}</span>
-				</button>
+				</svelte:element>
 			{/each}
 		</div>
 	</section>

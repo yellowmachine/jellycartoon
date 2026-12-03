@@ -85,6 +85,12 @@ export const SETTINGS_INDEX: SettingsEntry<SettingsTab, SettingsShown>[] = [
 			'mi barra secciones menú ocultar quitar mostrar ver arriba series música radio canales recetas nevera agenda llamadas dinero gastos papeles viajes paseos preguntar reglas notas enchufes deberes juegos estadísticas oración'
 	},
 	{
+		id: 'accesos-directos',
+		tab: 'mi',
+		title: 'Accesos directos',
+		words: 'accesos directos anclar chincheta favoritos atajos inicio página portada iconos'
+	},
+	{
 		id: 'aparatos-mensajes',
 		tab: 'mi',
 		title: 'Tus aparatos con mensajes',

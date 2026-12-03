@@ -5,13 +5,14 @@ import { DEFAULT_THEME, isTheme } from 'comun/themes.ts';
 import { NoFamily, withFamily } from '#lib/server/family.ts';
 import { gameSource, house, musicSource } from '#lib/server/db/schema.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
-import { satelliteVoiceOf } from '#lib/server/voice/satellite-voice.ts';
+import { assistantNameOf, satelliteVoiceOf } from '#lib/server/voice/satellite-voice.ts';
 import { aiStateOf, familySections } from '#lib/server/family-settings.ts';
 import type { AiState } from '#lib/ai-state.ts';
 import { isServiceAdmin } from '#lib/server/invitations.ts';
 import { isGuardian } from '#lib/server/kid-login.ts';
 import { prayerModeOn } from '#lib/server/prayers.ts';
 import { callButtons } from '#lib/server/call-buttons.ts';
+import { shortcuts, type Shortcut } from '#lib/server/shortcuts.ts';
 
 /** No AI to show: not in, no family, or a child. */
 const NO_AI: AiState = { status: 'sin-clave' };
@@ -29,7 +30,9 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			theme: DEFAULT_THEME,
 			guardian: false,
 			aiBlocked: null,
-			callButton: null
+			callButton: null,
+			shortcuts: [] as Shortcut[],
+			shortcutBar: false
 		};
 	const user = {
 		id: locals.user.id,
@@ -51,6 +54,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 				.select({
 					theme: familyMember.theme,
 					spendLine: familyMember.spendLine,
+					shortcutBar: familyMember.shortcutBar,
 					mine: familyMember.sections
 				})
 				.from(familyMember)
@@ -66,6 +70,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 				reach: { house: Boolean(h), music: Boolean(ownMusic), games: Boolean(ownGames) },
 				theme: isTheme(me?.theme) ? me.theme : DEFAULT_THEME,
 				spendLine: Boolean(me?.spendLine),
+				shortcutBar: Boolean(me?.shortcutBar),
 				/** «Mi barra»: what they took out of their own bar (nav.ts); a child, none. */
 				mine: m.role === 'peque' ? {} : (me?.mine ?? {})
 			};
@@ -76,7 +81,10 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		/** The sections it has out (Ajustes → Familia → Secciones), for the bar and the home page. */
 		const sections = await familySections(k);
 		/** The word of all the family's devices (Ajustes): none, each chooses. */
-		const { wakeWord } = await satelliteVoiceOf(k);
+		const voice = await satelliteVoiceOf(k);
+		const { wakeWord } = voice;
+		/** What the assistant is called (#690): Mensajes calls it so. Null, by each device's word. */
+		const assistantName = assistantNameOf(voice);
 		/**
 		 * The family's AI (lib/ai-state.ts): what needs it, hidden or said (ConIa.svelte), instead of
 		 * failing when used. A child, none: nothing of it is theirs.
@@ -91,7 +99,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		/** jellycartoon's own address, for the bar's sections of the house (nav.ts). */
 		return {
 			user,
-			family: { ...found, prayer, sections, wakeWord },
+			family: { ...found, prayer, sections, wakeWord, assistantName },
 			webUrl: found.webUrl,
 			/** A house connected (Ajustes): without one, the bar shows nothing of it (nav.ts). */
 			hasHouse: found.hasHouse,
@@ -102,7 +110,11 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			theme: found.theme,
 			guardian,
 			aiBlocked: aiBlocked && { why: aiBlocked },
-			callButton
+			callButton,
+			/** Their shortcuts (#691): the home page's row, and whether the header's 📌 is filled. */
+			shortcuts: await shortcuts.list(locals.user.id),
+			/** And also under the header, on every page (Ajustes → Para mí). */
+			shortcutBar: found.shortcutBar
 		};
 	} catch (error) {
 		if (error instanceof NoFamily)
@@ -116,7 +128,9 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 				theme: DEFAULT_THEME,
 				guardian: false,
 				aiBlocked: null,
-				callButton: null
+				callButton: null,
+				shortcuts: await shortcuts.list(user.id),
+				shortcutBar: false
 			};
 		throw error;
 	}

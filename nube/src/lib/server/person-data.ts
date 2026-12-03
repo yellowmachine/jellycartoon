@@ -869,6 +869,12 @@ export const PERSON_DATA: Record<string, PersonData> = {
 		zip: { file: 'peso', where: [mine()] },
 		note: 'What they weigh, for the kcal of their walks'
 	},
+	shortcut: {
+		leaving: 'account',
+		joining: 'account',
+		zip: { file: 'accesos-directos', where: [mine()] },
+		note: 'Pages they pinned with 📌 (#691)'
+	},
 	session: {
 		leaving: 'account',
 		joining: 'account',
