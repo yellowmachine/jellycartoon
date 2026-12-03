@@ -139,7 +139,12 @@ export interface ToolCall {
  * Text in parts; a part with `cache_control` is cached up to it, for Anthropic's models:
  * https://openrouter.ai/docs/guides/best-practices/prompt-caching
  */
-export type TextPart = { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } };
+export type TextPart = {
+	type: 'text';
+	text: string;
+	/** Five minutes, or an hour (`ttl`: written at 2× instead of 1.25×, read at 0.1× either way). */
+	cache_control?: { type: 'ephemeral'; ttl?: '1h' };
+};
 
 export type ToolChatMessage =
 	| { role: 'system' | 'user'; content: string | TextPart[] }
@@ -234,7 +239,23 @@ type ToolChatRequest = {
 	think?: boolean;
 	/** «required»: it must call a tool, never answer with text (the voice ends with its `answer`). */
 	toolChoice?: 'auto' | 'required';
+	/**
+	 * Its requests' session (OpenRouter's `session_id`): all of them to the same provider, where its
+	 * cached prefix is. Without it OpenRouter tells them apart by their first user message, a new one
+	 * with each order: https://openrouter.ai/docs/features/prompt-caching
+	 */
+	session?: string;
+	/** At most this many tokens back: 1, only to cache the prefix (voice/warm.ts). */
+	maxTokens?: number;
 };
+
+/**
+ * Models none of whose providers take `tool_choice` (Haiku 5.5's, since 2026-10-29: a 404 in about
+ * 0.3 s), until when: asked without it meanwhile, not asked twice each round.
+ */
+const noToolChoice = new Map<string, number>();
+/** As long as a refusal is believed: then tried again, in case a provider takes it. */
+const NO_TOOL_CHOICE_MS = 6 * 3_600_000;
 
 export type ToolChatAnswer = {
 	content: string | null;
@@ -282,20 +303,24 @@ async function chatOnce(
 					...(toolChoice && { tool_choice: toolChoice }),
 					// Short answers here, but room for a model that reasons. OpenRouter sets aside what
 					// `max_tokens` could cost against the credit: without thinking, less.
-					max_tokens: noThinking ? 1_024 : 4_096,
+					max_tokens: request.maxTokens ?? (noThinking ? 1_024 : 4_096),
 					...(noThinking && { reasoning: { effort: 'none' } }),
 					// Only providers that take tools.
-					provider: { require_parameters: true }
+					provider: { require_parameters: true },
+					...(request.session && { session_id: request.session })
 					// No caching of its own: the caller marks what does not change (a `TextPart`).
 				}),
 				signal: AbortSignal.timeout(request.timeoutMs ?? 30_000)
 			})
 		);
-	let res = await ask(request.toolChoice);
+	const refusedUntil = noToolChoice.get(request.model) ?? 0;
+	const toolChoice = refusedUntil > Date.now() ? undefined : request.toolChoice;
+	let res = await ask(toolChoice);
 	let body = await res.json().catch(() => null);
 	// No provider of the model that says it takes `tool_choice` (Haiku 5.5's, since 2026-10-29):
-	// again without it. The caller copes with text instead of a tool.
-	if (request.toolChoice && toolChoiceRefused(res.status, body)) {
+	// again without it, and so for a while. The caller copes with text instead of a tool.
+	if (toolChoice && toolChoiceRefused(res.status, body)) {
+		noToolChoice.set(request.model, Date.now() + NO_TOOL_CHOICE_MS);
 		res = await ask(undefined);
 		body = await res.json().catch(() => null);
 	}

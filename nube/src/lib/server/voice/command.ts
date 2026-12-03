@@ -106,6 +106,8 @@ import { calls } from '#lib/server/calls.ts';
 import type { Callable } from '#lib/calls.ts';
 import type { PlugView } from '#lib/plugs.ts';
 import { forecast, placeName } from 'comun/weather.ts';
+import { homeWeather } from './home-weather.ts';
+import { rememberPrefix } from './warm.ts';
 import { findPlacesFor } from '#lib/server/places.ts';
 import {
 	describeMemories,
@@ -900,7 +902,7 @@ const usedLearnedTool: Tool = {
 	function: {
 		name: 'used_learned',
 		description:
-			'Junto con lo que haces, en la misma vez: los números de lo aprendido aquí por lo que lo haces sin preguntar.',
+			'Junto con lo que haces, en la misma vez: los números de lo aprendido aquí por lo que lo haces sin preguntar. Solo si con la orden viene lo aprendido, con sus números.',
 		parameters: {
 			type: 'object',
 			properties: { ids: { type: 'array', items: { type: 'integer' } } },
@@ -1256,7 +1258,8 @@ Otras preguntas (de cocina, de lo que sea): si no pide nada de la app, contesta 
 Viajes («¿tengo algún viaje?», «¿a qué hora salimos mañana?», «¿qué tiempo hará en el viaje?»): «planned_trips», sin preguntar, y contesta corto con lo que pregunta. Nunca digas que no sabes de un viaje sin mirarlo ahí.
 
 Cuánto se tarda o cuántos km hay en coche hasta un sitio («¿cuánto tardo a…?», «¿a qué hora llego…?»): «travel_time», sin preguntar y nunca en internet; también fuera del coche, desde la casa. Si te dice que el sitio está mal, vuelve a llamarla con lo que te corrige.
-El tiempo («¿qué tiempo hará mañana?», «¿llueve esta tarde?», «¿hace frío para salir?»): «get_weather», sin preguntar. Contesta corto, solo lo que pregunta: el cielo, las temperaturas y, si puede llover, la probabilidad. Nunca lo inventes.
+El tiempo («¿qué tiempo hará mañana?», «¿llueve esta tarde?», «¿hace frío para salir?»): el de casa viene con cada orden; si no viene, o es de otro sitio, «get_weather», sin preguntar. Contesta corto, solo lo que pregunta: el cielo, las temperaturas y, si puede llover, la probabilidad. Nunca lo inventes.
+Si pregunta si conviene hacer algo según el tiempo (poner la lavadora y tender, regar, salir en bici, ir a la playa), contesta con el tiempo, sin preguntar. Que un enchufe se llame así no cambia la pregunta: solo es el enchufe si pide encenderlo o apagarlo.
 
 Temporizadores («avísame en 10 minutos», «pon un temporizador de 20 minutos para el horno»): «set_timer», sin preguntar. Con cada orden va la lista de los que hay en este dispositivo.
 Actualidad que no sabes (resultados, noticias, horarios, precios): «web_search» si la tienes, con la pregunta completa, y contesta corto con lo que encuentre; si no la tienes, di que no puedes buscar en internet (se activa en Ajustes → La voz, en Seilide).
@@ -1592,6 +1595,7 @@ async function runTool(
 				: `Mandando tu ubicación a ${person.name}.`;
 		}
 		case 'stop_sharing':
+			if (!ctx.k.userId || !sharing(ctx.k.userId)) return 'No está compartiendo ningún viaje.';
 			ctx.outcome.actions.push({ kind: 'stopSharing' });
 			ctx.outcome.done++;
 			return 'Ya no compartes el viaje.';
@@ -1609,6 +1613,7 @@ async function runTool(
 			return `El aparato graba en cuanto termines de hablar. Contesta solo: «Dime el mensaje para ${name}».`;
 		}
 		case 'confirm_voice_message':
+			if (!ctx.order.request.messages?.pending) return 'No hay ningún mensaje grabado esperando.';
 			ctx.outcome.actions.push({ kind: 'voiceMessage', send: args.send === true });
 			ctx.outcome.done++;
 			return args.send === true ? 'Mandado.' : 'Borrado, no se manda.';
@@ -2606,11 +2611,13 @@ export async function runVoiceCommand(
 			...without,
 			...ONLY_THE_HOUSE.filter((name) => !(cookHere && name === 'prepare_timer'))
 		];
-	const [alarmLines, timerLines, houseTimerLines] = await Promise.all([
+	const [alarmLines, timerLines, houseTimerLines, weather] = await Promise.all([
 		describeAlarms(k, me),
 		timersOf && !kitchen ? describeTimersOf(k, timersOf) : request.timers,
 		// A satellite has them among its own (api/voice/command).
-		satellite ? [] : describeHouseTimers(k)
+		satellite ? [] : describeHouseTimers(k),
+		// At home's, with each order (home-weather.ts); in the car, where it is, by `get_weather`.
+		request.car ? null : homeWeather(home)
 	]);
 	const timing: VoiceTiming = { prepareMs: Math.round(performance.now() - started), rounds: [] };
 	const outcome: Outcome = { actions: [], options: [], asked: null, done: 0, usedLearned: [] };
@@ -2680,7 +2687,8 @@ export async function runVoiceCommand(
 						learns: settings.learn,
 						language
 					}),
-					cache_control: { type: 'ephemeral' }
+					// For an hour: orders come minutes apart, not seconds; warm.ts keeps it warm.
+					cache_control: { type: 'ephemeral', ttl: '1h' }
 				}
 			]
 		},
@@ -2722,6 +2730,14 @@ export async function runVoiceCommand(
 				...(learned ? [{ type: 'text' as const, text: learned.text }] : []),
 				...(assumed ? [{ type: 'text' as const, text: assumed }] : []),
 				...(profile ? [{ type: 'text' as const, text: profile }] : []),
+				...(weather
+					? [
+							{
+								type: 'text' as const,
+								text: `[El tiempo en casa, de Open-Meteo, para contestar sin «get_weather»:\n${weather}]`
+							}
+						]
+					: []),
 				...(plugs ? [{ type: 'text' as const, text: plugs.line }] : []),
 				...(callable.length
 					? [{ type: 'text' as const, text: callableLine(callable, Boolean(request.car)) }]
@@ -2756,6 +2772,9 @@ export async function runVoiceCommand(
 			]
 		}
 	];
+	// The same tools from one order to the next on a device, whatever is going on (a trip shared, a
+	// message waiting, something learned): the cache is the prompt's beginning, the tools and then the
+	// instructions, and one that came and went would change it. Each says so if there is nothing to do.
 	const available = [
 		...tools(house.speakers, house.rooms, house.salon, house.clipMinutes),
 		...(house.tools as Tool[]),
@@ -2769,14 +2788,14 @@ export async function runVoiceCommand(
 		...(satellite ? [closeSessionsTool] : []),
 		...(companion ? [companionAwayTool] : []),
 		...(callable.length ? [callTool(callable), shareLocationTool(callable)] : []),
-		...(k.userId && !satellite && sharing(k.userId) ? [stopSharingTool] : []),
+		...(k.userId && !satellite ? [stopSharingTool] : []),
 		// Mensajes (#551): only where this device has them on.
 		...(request.messages?.on && !satellite
 			? [voiceMessageTool(callable), messagesSettingsTool, readMessagesTool]
 			: []),
-		...(request.messages?.pending && !satellite ? [confirmVoiceMessageTool] : []),
+		...(request.messages?.on && !satellite ? [confirmVoiceMessageTool] : []),
 		...(request.car && request.phoneContacts ? [phoneTool] : []),
-		...(learned ? [usedLearnedTool] : []),
+		usedLearnedTool,
 		...(kid ? [] : memoryTools(Boolean(satellite))),
 		...(settings.web.on ? [webSearchTool] : []),
 		converseTool
@@ -2831,6 +2850,17 @@ export async function runVoiceCommand(
 		phoneContacts: request.car ? request.phoneContacts : undefined
 	};
 
+	// All the family's to the same provider, where the cache is; a satellite's beginning, kept for
+	// the next wake word to warm (warm.ts).
+	const session = `voz:${k.familyId}`;
+	if (satellite)
+		rememberPrefix(k, `satelite:${satellite.id}`, {
+			model: settings.model,
+			session,
+			system: messages[0]!,
+			tools: available
+		});
+
 	for (let round = 0; round < MAX_ROUNDS; round++) {
 		const asked = performance.now();
 		let answer: Awaited<ReturnType<typeof chatWithTools>>;
@@ -2843,7 +2873,8 @@ export async function runVoiceCommand(
 				messages,
 				tools: available,
 				think: false,
-				toolChoice: 'required'
+				toolChoice: 'required',
+				session
 			});
 			if (answer.fellBack) voiceFellBack(k.familyId, answer.fellBack);
 		} catch (err) {

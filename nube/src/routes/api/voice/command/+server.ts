@@ -72,9 +72,9 @@ export const POST: RequestHandler = async ({ request }) => {
 	let note = SATELLITE_WITHOUT_HOUSE;
 	/** How long the house took to open the order: none, without it. */
 	let houseMs: number | null = null;
-	if (await familyHasHouse(k.familyId))
+	if (await familyHasHouse(k.familyId)) {
+		const asked = performance.now();
 		try {
-			const asked = performance.now();
 			fromHouse = await tellHouse<HouseVoiceOrder>(k.familyId, '/voz/orden', {
 				...command,
 				// Its own snapclient, if it plays the house's music: its room's speaker there.
@@ -87,11 +87,14 @@ export const POST: RequestHandler = async ({ request }) => {
 			houseMs = Math.round(performance.now() - asked);
 		} catch (err) {
 			if (!(err instanceof HouseProblem)) throw err;
+			// How long it was waited for: up to 10 s if the tunnel does not say no at once.
 			console.warn(`[voz] ${satellite.name}: sin la casa: ${err.message}`, {
-				familyId: k.familyId
+				familyId: k.familyId,
+				ms: Math.round(performance.now() - asked)
 			});
 			note = HOUSE_DOWN;
 		}
+	}
 	// Its timers are Seilide's.
 	const order = fromHouse
 		? { ...fromHouse, request: command, house: { ...fromHouse.house, timers } }
