@@ -130,7 +130,7 @@ import {
 	sameName,
 	translateRule
 } from '#lib/server/rules.ts';
-import { doseText } from 'comun/medication.ts';
+import { doseText, sameDoseTime } from 'comun/medication.ts';
 import { languagesOf } from '#lib/server/satellites.ts';
 import { offerSaidRule } from '#lib/server/plugs/satellite-rules.ts';
 import { closeSessionsByVoice, closeSessionsTool } from '#lib/server/voice/close-sessions.ts';
@@ -1132,22 +1132,36 @@ const plannedTripsTool: Tool = {
 	}
 };
 
-/** «Ya me he tomado la pastilla»: their own doses due now, marked (Medicación, #308). */
+/**
+ * «Ya me he tomado la pastilla», «Lucía se ha tomado la de las nueve»: today's doses marked
+ * (Medicación, #308). Anyone's, by name; with no name, the speaker's, or on a satellite (no one
+ * known) the only one with doses due, or it asks whose.
+ */
 const markDoseTool: Tool = {
 	type: 'function',
 	function: {
 		name: 'mark_dose',
 		description:
-			'Marca como tomada la medicación de quien habla que toca ahora o hace poco («ya me he tomado la pastilla», «me he tomado el Sintrom»). Solo la suya.',
+			'Marca como tomada medicación de hoy: «ya me he tomado la pastilla», «me he tomado el Sintrom», «Lucía se ha tomado la de las nueve», «la de la mañana ya está». Sin hora, las que tocan ahora o se quedaron sin marcar antes hoy; con hora, la de esa hora. Llámala aunque no se sepa de quién: ella pregunta si hace falta.',
 		parameters: {
 			type: 'object',
 			properties: {
+				person: {
+					type: 'string',
+					description:
+						'De quién, si lo dice («Lucía», «el abuelo»); vacío si dice «me he tomado» o no lo dice.'
+				},
 				name: {
 					type: 'string',
-					description: 'El nombre del medicamento, si lo dice; si no, vacío: las que tocan ahora.'
+					description: 'El nombre del medicamento, si lo dice; si no, vacío.'
+				},
+				time: {
+					type: 'string',
+					description:
+						'La hora de la toma, si la dice, en HH:MM («la de las nueve» → 09:00, «la de la noche» → 21:00); si no, vacío.'
 				}
 			},
-			required: ['name'],
+			required: ['person', 'name', 'time'],
 			additionalProperties: false
 		}
 	}
@@ -1685,22 +1699,57 @@ async function runTool(
 			return result;
 		}
 		case 'mark_dose': {
-			const me = ctx.k.userId ? await personOf(ctx.k, ctx.k.userId) : null;
-			if (!me) return 'No sé quién habla: la medicación se marca desde su móvil.';
 			const name = typeof args.name === 'string' ? args.name.trim() : '';
+			const who = typeof args.person === 'string' ? args.person.trim() : '';
+			const time = typeof args.time === 'string' ? args.time.trim() : '';
 			const today = localDay();
 			const soon = localTime(new Date(Date.now() + DOSE_EARLY_MIN * 60_000));
-			const meds = await listMedication(ctx.k, Number(me));
-			const due = (await dosesFor(ctx.k, meds, today)).filter(
-				(d) => !d.takenAt && d.time <= soon && (!name || sameName(d.name, name))
+			const people = await familyPeople(ctx.k);
+			let personId: string | null = null;
+			if (who) {
+				const person = people.find((p) => sameName(p.name, who));
+				if (!person) return `No hay nadie en la familia que se llame «${who}».`;
+				personId = String(person.id);
+			} else if (ctx.k.userId && !ctx.order.satellite) {
+				const me = await personOf(ctx.k, ctx.k.userId);
+				if (me) personId = String(me);
+			}
+			const found = (
+				await dosesFor(
+					ctx.k,
+					await listMedication(ctx.k, personId ? Number(personId) : null),
+					today
+				)
+			).filter(
+				(d) =>
+					!d.takenAt &&
+					(time ? sameDoseTime(d.time, time) : d.time <= soon) &&
+					(!name || sameName(d.name, name))
 			);
-			if (!due.length)
-				return name
-					? `No tiene «${name}» por tomar ahora (ni pendiente de antes hoy).`
-					: 'No tiene ninguna toma pendiente ahora.';
+			// «La de las nueve» with both 09:00 and 21:00 to take: the one said, as said.
+			const exact = found.filter((d) => d.time === time.padStart(5, '0'));
+			const due = exact.length ? exact : found;
+			const nameOf = (id: string) => people.find((p) => String(p.id) === id)?.name ?? 'alguien';
+			const whose = [...new Set(due.map((d) => d.personId))];
+			if (!due.length) {
+				const what = [name && `«${name}»`, time && `de las ${time}`].filter(Boolean).join(' ');
+				const of = personId ? ` de ${nameOf(personId)}` : '';
+				return `No hay ninguna toma${what ? ` ${what}` : ''}${of} por marcar hoy${time ? '' : ' ahora'}.`;
+			}
+			// Several people's, and no one said: whose, asked (it marks nothing yet).
+			if (whose.length > 1) {
+				const names = whose.map(nameOf);
+				const said = [name, time && `de las ${time}`].filter(Boolean).join(' ');
+				ctx.outcome.options = names.slice(0, 4).map((n) => ({
+					label: n,
+					command: `${n} se ha tomado la medicación${said ? ` ${said}` : ''}`
+				}));
+				ctx.outcome.asked = `¿Quién se la ha tomado? ¿${names.slice(0, -1).join(', ')} o ${names.at(-1)}?`;
+				return 'Pregunta hecha: no hagas nada más.';
+			}
 			for (const d of due) await markDose(ctx.k, d.medicationId, today, d.time, true);
 			ctx.outcome.done++;
-			return `Marcado como tomado: ${due.map((d) => `${doseText(d)} de las ${d.time}`).join(', ')}.`;
+			return `Marcado como tomado, de ${nameOf(whose[0])}: ${due.map((d) => `${doseText(d)} de las ${d.time}`).join(', ')}.`;
 		}
 		case 'forget_memory': {
 			const id = Number(args.id);
@@ -2698,7 +2747,7 @@ export async function runVoiceCommand(
 		...(house.tools as Tool[]),
 		messageTool,
 		...(kid ? [] : ruleTools(Boolean(satellite))),
-		...(kid || satellite ? [] : [markDoseTool]),
+		...(kid ? [] : [markDoseTool]),
 		...(kid ? [] : [plannedTripsTool]),
 		...(plugs ? [plugSwitchTool, plugPauseTool, plugSkipTool] : []),
 		// Only to a satellite (#643): it opens its own window, and only having heard it.

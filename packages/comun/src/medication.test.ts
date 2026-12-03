@@ -7,6 +7,7 @@ import {
 	markValue,
 	parseMark,
 	parseMedicationInput,
+	sameDoseTime,
 	takenOn,
 	timesText
 } from './medication.ts';
@@ -122,4 +123,13 @@ test('what a button marks', () => {
 	expect(parseMark('3:0')).toEqual({ ids: [3], taken: false });
 	expect(parseMark('3,x:1')).toBeNull();
 	expect(parseMark(':1')).toBeNull();
+});
+
+test("a dose's time and the one said: the same, or twelve hours apart", () => {
+	expect(sameDoseTime('09:00', '09:00')).toBe(true);
+	expect(sameDoseTime('09:00', '9:00')).toBe(true);
+	expect(sameDoseTime('21:00', '09:00')).toBe(true);
+	expect(sameDoseTime('21:30', '21:00')).toBe(false);
+	expect(sameDoseTime('00:00', '12:00')).toBe(true);
+	expect(sameDoseTime('09:00', 'por la mañana')).toBe(false);
 });
