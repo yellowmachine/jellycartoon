@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { shortcuts } from '#lib/server/shortcuts.ts';
 import {
 	closeOtherSessions,
 	closeSession,
@@ -823,6 +824,29 @@ export const actions: Actions = {
 		return { saved: 'inboxByEmail' };
 	},
 	/** «Mi barra»: among those the form showed, the ticked ones in their bar; the rest as they were. */
+	/** Accesos directos (#691): pinned with the header's 📌, renamed, moved and removed here. */
+	renameShortcut: async ({ request, locals }) => {
+		const form = await request.formData();
+		await shortcuts.rename(locals.user!.id, Number(form.get('id')), String(form.get('name') ?? ''));
+		return { saved: 'shortcuts' };
+	},
+	moveShortcut: async ({ request, locals }) => {
+		const form = await request.formData();
+		await shortcuts.move(locals.user!.id, Number(form.get('id')), form.get('by') === '-1' ? -1 : 1);
+		return { saved: 'shortcuts' };
+	},
+	shortcutBar: async ({ request, locals }) => {
+		const shortcutBar = (await request.formData()).get('shortcutBar') === 'on';
+		await withFamily(locals.user!.id, (tx) =>
+			tx.update(familyMember).set({ shortcutBar }).where(eq(familyMember.userId, locals.user!.id))
+		);
+		return { saved: 'shortcuts' };
+	},
+	removeShortcut: async ({ request, locals }) => {
+		const form = await request.formData();
+		await shortcuts.remove(locals.user!.id, Number(form.get('id')));
+		return { saved: 'shortcuts' };
+	},
 	saveMySections: async ({ request, locals }) => {
 		const form = await request.formData();
 		const ticked = form.getAll('on').map(String);

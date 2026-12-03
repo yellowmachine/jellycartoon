@@ -37,6 +37,8 @@
 	import { voice } from '#lib/voice-client.svelte.ts';
 	import { timers } from '#lib/timers.svelte.ts';
 	import { navLinks, sectionOfPath } from '#lib/nav.ts';
+	import PinButton from '#lib/components/PinButton.svelte';
+	import ShortcutBar from '#lib/components/ShortcutBar.svelte';
 	import { DEFAULT_THEME, themeColor, themeCss, themeIsLight } from 'comun/themes.ts';
 	import { backKey, goBack } from 'comun/back.ts';
 	import ShareBar from '#lib/components/ShareBar.svelte';
@@ -572,8 +574,14 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 							{/if}
 						</div>
 					{/if}
+					<!-- 📌 (#691): this page on their home page; children too, for their own. -->
+					<PinButton />
 				{/snippet}
 				{#snippet below()}
+					<!-- Their shortcuts (#691), if they want them on every page (Ajustes → Para mí). -->
+					{#if data.shortcutBar}
+						<ShortcutBar shortcuts={data.shortcuts} />
+					{/if}
 					<div class="mx-auto flex max-w-6xl flex-col gap-1 px-4 has-[>div]:pb-2">
 						<!-- What the header's microphone heard and answered; Hablar shows it big itself. -->
 						{#if page.url.pathname !== '/voz'}

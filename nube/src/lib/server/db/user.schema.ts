@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { date, integer, pgPolicy, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+	date,
+	integer,
+	pgPolicy,
+	pgTable,
+	primaryKey,
+	serial,
+	text,
+	timestamp,
+	unique
+} from 'drizzle-orm/pg-core';
 import { user } from './auth.schema.ts';
 import { adminReads, currentUser, serviceAdmin } from './family.schema.ts';
 
@@ -95,4 +105,29 @@ export const sectionVisit = pgTable(
 		adminReads('section_visit_admin_reads'),
 		pgPolicy('section_visit_admin_forgets', { for: 'delete', using: serviceAdmin })
 	]
+).enableRLS();
+
+/**
+ * Their shortcuts (#691): pages of Seilide pinned with 📌, with what they were showing (`path` with
+ * its query: Consumo with its plug), on their home page. Theirs only; a page of their family's that
+ * they no longer reach just does not open.
+ */
+export const shortcut = pgTable(
+	'shortcut',
+	{
+		id: serial('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		/** Inside Seilide: `/enchufes/temperatura`, `/enchufes/consumo?enchufe=3` (lib/shortcuts.ts). */
+		path: text('path').notNull(),
+		/** What it says under its icon: the page's own title when pinned, renamed in Ajustes. */
+		name: text('name').notNull(),
+		/** Its own picture, instead of its section's icon: a station's logo (#691, phase 3). */
+		icon: text('icon'),
+		/** Its order on their home page, from 0. */
+		position: integer('position').notNull().default(0),
+		createdAt: timestamp('created_at').notNull().defaultNow()
+	},
+	(t) => [unique('shortcut_user_path').on(t.userId, t.path), userRows('shortcut_own', t.userId)]
 ).enableRLS();

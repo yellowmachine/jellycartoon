@@ -1,6 +1,8 @@
 <script lang="ts">
 	import '@fontsource/comic-neue/400.css';
 	import { onMount } from 'svelte';
+	import ShortcutRow from './ShortcutRow.svelte';
+	import type { Shortcut } from '#lib/shortcuts.ts';
 	import { dayName, localDay, localTime, type Occurrence } from 'comun/agenda.ts';
 	import type { Alarm } from 'comun/alarms.ts';
 	import { doseText, groupDoses, markValue, type Dose } from 'comun/medication.ts';
@@ -42,9 +44,12 @@
 		news,
 		trip,
 		sections,
-		mine
+		mine,
+		shortcuts = []
 	}: {
 		name: string;
+		/** Their shortcuts (#691), under the greeting. */
+		shortcuts?: Shortcut[];
 		/** What the family has out (Ajustes): without a section, nor its card here. */
 		sections?: SectionChoices;
 		/** And what they took out of their own bar (Ajustes → «Mi barra»). */
@@ -285,6 +290,8 @@
 		{/if}
 	{/await}
 </header>
+
+<ShortcutRow {shortcuts} />
 
 {#if pending && !stepsClosed}
 	<section class="{section} border-amber-500/40">
