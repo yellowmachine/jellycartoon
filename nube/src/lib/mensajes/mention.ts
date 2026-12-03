@@ -14,6 +14,9 @@ export const assistantName = (word: WakeWordModel) =>
 			? 'Alizée'
 			: WAKE_WORDS[word];
 
+/** «Nombre del asistente» (#690, Ajustes, beside the family's word): at most this long. */
+export const MAX_ASSISTANT_NAME = 30;
+
 /** How it is written after «@»: «makoto». */
 export const handleOf = (name: string) =>
 	name

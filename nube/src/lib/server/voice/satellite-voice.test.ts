@@ -83,6 +83,7 @@ const {
 	greetingsOf,
 	phrasesState,
 	satelliteSpeech,
+	assistantNameOf,
 	satelliteVoiceOf,
 	setSatelliteVoice,
 	startFillers,
@@ -133,6 +134,21 @@ describe('the satellites voice', () => {
 		await setSatelliteVoice(k, null, { ...base, wakeWord: 'okapi' });
 		await setSatelliteVoice(k, null, { ...base, wakeWord: '' });
 		expect((await satelliteVoiceOf(k)).wakeWord).toBeNull();
+	});
+
+	test("the assistant's name (#690): the one written, or else the family word's, or none", async () => {
+		const before = await satelliteVoiceOf(k);
+		const base = { voice: before.voice, tone: before.tone, fillers: '' };
+		await setSatelliteVoice(k, null, { ...base, wakeWord: '', name: '' });
+		expect(assistantNameOf(await satelliteVoiceOf(k))).toBeNull();
+		await setSatelliteVoice(k, null, { ...base, wakeWord: 'hola_casita', name: ' ' });
+		expect(assistantNameOf(await satelliteVoiceOf(k))).toBe('Casita');
+		await setSatelliteVoice(k, null, { ...base, wakeWord: 'hola_casita', name: ' Jimena ' });
+		const voice = await satelliteVoiceOf(k);
+		expect(voice.name).toBe('Jimena');
+		expect(assistantNameOf(voice)).toBe('Jimena');
+		await setSatelliteVoice(k, null, { ...base, wakeWord: '', name: 'x'.repeat(50) });
+		expect((await satelliteVoiceOf(k)).name).toHaveLength(30);
 	});
 
 	test('on hearing the word: the phrases kept as written, and the beep for now anyway', async () => {

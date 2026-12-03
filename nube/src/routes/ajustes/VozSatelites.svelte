@@ -14,7 +14,8 @@
 		type VoiceLanguage
 	} from 'comun/ai-voice.ts';
 	import { answeredLanguages } from '#lib/satellite-language.ts';
-	import { WAKE_WORDS } from 'comun/wake-words.ts';
+	import { WAKE_WORDS, type WakeWordModel } from 'comun/wake-words.ts';
+	import { assistantName, MAX_ASSISTANT_NAME } from '#lib/mensajes/mention.ts';
 	import { onDestroy } from 'svelte';
 	import { primary, secondary, select } from '#lib/styles.ts';
 	import type { PageData, ActionData } from './$types';
@@ -41,6 +42,8 @@
 		it: data.satelliteVoice?.others.it.voice ?? ''
 	});
 	let greet = $derived(data.satelliteVoice?.greet ?? false);
+	/** The family's word, as chosen now: the name's placeholder follows it (#690). */
+	let word = $derived<string>(data.satelliteVoice?.wakeWord ?? '');
 	const takesTone = $derived(satelliteVoiceModel(picked.es).tone);
 	let trying = $state<VoiceLanguage | null>(null);
 	let problem = $state<string | null>(null);
@@ -219,7 +222,7 @@
 			{/each}
 			<label class="flex flex-col gap-1 text-zinc-300">
 				Palabra que los despierta
-				<select name="wakeWord" class="{select} w-full" value={data.satelliteVoice.wakeWord ?? ''}>
+				<select name="wakeWord" class="{select} w-full" bind:value={word}>
 					<option value="">La que tenga cada aparato</option>
 					{#each Object.entries(WAKE_WORDS) as [model, label] (model)}
 						<option value={model}>{label}</option>
@@ -229,6 +232,21 @@
 					>La misma para los satélites, los móviles y las tablets de la familia: los satélites
 					cambian en unos segundos; un móvil o una tablet abiertos, al recargar. Cada aparato sigue
 					decidiendo si escucha. Si dos oyen la misma orden, solo la hace uno.</span
+				>
+			</label>
+			<label class="flex flex-col gap-1 text-zinc-300">
+				Nombre del asistente
+				<input
+					name="name"
+					value={data.satelliteVoice.name}
+					maxlength={MAX_ASSISTANT_NAME}
+					placeholder={word ? assistantName(word as WakeWordModel) : 'Sin nombre'}
+					autocomplete="off"
+					class="{select} w-full"
+				/>
+				<span class="text-xs text-zinc-500"
+					>Si lo nombran, sabe que le hablan a él; en Mensajes se le llama con «@» y este nombre.
+					Vacío, el de la palabra.</span
 				>
 			</label>
 			{#if !GREETINGS_ON}

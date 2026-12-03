@@ -17,6 +17,7 @@ import {
 import { isWakeWord, type WakeWordModel } from 'comun/wake-words.ts';
 import { writeWav } from 'comun/wav.ts';
 import { createHash } from 'node:crypto';
+import { assistantName, MAX_ASSISTANT_NAME } from '#lib/mensajes/mention.ts';
 import { familySettings } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { sayableError, speech } from '#lib/server/openrouter.ts';
@@ -52,6 +53,8 @@ export interface SatelliteVoice {
 	greetings: string[];
 	/** The word that wakes all of the family's devices; none, each its own (`WAKE_WORD`, its choice). */
 	wakeWord: WakeWordModel | null;
+	/** «Nombre del asistente» (#690), as written; empty, the family word's (`assistantNameOf`). */
+	name: string;
 	/** Those of the other languages. */
 	others: Record<OtherLanguage, LanguageVoice>;
 }
@@ -72,6 +75,14 @@ export function spokenIn(voice: SatelliteVoice, language: VoiceLanguage): Spoken
 const voiceIn = (language: VoiceLanguage, saved: unknown) =>
 	isSatelliteVoice(saved) && speaks(saved, language) ? saved : DEFAULT_VOICES[language];
 
+/**
+ * What the assistant is called (#690): the name the family wrote (Ajustes, beside the word), or else
+ * that of the family's word («Jimena», «Casita» from «hola casita»); none, each device its own word,
+ * and no name.
+ */
+export const assistantNameOf = (voice: Pick<SatelliteVoice, 'name' | 'wakeWord'>) =>
+	voice.name || (voice.wakeWord ? assistantName(voice.wakeWord) : null);
+
 export async function satelliteVoiceOf(k: Kitchen): Promise<SatelliteVoice> {
 	const [row] = await k.run((tx) =>
 		tx.select({ saved: familySettings.satelliteVoice }).from(familySettings)
@@ -84,6 +95,7 @@ export async function satelliteVoiceOf(k: Kitchen): Promise<SatelliteVoice> {
 		greet: saved?.greet === true,
 		greetings: parseFillers((saved?.greetings ?? []).join('\n'), { defaults: DEFAULT_GREETINGS }),
 		wakeWord: isWakeWord(saved?.wakeWord) ? saved.wakeWord : null,
+		name: saved?.name?.trim() ?? '',
 		others: Object.fromEntries(
 			OTHER_LANGUAGES.map((l) => {
 				const own = saved?.languages?.[l];
@@ -127,6 +139,8 @@ export async function setSatelliteVoice(
 		greet?: boolean;
 		greetings?: string;
 		wakeWord?: string;
+		/** «Nombre del asistente» (#690); empty, the family word's. */
+		name?: string;
 		/** Those given; the others, as they were (a language no satellite answers in is not shown). */
 		others?: Partial<Record<OtherLanguage, { voice: string; fillers: string }>>;
 	}
@@ -152,6 +166,7 @@ export async function setSatelliteVoice(
 			greet: input.greet === true,
 			greetings: parseFillers(input.greetings ?? '', { orDefault: false }),
 			...(isWakeWord(input.wakeWord) ? { wakeWord: input.wakeWord } : {}),
+			...(input.name?.trim() ? { name: input.name.trim().slice(0, MAX_ASSISTANT_NAME) } : {}),
 			languages
 		}
 	};

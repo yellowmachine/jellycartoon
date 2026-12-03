@@ -1254,6 +1254,7 @@ export const actions: Actions = {
 			greet: form.get('greet') === 'on',
 			greetings: String(form.get('greetings') ?? ''),
 			wakeWord: String(form.get('wakeWord') ?? ''),
+			name: String(form.get('name') ?? ''),
 			// Each other language shown (#647): its voice and its phrases.
 			others: Object.fromEntries(
 				OTHER_LANGUAGES.filter((l) => form.has(`voice-${l}`)).map((l) => [

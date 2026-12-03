@@ -5,7 +5,7 @@ import { DEFAULT_THEME, isTheme } from 'comun/themes.ts';
 import { NoFamily, withFamily } from '#lib/server/family.ts';
 import { gameSource, house, musicSource } from '#lib/server/db/schema.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
-import { satelliteVoiceOf } from '#lib/server/voice/satellite-voice.ts';
+import { assistantNameOf, satelliteVoiceOf } from '#lib/server/voice/satellite-voice.ts';
 import { aiStateOf, familySections } from '#lib/server/family-settings.ts';
 import type { AiState } from '#lib/ai-state.ts';
 import { isServiceAdmin } from '#lib/server/invitations.ts';
@@ -76,7 +76,10 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		/** The sections it has out (Ajustes → Familia → Secciones), for the bar and the home page. */
 		const sections = await familySections(k);
 		/** The word of all the family's devices (Ajustes): none, each chooses. */
-		const { wakeWord } = await satelliteVoiceOf(k);
+		const voice = await satelliteVoiceOf(k);
+		const { wakeWord } = voice;
+		/** What the assistant is called (#690): Mensajes calls it so. Null, by each device's word. */
+		const assistantName = assistantNameOf(voice);
 		/**
 		 * The family's AI (lib/ai-state.ts): what needs it, hidden or said (ConIa.svelte), instead of
 		 * failing when used. A child, none: nothing of it is theirs.
@@ -91,7 +94,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		/** jellycartoon's own address, for the bar's sections of the house (nav.ts). */
 		return {
 			user,
-			family: { ...found, prayer, sections, wakeWord },
+			family: { ...found, prayer, sections, wakeWord, assistantName },
 			webUrl: found.webUrl,
 			/** A house connected (Ajustes): without one, the bar shows nothing of it (nav.ts). */
 			hasHouse: found.hasHouse,

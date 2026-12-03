@@ -81,6 +81,7 @@ import {
 	sharesWords
 } from './learned.ts';
 import { FALLBACK_VOICE_MODEL, personVoiceStyle, voiceSettings } from './settings.ts';
+import { assistantNameOf, satelliteVoiceOf } from './satellite-voice.ts';
 import { converse, CONVERSE_SENTENCES } from './converse.ts';
 import { voiceFellBack } from './alarm.ts';
 import { searchWeb, WEB_TOOL, webSearchTool } from './web-search.ts';
@@ -1203,6 +1204,8 @@ function instructions(context: {
 	learns: boolean;
 	/** What it answers in (#647): a satellite's, Spanish everywhere else. */
 	language: AnswerLanguage;
+	/** What it is called (#690, satellite-voice.ts); null, no name. */
+	name: string | null;
 }) {
 	const {
 		library,
@@ -1215,10 +1218,11 @@ function instructions(context: {
 		sites,
 		style,
 		learns,
-		language
+		language,
+		name
 	} = context;
 
-	return `Eres el asistente de voz de JellyCartoon, la app de música y vídeo de una casa. Te hablan desde el móvil, a veces una persona mayor, a veces alguien con las manos ocupadas (cocinando, por ejemplo); lo que dice viene de un reconocimiento de voz y puede traer nombres mal escritos: busca por cómo suenan. Con una tele o una radio de fondo pueden colarse frases sueltas de ella, en medio o al final: haz caso solo a lo que tiene sentido como orden o pregunta para ti e ignora lo demás.
+	return `Eres el asistente de voz de JellyCartoon, la app de música y vídeo de una casa.${name ? ` Te llamas ${name}: es también la palabra con la que te despiertan, así que puede venir al principio o en medio de lo que dicen («${name}, pon música»); cuando te nombran, te hablan a ti, no es parte de la orden ni otra persona.` : ''} Te hablan desde el móvil, a veces una persona mayor, a veces alguien con las manos ocupadas (cocinando, por ejemplo); lo que dice viene de un reconocimiento de voz y puede traer nombres mal escritos: busca por cómo suenan. Con una tele o una radio de fondo pueden colarse frases sueltas de ella, en medio o al final: haz caso solo a lo que tiene sentido como orden o pregunta para ti e ignora lo demás.
 
 Cómo responder:
 - Trátala de tú. Con cada orden va quién habla: llámala por su nombre de pila de vez en cuando (al saludar, al despedirse, con una buena noticia), no en cada respuesta.
@@ -2555,7 +2559,8 @@ export async function runVoiceCommand(
 		callable,
 		companion,
 		musicFrom,
-		{ heard, answer: language }
+		{ heard, answer: language },
+		voice
 	] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
@@ -2576,7 +2581,9 @@ export async function runVoiceCommand(
 		// Where their music comes from (#534, phase 3): a satellite, the house's.
 		satellite ? 'casa' : musicSourceOf(k).catch(() => 'casa' as const),
 		// What it answers in (#647): a satellite's, as Ajustes says; Spanish everywhere else.
-		satellite ? languagesOf(k, satellite.id).catch(() => SPANISH) : SPANISH
+		satellite ? languagesOf(k, satellite.id).catch(() => SPANISH) : SPANISH,
+		// What it is called (#690).
+		satelliteVoiceOf(k)
 	]);
 	/**
 	 * The language its answer is in (#647): the one it answers in; «como le hablen», the one the
@@ -2685,7 +2692,8 @@ export async function runVoiceCommand(
 						sites: sites.map(({ id, name, host }) => ({ id, name, host })),
 						style: settings.style,
 						learns: settings.learn,
-						language
+						language,
+						name: assistantNameOf(voice)
 					}),
 					// For an hour: orders come minutes apart, not seconds; warm.ts keeps it warm.
 					cache_control: { type: 'ephemeral', ttl: '1h' }
