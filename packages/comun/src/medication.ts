@@ -140,3 +140,12 @@ export function parseMark(value: unknown) {
 	const match = typeof value === 'string' ? /^(\d+(?:,\d+)*):([01])$/.exec(value) : null;
 	return match ? { ids: match[1]!.split(',').map(Number), taken: match[2] === '1' } : null;
 }
+
+/** A dose's `HH:MM` and the one said: the same, or twelve hours apart («la de las nueve», at night). */
+export function sameDoseTime(dose: string, said: string) {
+	const m = /^(\d{1,2}):(\d{2})$/.exec(said);
+	if (!m) return false;
+	const at = (Number(m[1]) % 12) * 60 + Number(m[2]);
+	const [h, min] = dose.split(':').map(Number);
+	return (h % 12) * 60 + min === at;
+}
