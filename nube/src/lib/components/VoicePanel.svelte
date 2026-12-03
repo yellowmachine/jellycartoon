@@ -103,6 +103,14 @@
 	{:else}
 		{@render mic()}
 
+		<!-- On touch, always (the big hint may be closed): how this device's microphone goes, as set
+		     in Ajustes, which is easy to forget. -->
+		<p class="-mt-6 text-sm text-zinc-500 pointer-fine:hidden">
+			{micMode.tap
+				? 'Toca para hablar y otra vez para enviar'
+				: 'Mantén pulsado mientras hablas y suelta para enviar'}
+		</p>
+
 		<!-- With a mouse, a keyboard is likely: the shortcut, from any page. -->
 		<p class="-mt-6 hidden text-sm text-zinc-500 pointer-fine:block">
 			O {micMode.tap ? 'pulsa' : 'mantén'}
