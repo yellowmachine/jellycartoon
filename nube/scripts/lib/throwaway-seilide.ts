@@ -134,10 +134,18 @@ async function devtools(wsUrl: string) {
 export type Tab = Awaited<ReturnType<typeof devtools>>;
 
 /**
- * Starts it all. `noAi`: the family without its OpenRouter key (ConIa.svelte); `admin`: Ana runs
- * the service too (ADMIN_EMAIL, /admin). Throws, having stopped what it started, if anything fails.
+ * Starts it all. `noAi`: the family without its OpenRouter key (ConIa.svelte); `aiKey`: a real
+ * one instead of the pretend one (the voice's evals); `admin`: Ana runs the service too
+ * (ADMIN_EMAIL, /admin); `browser`: false, no Chromium. Throws, having stopped what it started, if
+ * anything fails.
  */
-export async function startSeilide({ build = false, noAi = false, admin = false } = {}) {
+export async function startSeilide({
+	build = false,
+	noAi = false,
+	aiKey = '',
+	admin = false,
+	browser = true
+} = {}) {
 	const children: Subprocess[] = [];
 	const work = await mkdtemp(path.join(tmpdir(), 'seilide-de-prueba-'));
 	let failed = false;
@@ -198,34 +206,37 @@ export async function startSeilide({ build = false, noAi = false, admin = false 
 		}
 
 		console.log('· Seilide');
+		// Told back: what the family's secrets are sealed with, for a script that reads them (evals).
+		const secret = randomBytes(32).toString('hex');
 		const mapDir = path.join(work, 'mapa');
 		await mkdir(mapDir);
 		// As in production, where there is one: Carretera's «Ruta» without «Sin mapa». Not drawn on a phone.
 		await writeFile(path.join(mapDir, 'espana.pmtiles'), '');
 		const log = path.join(work, 'seilide.log');
 		const errLog = path.join(work, 'seilide.err.log');
+		/** The server's environment: the same for a script that runs the app's code (evals). */
+		const env: Record<string, string> = {
+			PORT: String(APP_PORT),
+			HOST: '127.0.0.1',
+			ORIGIN: APP,
+			PROTOCOL_HEADER: 'x-forwarded-proto',
+			HOST_HEADER: 'x-forwarded-host',
+			DATABASE_URL: APP_DB,
+			BETTER_AUTH_SECRET: secret,
+			S3_ENDPOINT: 'http://127.0.0.1:19002',
+			S3_BUCKET: 'nube',
+			S3_ACCESS_KEY_ID: 'nube',
+			S3_SECRET_ACCESS_KEY: 'nube-desarrollo',
+			MAP_DIR: mapDir,
+			ROUTE_MAPS_DIR: mapDir,
+			...(admin ? { ADMIN_EMAIL: EMAIL } : {}),
+			// The pretend house's certificate is made for the run.
+			NODE_TLS_REJECT_UNAUTHORIZED: '0'
+		};
 		children.push(
 			Bun.spawn(['bun', 'server.js'], {
 				cwd: NUBE,
-				env: {
-					...process.env,
-					PORT: String(APP_PORT),
-					HOST: '127.0.0.1',
-					ORIGIN: APP,
-					PROTOCOL_HEADER: 'x-forwarded-proto',
-					HOST_HEADER: 'x-forwarded-host',
-					DATABASE_URL: APP_DB,
-					BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
-					S3_ENDPOINT: 'http://127.0.0.1:19002',
-					S3_BUCKET: 'nube',
-					S3_ACCESS_KEY_ID: 'nube',
-					S3_SECRET_ACCESS_KEY: 'nube-desarrollo',
-					MAP_DIR: mapDir,
-					ROUTE_MAPS_DIR: mapDir,
-					...(admin ? { ADMIN_EMAIL: EMAIL } : {}),
-					// The pretend house's certificate is made for the run.
-					NODE_TLS_REJECT_UNAUTHORIZED: '0'
-				},
+				env: { ...process.env, ...env },
 				stdout: Bun.file(log),
 				stderr: Bun.file(errLog)
 			})
@@ -254,31 +265,33 @@ export async function startSeilide({ build = false, noAi = false, admin = false 
 		if (!noAi)
 			await post(
 				`${APP}/ajustes?/saveOpenRouter`,
-				{ key: 'sk-or-v1-capturas-de-ejemplo' },
+				{ key: aiKey || 'sk-or-v1-capturas-de-ejemplo' },
 				session
 			);
 
-		console.log('· Chromium');
-		children.push(
-			Bun.spawn(
-				[
-					process.env.CHROMIUM ?? '/usr/bin/chromium',
-					'--headless=new',
-					`--remote-debugging-port=${CDP_PORT}`,
-					`--user-data-dir=${path.join(work, 'chromium')}`,
-					'--ignore-certificate-errors',
-					'--no-first-run',
-					'--hide-scrollbars',
-					'--mute-audio',
-					'about:blank'
-				],
-				{ stdout: 'ignore', stderr: 'ignore' }
-			)
-		);
-		await waitFor(
-			'Chromium',
-			async () => (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).ok
-		);
+		if (browser) {
+			console.log('· Chromium');
+			children.push(
+				Bun.spawn(
+					[
+						process.env.CHROMIUM ?? '/usr/bin/chromium',
+						'--headless=new',
+						`--remote-debugging-port=${CDP_PORT}`,
+						`--user-data-dir=${path.join(work, 'chromium')}`,
+						'--ignore-certificate-errors',
+						'--no-first-run',
+						'--hide-scrollbars',
+						'--mute-audio',
+						'about:blank'
+					],
+					{ stdout: 'ignore', stderr: 'ignore' }
+				)
+			);
+			await waitFor(
+				'Chromium',
+				async () => (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).ok
+			);
+		}
 
 		/**
 		 * A tab of its own, signed in as Ana (or with `cookie`, someone else's session), dark, on this
@@ -322,6 +335,8 @@ export async function startSeilide({ build = false, noAi = false, admin = false 
 
 		return {
 			openTab,
+			/** The server's environment (its database as the app's user, its secret…). */
+			env,
 			/** Ana's session, as a cookie («name=value»). */
 			session,
 			/** A form action, as the browser posts it; with `cookie`, as whoever it is. */

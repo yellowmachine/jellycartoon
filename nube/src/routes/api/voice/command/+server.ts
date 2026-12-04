@@ -16,7 +16,8 @@ import {
 import { voiceAnswered, voiceFailed } from '#lib/server/voice/alarm.ts';
 import { answeredIn } from '#lib/server/voice/satellite-voice.ts';
 import { heardElsewhere } from '#lib/server/voice/order-twins.ts';
-import { KITCHEN_TOOLS, putOn, runVoiceCommand } from '#lib/server/voice/command.ts';
+import { putOn, runVoiceCommand } from '#lib/server/voice/command.ts';
+import { SATELLITE_NOT_HERE } from '#lib/server/voice/where-said.ts';
 import { inQuietHours } from '#lib/server/voice/quiet-check.ts';
 import { voiceSettings } from '#lib/server/voice/settings.ts';
 import {
@@ -24,16 +25,6 @@ import {
 	SATELLITE_WITHOUT_HOUSE,
 	satelliteOrder
 } from '#lib/server/voice/without-house.ts';
-
-/** What a satellite cannot do: it has no screen, no kitchen, and «cuando hierva» needs one. */
-const NOT_HERE = [
-	'prepare_timer',
-	...KITCHEN_TOOLS,
-	'search_video',
-	'series_episodes',
-	'play_video',
-	'send_clip'
-];
 
 /**
  * An order said to a satellite of Seilide's (#296), the house's path (its /api/voice/command): the
@@ -104,7 +95,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		const { timing, language, ...reply } = await runVoiceCommand(
 			k,
 			order,
-			NOT_HERE,
+			SATELLITE_NOT_HERE,
 			fromHouse ? null : note,
 			true,
 			Boolean(fromHouse)

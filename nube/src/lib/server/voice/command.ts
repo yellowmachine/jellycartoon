@@ -2517,11 +2517,23 @@ const NOT_IN_THE_CAR = new Set([
 const SAID_NO_KEY =
 	'La familia no tiene clave de inteligencia artificial: ponla en los Ajustes de Seilide, en Conexiones, «IA».';
 
+/** What the model chose to do first with an order, not done (`decideVoiceOrder`, for the evals). */
+export interface VoiceDecision {
+	/** Each tool it called, with its arguments (as it wrote them, if they do not parse). */
+	calls: { name: string; args: Record<string, unknown> | string }[];
+	/** What it wrote besides, if anything. */
+	text: string | null;
+	/** The tools it was offered there. */
+	offered: string[];
+	model: string;
+	ms: number;
+}
+
 /**
  * An order from the house, done: what the device must do, and the sentence to read aloud. `k`: the
  * family's kitchen in the name of who speaks (none, a satellite: anyone in the room).
  */
-export async function runVoiceCommand(
+export function runVoiceCommand(
 	k: Kitchen,
 	order: HouseVoiceOrder,
 	/** Tools the device cannot do, not offered (the cloud's: no timers, no kitchen, no video yet). */
@@ -2535,6 +2547,38 @@ export async function runVoiceCommand(
 	 * nothing of it is offered, and the order comes from here, not from it.
 	 */
 	withHouse = true
+) {
+	return voiceTurn(k, order, without, note, cloudTimers, withHouse, null);
+}
+
+/**
+ * What the model would do first with an order, as runVoiceCommand asks it (the same prompt, the
+ * same tools), but nothing done: no tool run, nothing kept of what was heard, nothing learned, no
+ * rule told. For the evals (scripts/evals/voz.ts), against a family's data.
+ */
+export async function decideVoiceOrder(
+	k: Kitchen,
+	order: HouseVoiceOrder,
+	without: string[] = [],
+	note: string | null = null,
+	cloudTimers = false,
+	withHouse = true
+): Promise<VoiceDecision> {
+	let decision: VoiceDecision | null = null;
+	await voiceTurn(k, order, without, note, cloudTimers, withHouse, (d) => (decision = d));
+	if (!decision) throw new Error('El modelo no llegó a decidir');
+	return decision;
+}
+
+async function voiceTurn(
+	k: Kitchen,
+	order: HouseVoiceOrder,
+	without: string[],
+	note: string | null,
+	cloudTimers: boolean,
+	withHouse: boolean,
+	/** Only to see what it decides (`decideVoiceOrder`): told the first round, and nothing done. */
+	decide: ((decision: VoiceDecision) => void) | null
 ): Promise<VoiceReply & { timing: VoiceTiming; language?: SatelliteLanguage }> {
 	const started = performance.now();
 	const { request, house, satellite } = order;
@@ -2542,7 +2586,7 @@ export async function runVoiceCommand(
 		satellite && isAlarmPlace(`satelite:${satellite.id}`) ? `satelite:${satellite.id}` : null;
 	// Where what it learns is kept (learned.ts): the satellite, or the person.
 	const site = satellite ? `satelite:${satellite.id}` : k.userId ? `user:${k.userId}` : null;
-	refreshStale(k);
+	if (!decide) refreshStale(k);
 	// Whose memory it sees: the person's and the house's; on a satellite, only the house's (memory.ts).
 	const memoryOf = satellite ? null : k.userId;
 	const kid = order.who.kid;
@@ -2675,7 +2719,10 @@ export async function runVoiceCommand(
 			).catch((err) => console.warn('[voz] no se ha aprendido:', err));
 		return { ...said, timing, ...(satellite && answeredIn ? { language: answeredIn } : {}) };
 	};
-	if (!apiKey) return reply(SAID_NO_KEY);
+	if (!apiKey) {
+		if (decide) throw new Error('La familia no tiene clave de OpenRouter');
+		return reply(SAID_NO_KEY);
+	}
 
 	const messages: ToolChatMessage[] = [
 		{
@@ -2887,9 +2934,10 @@ export async function runVoiceCommand(
 				toolChoice: 'required',
 				session
 			});
-			if (answer.fellBack) voiceFellBack(k.familyId, answer.fellBack);
+			if (answer.fellBack && !decide) voiceFellBack(k.familyId, answer.fellBack);
 		} catch (err) {
-			if (err instanceof Error && creditProblem(err.message)) return reply(SAID_NO_CREDIT);
+			if (!decide && err instanceof Error && creditProblem(err.message))
+				return reply(SAID_NO_CREDIT);
 			throw err;
 		}
 		timing.rounds.push({
@@ -2907,6 +2955,24 @@ export async function runVoiceCommand(
 				// In the log, told apart from a real call.
 				timing.rounds.at(-1)!.tools = leaked.map((c) => `${c.function.name} (escrita)`);
 			}
+		}
+		if (decide) {
+			decide({
+				calls: answer.toolCalls.map((c) => {
+					let args: Record<string, unknown> | string = c.function.arguments;
+					try {
+						args = JSON.parse(c.function.arguments || '{}');
+					} catch {
+						// As written.
+					}
+					return { name: c.function.name, args };
+				}),
+				text: answer.content,
+				offered: [...availableNames],
+				model: answer.fellBack ? FALLBACK_VOICE_MODEL : settings.model,
+				ms: timing.rounds.at(-1)!.ms
+			});
+			return { ...replyOf('', outcome, false), timing };
 		}
 		// Text instead of its `answer` (a model that ignores `required`, or asked without it, as
 		// Haiku 5.5 since 2026-10-29): said without tags, and awaited only if it asks with a «?».
