@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TabIcon from '#lib/components/TabIcon.svelte';
 	/**
 	 * Energía's views (#396, #508, #513): the plugs, what they use, the temperature, what is to come,
 	 * and what the light bills would have been with another tariff (#232).
@@ -32,11 +33,11 @@
 			href={t.href}
 			aria-current={t.id === current ? 'page' : undefined}
 			class={[
-				'shrink-0 border-b-2 px-2.5 py-2 text-sm sm:px-4',
+				'flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2 text-sm sm:px-4',
 				t.id === current
 					? 'border-amber-500 font-semibold text-white'
 					: 'border-transparent text-zinc-400 hover:text-white'
-			]}>{t.label}</a
+			]}><TabIcon href={t.href} />{t.label}</a
 		>
 	{/each}
 </nav>

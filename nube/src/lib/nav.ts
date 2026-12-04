@@ -331,6 +331,64 @@ export function sectionOfPath(pathname: string): { path: string; label: string }
 /** A section's icon, by its path; none for those out of the bar. */
 export const sectionIcon = (path: string) => SECTIONS.find((s) => s.path === path)?.icon ?? null;
 
+/**
+ * The tabs inside a section, drawn: in their tab and in a shortcut to them (#691), so that
+ * Agenda → Alarmas is not pinned with Agenda's calendar. By address; a query (`?ver=`) when the
+ * tab is one. The first tab of each section is the section itself, with its own icon.
+ */
+const TAB_ICONS: { path: string; icon: Section }[] = [
+	{ path: '/agenda/alarmas', icon: 'alarmas' },
+	{ path: '/agenda/medicacion', icon: 'medicacion' },
+	{ path: '/enchufes/consumo', icon: 'consumo' },
+	{ path: '/enchufes/temperatura', icon: 'temperatura' },
+	{ path: '/enchufes/prevision', icon: 'prevision' },
+	{ path: '/enchufes/simulacion', icon: 'simulacion' },
+	{ path: '/gastos/ingresos', icon: 'ingresos' },
+	{ path: '/gastos/analisis', icon: 'analisis' },
+	{ path: '/gastos/calorias', icon: 'calorias' },
+	{ path: '/gastos/busqueda', icon: 'busqueda' },
+	{ path: '/gastos/etiquetas', icon: 'etiquetas' },
+	{ path: '/gastos/ia', icon: 'ia' },
+	{ path: '/gastos/banco', icon: 'banco' },
+	{ path: '/paseos/owntracks', icon: 'ubicacion' },
+	{ path: '/preguntar/resumen', icon: 'resumen' },
+	{ path: '/preguntar/informes', icon: 'informes' },
+	{ path: '/viajes/hechos', icon: 'hechos' },
+	{ path: '/radio/podcasts', icon: 'podcasts' },
+	{ path: '/musica/listas', icon: 'listas' },
+	{ path: '/musica/tu-musica/listas', icon: 'listas' },
+	{ path: '/musica/carpetas', icon: 'carpetas' },
+	{ path: '/musica/tu-musica/carpetas', icon: 'carpetas' },
+	{ path: '/musica/cola', icon: 'cola' },
+	{ path: '/reglas?ver=encargos', icon: 'encargos' },
+	{ path: '/reglas?ver=memoria', icon: 'memoria' },
+	{ path: '/notas?foto', icon: 'foto' },
+	{ path: '/notas?texto', icon: 'texto' },
+	{ path: '/notas?texto&solo=leer', icon: 'leer' },
+	{ path: '/notas?leer', icon: 'leer' }
+];
+
+/** Whether a tab's address takes in this page: the same path or one under it, and its query. */
+function underTab(url: URL, tab: string) {
+	const [path, query] = tab.split('?') as [string, string | undefined];
+	if (url.pathname !== path && !url.pathname.startsWith(`${path}/`)) return false;
+	return [...new URLSearchParams(query)].every(([k, v]) => url.searchParams.get(k) === v);
+}
+
+/**
+ * A page's icon (its path and query): its tab's, the most concrete one if several take it in;
+ * else its section's; none for a page out of the bar (Ajustes).
+ */
+export function pageIcon(path: string): Section | null {
+	const url = new URL(path, 'http://seilide');
+	const tab = TAB_ICONS.filter((t) => underTab(url, t.path)).sort(
+		(a, b) => b.path.length - a.path.length
+	)[0];
+	if (tab) return tab.icon;
+	const section = sectionOfPath(url.pathname);
+	return section ? sectionIcon(section.path) : null;
+}
+
 const EXTRA_SECTIONS = [
 	{ path: '/ajustes', label: 'Ajustes' },
 	{ path: '/vista', label: 'Vista' },

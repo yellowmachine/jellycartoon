@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import {
 	mySectionList,
 	navLinks,
+	pageIcon,
 	savedMine,
 	savedSections,
 	sectionList,
@@ -157,4 +158,22 @@ test('Música and Juegos also without a house, with the family’s own bucket of
 	expect(
 		navLinks(false, { house: false, games: true }).userLinks.map((l) => l.label)
 	).not.toContain('Leer un QR');
+});
+
+test("a page's icon is its tab's, else its section's (#691)", () => {
+	expect(pageIcon('/agenda/alarmas')).toBe('alarmas');
+	expect(pageIcon('/agenda')).toBe('agenda');
+	expect(pageIcon('/gastos/banco?mes=2026-11')).toBe('banco');
+	// A page under a tab is the tab's; the house's own music too.
+	expect(pageIcon('/musica/tu-musica/carpetas/discos')).toBe('carpetas');
+	expect(pageIcon('/musica/album/1')).toBe('musica');
+	// A tab that is a query.
+	expect(pageIcon('/reglas?ver=memoria')).toBe('memoria');
+	expect(pageIcon('/reglas?ver=reglas')).toBe('reglas');
+	// Notas' tabs are a key with no value; Para leer inside Textos is the more concrete.
+	expect(pageIcon('/notas?foto')).toBe('foto');
+	expect(pageIcon('/notas?texto&solo=leer')).toBe('leer');
+	expect(pageIcon('/notas?texto')).toBe('texto');
+	expect(pageIcon('/notas')).toBe('notas');
+	expect(pageIcon('/ajustes')).toBeNull();
 });

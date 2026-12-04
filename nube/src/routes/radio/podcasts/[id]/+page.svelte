@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ConfirmForm from 'comun/components/ConfirmForm.svelte';
+	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import { vista } from '#lib/vista.svelte.ts';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
@@ -121,7 +122,7 @@
 				]}
 				aria-label={on && music.playing ? 'Pausa' : `Escuchar «${episode.title}»`}
 				onclick={() => (on ? music.toggle() : play(episode.id))}
-				>{on && music.playing ? '❚❚' : '▶︎'}</button
+				><MediaIcon name={on && music.playing ? 'pause' : 'play'} /></button
 			>
 			<div class="min-w-0 flex-1">
 				<p

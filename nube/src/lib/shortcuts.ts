@@ -1,5 +1,5 @@
 import type { Section } from 'comun/components/SectionIcon.svelte';
-import { sectionIcon, sectionOfPath } from '#lib/nav.ts';
+import { pageIcon, sectionOfPath } from '#lib/nav.ts';
 
 /**
  * Shortcuts (#691): a page of Seilide pinned with 📌, as it was showing it (its query too), on the
@@ -11,7 +11,7 @@ export interface Shortcut {
 	id: number;
 	path: string;
 	name: string;
-	/** Its own picture (a station's logo); null, its section's icon. */
+	/** Its own picture (a station's logo); null, its tab's or section's icon. */
 	icon: string | null;
 }
 
@@ -49,11 +49,8 @@ export function nameFromTitle(title: string, path: string) {
 	return name.slice(0, MAX_SHORTCUT_NAME);
 }
 
-/** Its icon: its section's (Temperatura, Energía's); none for a page out of the bar (Ajustes). */
-export const shortcutIcon = (path: string): Section | null => {
-	const section = sectionOfPath(path.split('?')[0]!);
-	return section ? sectionIcon(section.path) : null;
-};
+/** Its icon: its tab's (Alarmas, Agenda's), else its section's; none for a page out of the bar (Ajustes). */
+export const shortcutIcon = (path: string): Section | null => pageIcon(path);
 
 /** Whether this page (path and query) is already pinned. */
 export const pinnedAt = <T extends { path: string }>(shortcuts: T[], path: string) =>
