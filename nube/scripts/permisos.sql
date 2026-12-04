@@ -27,8 +27,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA auth TO :"auth";
 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA auth TO :"auth";
 
--- For now, the app may still do with them what it did in public, until it has moved to Better
--- Auth's role all it does with them; then, only some columns of `user`.
+-- The app's role, of them, only what it shows of a person and what it changes (#682): never a
+-- session, a password, a token or a second step's secret. All taken first, as these tables came
+-- from public with all of it (and anything given before stays given): then, column by column.
+-- `updated_at`, because Drizzle writes it on each change (auth.schema.ts, $onUpdate).
+REVOKE ALL ON ALL TABLES IN SCHEMA auth FROM :"app";
+
 GRANT USAGE ON SCHEMA auth TO :"app";
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA auth TO :"app";
+GRANT SELECT (id, name, email, email_verified, created_at, two_factor_enabled)
+	ON auth."user" TO :"app";
+
+GRANT UPDATE (name, email_verified, updated_at) ON auth."user" TO :"app";
