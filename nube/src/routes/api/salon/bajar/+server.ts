@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { openRouterKey } from '#lib/server/family-settings.ts';
-import { familyHasHouse, tellHouse } from '#lib/server/house.ts';
+import { familyHasHouse, houseAsleep, tellHouse } from '#lib/server/house.ts';
 import { satelliteRequest, snapclientIdOf, snapserverOf } from '#lib/server/satellites.ts';
 import { warmVoice } from '#lib/server/voice/warm.ts';
 
@@ -21,8 +21,9 @@ export const POST: RequestHandler = async ({ request }) => {
 			.catch(() => {});
 	if (typeof on !== 'boolean' || !(await familyHasHouse(k.familyId))) return json({ ok: false });
 	const speaker = (await snapserverOf(k, satellite.id)) ? snapclientIdOf(satellite.id) : null;
-	await tellHouse(k.familyId, '/salon/bajar', { on, speaker }).catch((err) =>
-		console.warn(`[voz] ${satellite.name}: la tele no se ha bajado`, String(err))
-	);
+	await tellHouse(k.familyId, '/salon/bajar', { on, speaker }).catch((err) => {
+		if (!houseAsleep(err))
+			console.warn(`[voz] ${satellite.name}: la tele no se ha bajado`, String(err));
+	});
 	return json({ ok: true });
 };

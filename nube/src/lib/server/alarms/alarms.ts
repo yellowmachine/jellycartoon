@@ -11,7 +11,7 @@ import {
 import { alarm, alarmPerson, familyPerson } from '#lib/server/db/schema.ts';
 import type { AnyDb } from '#lib/server/family-scope.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
-import { familyHasHouse, tellHouse } from '#lib/server/house.ts';
+import { familyHasHouse, houseAsleep, tellHouse } from '#lib/server/house.ts';
 import { familySatellites, snapserverOf } from '#lib/server/satellites.ts';
 import { tell } from '#lib/server/inbox.ts';
 import { toldOf } from '#lib/server/agenda/agenda.ts';
@@ -199,9 +199,13 @@ export async function stopAlarm(k: Kitchen, id: number, { fromHouse = false } = 
 
 /** The house stops sounding it: stopped here, or gone. */
 async function quietAtHouse(familyId: string, id: number) {
-	await tellHouse(familyId, '/avisos/parar', { id }).catch((error) =>
-		console.warn('[avisos] La casa no se enteró de que se ha parado', { id, error: String(error) })
-	);
+	await tellHouse(familyId, '/avisos/parar', { id }).catch((error) => {
+		if (!houseAsleep(error))
+			console.warn('[avisos] La casa no se enteró de que se ha parado', {
+				id,
+				error: String(error)
+			});
+	});
 }
 
 /**
@@ -576,7 +580,8 @@ async function ringAtHouse(k: Kitchen, row: Row) {
 				action: row.action
 			}));
 		} catch (error) {
-			console.warn('[avisos] La casa no contesta', { id: row.id, error: String(error) });
+			if (!houseAsleep(error))
+				console.warn('[avisos] La casa no contesta', { id: row.id, error: String(error) });
 			where = 'la casa, que no contesta';
 		}
 	if (row.action === 'parar_musica') return;
