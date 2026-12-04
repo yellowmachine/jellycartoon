@@ -35,7 +35,7 @@ const monthsAgo = (back: number, n: number) => {
 
 try {
 	const [me] = await sql`
-		select u.id, m.family_id from "user" u join family_member m on m.user_id = u.id
+		select u.id, m.family_id from auth."user" u join family_member m on m.user_id = u.id
 		where u.email = ${email}`;
 	if (!me) throw new Error(`No hay cuenta para ${email}`);
 	const family = me.family_id as string;
@@ -491,7 +491,7 @@ try {
 	// Another adult with an account, Javier, to call (Llamadas); no password: never signs in.
 	const javier = 'capturas-javier';
 	await sql`
-		insert into "user" (id, name, email, email_verified, created_at, updated_at)
+		insert into auth."user" (id, name, email, email_verified, created_at, updated_at)
 		values (${javier}, 'Javier', 'javier@ejemplo.es', true, now(), now())`;
 	await sql`
 		insert into family_member (user_id, family_id, role) values (${javier}, ${family}, 'member')`;

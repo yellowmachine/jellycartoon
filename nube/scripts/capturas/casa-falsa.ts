@@ -129,14 +129,83 @@ Bun.serve({
 				return json({ tracks: all.slice(0, 10) });
 			case '/api/v1/musica/pase':
 				return json({ base: `${origin}/pase`, images: `${origin}/pase`, expires: later() });
+			// Where long audios were left (track-progress): none, and saving one changes nothing.
+			case '/api/v1/musica/progreso':
+				return json(request.method === 'POST' ? { ok: true } : { progress: {} });
 			case '/api/v1/musica/dj':
 				return json({ enabled: false, voices: false, presets: [] });
+		}
+		// Series: one cartoon of three episodes, none started (watching them needs real video).
+		if (pathname === '/api/v1/series')
+			return json({
+				series: [{ id: 1, title: 'El bosque de Tula', episodes: 3, total: 3, cover: null }]
+			});
+		if (pathname === '/api/v1/seguir') return json({ episodes: [] });
+		if (pathname === '/api/v1/series/1')
+			return json({
+				id: 1,
+				title: 'El bosque de Tula',
+				episodes: ['La bellota', 'El río', 'La tormenta'].map((title, i) => ({
+					id: 101 + i,
+					season: 1,
+					number: i + 1,
+					title,
+					durationSec: 660,
+					light: false,
+					audioTracks: [],
+					positionSec: 0,
+					completed: false
+				}))
+			});
+		// Juegos: one console with one game, never played (playing it needs a real ROM).
+		if (pathname === '/api/v1/juegos/paginas')
+			return json([{ id: 'snes', name: 'Super Nintendo', count: 1, images: [] }]);
+		if (pathname === '/api/v1/juegos/paginas/snes')
+			return json({
+				name: 'Super Nintendo',
+				games: [{ file: 'tula.sfc', title: 'Tula y la bellota' }]
+			});
+		if (pathname === '/api/v1/juegos/paginas/snes/caratulas') return json({});
+		if (pathname === '/api/v1/juegos/paginas/snes/tula.sfc')
+			return json({
+				title: 'Tula y la bellota',
+				system: 'snes',
+				saves: [],
+				played: { seconds: 0, last: null }
+			});
+		if (pathname === '/api/v1/juegos/paginas/snes/tula.sfc/ficha')
+			return json({ backdrop: null, info: null });
+		// Música → Carpetas: a folder per record, as they would be on disk, each with its songs.
+		if (pathname === '/api/v1/musica/carpetas') {
+			const ruta = new URL(request.url).searchParams.get('ruta') ?? '';
+			const record = albums.find((a) => `${a.artist}/${a.title}` === ruta);
+			if (ruta && !record) return Response.json({ message: 'No hay esa carpeta' }, { status: 404 });
+			return json({
+				folder: record
+					? { path: ruta, name: record.title, folders: [], tracks: record.tracks }
+					: {
+							path: '',
+							name: 'Música',
+							folders: albums.map((a) => ({
+								path: `${a.artist}/${a.title}`,
+								name: a.title,
+								tracks: a.tracks.length,
+								durationSec: seconds(a.tracks)
+							})),
+							tracks: []
+						}
+			});
 		}
 		const list = pathname.match(/^\/api\/v1\/musica\/listas\/(\d+)$/);
 		if (list) {
 			const found = lists.find((l) => l.id === Number(list[1]));
 			if (found)
-				return json({ playlist: { ...found, items: found.tracks.map((track) => ({ track })) } });
+				return json({
+					playlist: {
+						...found,
+						items: found.tracks.map((track, i) => ({ itemId: found.id * 1000 + i, track }))
+					}
+				});
 		}
 		const album = pathname.match(/^\/api\/v1\/musica\/albumes\/(\d+)$/);
 		if (album) {

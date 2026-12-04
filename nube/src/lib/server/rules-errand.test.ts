@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { localDay, localTime } from 'comun/agenda.ts';
 import * as schema from './db/schema.ts';
 import { family, rule, user } from './db/schema.ts';
@@ -10,6 +10,7 @@ import type { Kitchen } from './fridge.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import { minutesOf, momentOf } from './rule-check.ts';
 import { testKitchens } from './test-kitchens.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * An errand (#557) as the server does it, every minute, on a real Postgres (PGlite) as the app's
@@ -144,12 +145,7 @@ const ruleRow = async (id: number) => (await db.select().from(rule).where(eq(rul
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(family).values({ id: 'A', name: 'Casa A' });
 	await db.insert(user).values({
 		id: 'ana',

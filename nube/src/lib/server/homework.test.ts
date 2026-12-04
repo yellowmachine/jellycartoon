@@ -2,12 +2,12 @@ import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import { AGE_BANDS, DEFAULT_RULES } from 'comun/homework.ts';
 import * as schema from './db/schema.ts';
 import { family, familyMember, user } from './db/schema.ts';
 import { familyScope } from './family-scope.ts';
 import type { Kitchen } from './fridge.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * Homework in Seilide (#142), on a real Postgres (PGlite) as the app's role: proposed from the
@@ -106,12 +106,7 @@ const person = (id: string, email = `${id}@test.es`) => ({
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db
 		.insert(user)
 		.values([

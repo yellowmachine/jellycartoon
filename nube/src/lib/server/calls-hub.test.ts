@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { call, family, familyMember, familyPerson, pushSubscription, user } from './db/schema.ts';
 import { familyOnlyScope, familyScope } from './family-scope.ts';
@@ -11,6 +11,7 @@ import { familyLinkScope } from './family-link-scope.ts';
 import { parseCallMessage, type CallEvent } from '#lib/calls.ts';
 import { iceServers } from './turn.ts';
 import { createHmac } from 'node:crypto';
+import { appRole } from './test-roles.ts';
 
 /**
  * The calls (#330), on a real Postgres (PGlite) as the app's role: who may call whom, what one side
@@ -39,12 +40,7 @@ const account = (id: string) => ({
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },
 		{ id: 'B', name: 'Casa B' }

@@ -7,6 +7,7 @@
 	import { kwhPriceText } from '#lib/kwh-price.ts';
 	import { STATS_VIEWS, VIEW_LABELS, type StatsView } from '#lib/plug-stats.ts';
 	import EnchufesTabs from '#lib/components/EnchufesTabs.svelte';
+	import Tarta from '#lib/components/Tarta.svelte';
 	import type { PageProps } from './$types';
 
 	/**
@@ -33,6 +34,18 @@
 	const plugTop = $derived(Math.max(...s.byPlug.map((p) => p.wh), 1));
 
 	const PERIOD_NAMES = { P1: 'Punta', P2: 'Llano', P3: 'Valle' } as const;
+	/** Dearest to cheapest: red, amber, green, from the same palette as the plugs. */
+	const PERIOD_COLORS = { P1: '#e66767', P2: '#c98500', P3: '#199e70' } as const;
+
+	/** The slice lit in each ring, with its row beside: a series' id, or P1–P3. */
+	let litPlug = $state<string | null>(null);
+	let litPeriod = $state<string | null>(null);
+	/** The middle of a ring: the whole, kWh above and euros below. */
+	const whole = $derived(
+		s.total.euros === null
+			? energyText(s.total.wh)
+			: `${energyText(s.total.wh)}\n${euroText(s.total.euros)}`
+	);
 
 	/**
 	 * With all of them, each column in coloured parts, one per plug. A plug keeps its colour (by
@@ -70,7 +83,8 @@
 	});
 	const whOf = (b: (typeof s.buckets)[number], ids: string[]) =>
 		ids.reduce((sum, id) => sum + (b.parts[id] ?? 0), 0);
-	const colorOf = (id: string) => series.find((x) => x.ids.includes(id))?.color;
+	const seriesOf = (id: string) => series.find((x) => x.ids.includes(id));
+	const colorOf = (id: string) => seriesOf(id)?.color;
 	/** The column's parts, bottom up, only those with something. */
 	const partsOf = (b: (typeof s.buckets)[number]) =>
 		series.map((x) => ({ ...x, wh: whOf(b, x.ids) })).filter((x) => x.wh > 0);
@@ -395,41 +409,79 @@
 	{#if s.byPlug.length > 1}
 		<section class="mb-8">
 			<h2 class="mb-2 font-semibold">Por enchufe</h2>
-			<ul class="space-y-2 text-sm">
-				{#each s.byPlug as p (p.id)}
-					<li>
-						<div class="flex justify-between gap-2">
-							<a href={link({ enchufe: p.id })} class="hover:underline">{p.name}</a>
-							<span class="text-zinc-400 tabular-nums"
-								>{both(p.wh, p.euros)} · {s.total.wh ? Math.round((p.wh / s.total.wh) * 100) : 0} %</span
-							>
-						</div>
-						<div class="mt-1 h-2 rounded bg-zinc-800">
-							<div
-								class="h-2 rounded bg-amber-600"
-								style:width="{(p.wh / plugTop) * 100}%"
-								style:background-color={colorOf(p.id)}
-							></div>
-						</div>
-					</li>
-				{/each}
-			</ul>
+			<div class="flex flex-col items-center gap-6 sm:flex-row sm:items-start">
+				{#if series.length && s.total.wh}
+					<Tarta slices={series} center={whole} label="Parte de cada enchufe" bind:lit={litPlug} />
+				{/if}
+				<ul class="w-full flex-1 space-y-1 text-sm">
+					{#each s.byPlug as p (p.id)}
+						{@const sid = seriesOf(p.id)?.id ?? null}
+						<li
+							class="-mx-2 rounded px-2 py-1 transition-colors {sid && litPlug === sid
+								? 'bg-zinc-800'
+								: ''}"
+							onpointerenter={() => (litPlug = sid)}
+							onpointerleave={() => (litPlug = null)}
+							onfocusin={() => (litPlug = sid)}
+							onfocusout={() => (litPlug = null)}
+						>
+							<div class="flex justify-between gap-2">
+								<a href={link({ enchufe: p.id })} class="hover:underline">{p.name}</a>
+								<span class="text-zinc-400 tabular-nums"
+									>{both(p.wh, p.euros)} · {s.total.wh ? Math.round((p.wh / s.total.wh) * 100) : 0} %</span
+								>
+							</div>
+							<div class="mt-1 h-2 rounded bg-zinc-800">
+								<div
+									class="h-2 rounded bg-amber-600"
+									style:width="{(p.wh / plugTop) * 100}%"
+									style:background-color={colorOf(p.id)}
+								></div>
+							</div>
+						</li>
+					{/each}
+				</ul>
+			</div>
 		</section>
 	{/if}
 
 	{#if s.byPeriod && s.total.wh}
 		<section class="mb-8">
 			<h2 class="mb-2 font-semibold">Punta, llano y valle</h2>
-			<ul class="space-y-1 text-sm">
-				{#each s.byPeriod as p (p.name)}
-					<li class="flex justify-between gap-2">
-						<span>{PERIOD_NAMES[p.name]}</span>
-						<span class="text-zinc-400 tabular-nums"
-							>{both(p.wh, p.euros)} · {Math.round((p.wh / s.total.wh) * 100)} %</span
+			<div class="flex flex-col items-center gap-6 sm:flex-row">
+				<Tarta
+					slices={s.byPeriod.map((p) => ({
+						id: p.name,
+						name: PERIOD_NAMES[p.name],
+						color: PERIOD_COLORS[p.name],
+						wh: p.wh
+					}))}
+					center={whole}
+					label="Punta, llano y valle"
+					size={128}
+					bind:lit={litPeriod}
+				/>
+				<ul class="w-full flex-1 space-y-1 text-sm">
+					{#each s.byPeriod as p (p.name)}
+						<li
+							class="-mx-2 flex justify-between gap-2 rounded px-2 py-1 transition-colors {litPeriod ===
+							p.name
+								? 'bg-zinc-800'
+								: ''}"
+							onpointerenter={() => (litPeriod = p.name)}
+							onpointerleave={() => (litPeriod = null)}
 						>
-					</li>
-				{/each}
-			</ul>
+							<span class="flex items-center gap-1.5"
+								><span class="size-2.5 rounded-sm" style:background-color={PERIOD_COLORS[p.name]}
+								></span>{PERIOD_NAMES[p.name]}</span
+							>
+							<span class="text-zinc-400 tabular-nums"
+								>{both(p.wh, p.euros)} · {Math.round((p.wh / s.total.wh) * 100)} %</span
+							>
+						</li>
+					{/each}
+				</ul>
+			</div>
 		</section>
 	{/if}
 

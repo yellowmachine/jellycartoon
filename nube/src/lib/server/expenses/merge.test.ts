@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import * as schema from '../db/schema.ts';
 import {
 	bankPayment,
@@ -17,6 +17,7 @@ import {
 } from '../db/schema.ts';
 import { familyScope } from '../family-scope.ts';
 import type { Kitchen } from '../fridge.ts';
+import { appRole } from '../test-roles.ts';
 
 /** «Juntarlos» and «Cargos que vienen», on PGlite as the app's role. */
 const db = drizzle(new PGlite(), { schema });
@@ -37,12 +38,7 @@ const people: Record<string, number> = {};
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage on all sequences in schema public to app_user`);
+	await appRole(db);
 	const at = new Date();
 	await db.insert(user).values(
 		['ana', 'luis', 'otro'].map((id) => ({

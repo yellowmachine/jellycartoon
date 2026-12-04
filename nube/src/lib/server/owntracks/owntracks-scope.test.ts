@@ -8,6 +8,7 @@ import { locationPoint, owntracksLink, user } from '../db/schema.ts';
 import { userScope } from '../family-scope.ts';
 import { walkingOutings } from '#lib/owntracks-walking.ts';
 import { owntracksScope } from './owntracks-scope.ts';
+import { appRole } from '../test-roles.ts';
 
 /** OwnTracks (#593) on a real Postgres (PGlite), as the app's role: each one's, and by password. */
 const db = drizzle(new PGlite(), { schema });
@@ -35,11 +36,7 @@ const point = (minute: number) => ({
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'luis'].map(person));
 });
 

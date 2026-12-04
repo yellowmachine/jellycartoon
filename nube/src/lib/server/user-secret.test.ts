@@ -8,6 +8,7 @@ import { family, familyMember, user, userDataKey, userSecret } from './db/schema
 import type { Kms } from './envelope.ts';
 import { userScope } from './family-scope.ts';
 import { userSecrets } from './user-secret-scope.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * A person's secrets (#428), on a real Postgres with RLS as the app's role, and a fake KMS that
@@ -33,11 +34,7 @@ const withoutKms = userSecrets({ asUser, kms: null, plain });
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
+	await appRole(db);
 	await db.insert(user).values(
 		['ana', 'bea', 'cris'].map((id) => ({
 			id,

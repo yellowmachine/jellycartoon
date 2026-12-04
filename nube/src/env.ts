@@ -5,6 +5,10 @@ export const variables = defineEnvVars({
 		description:
 			"The database as the app's role (`nube_app`, scripts/init-db.sh): not its owner, so that Postgres' row-level security applies to it."
 	},
+	AUTH_DATABASE_URL: {
+		description:
+			"The database as Better Auth's role (`nube_auth`, scripts/init-db.sh): only for its tables, in the `auth` schema (sessions, passwords, tokens), which the app's role cannot read (#682)."
+	},
 	MIGRATE_DATABASE_URL: {
 		description:
 			"The database as its owner, who makes the tables: only for the migrations (scripts/migrate.ts). Without it, DATABASE_URL's.",

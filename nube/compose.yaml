@@ -11,6 +11,8 @@ services:
       POSTGRES_DB: nube
       APP_DB_USER: nube_app
       APP_DB_PASSWORD: nube_app
+      AUTH_DB_USER: nube_auth
+      AUTH_DB_PASSWORD: nube_auth
     ports:
       - 127.0.0.1:5435:5432
     volumes:

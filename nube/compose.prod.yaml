@@ -1,7 +1,7 @@
 # Production, as a Docker Compose app in Dokploy (Compose Path: ./nube/compose.prod.yaml), as
 # svelte-thinking's: Postgres and the app in one stack, the app's image built by GitHub (#277).
 # The first time Postgres starts it runs scripts/init-db.sh, which makes the app's role (nube_app)
-# with its password: no SQL by hand. The variables, in Dokploy's Environment (docs/…/seilide/produccion.md): passwords
+# and Better Auth's (nube_auth) with their passwords: no SQL by hand. The variables, in Dokploy's Environment (docs/…/seilide/produccion.md): passwords
 # in hex (`openssl rand -hex 24`), as they go inside the URLs below.
 name: nube
 
@@ -15,6 +15,8 @@ services:
       POSTGRES_DB: nube
       APP_DB_USER: nube_app
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}
+      AUTH_DB_USER: nube_auth
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD is required}
     volumes:
       - pgdata:/var/lib/postgresql
       - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
@@ -38,8 +40,10 @@ services:
       db:
         condition: service_healthy
     environment:
-      # As the app's role, to which row-level security applies; the migrations, as the owner.
+      # As the app's role, to which row-level security applies; Better Auth's tables as its own
+      # role (#682), which the app's cannot read; the migrations, as the owner.
       DATABASE_URL: postgres://nube_app:${APP_DB_PASSWORD}@nube-db:5432/nube
+      AUTH_DATABASE_URL: postgres://nube_auth:${AUTH_DB_PASSWORD}@nube-db:5432/nube
       MIGRATE_DATABASE_URL: postgres://nube:${POSTGRES_PASSWORD}@nube-db:5432/nube
       ORIGIN: ${ORIGIN:?ORIGIN is required}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}

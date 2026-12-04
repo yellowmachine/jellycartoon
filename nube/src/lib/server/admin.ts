@@ -1,10 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { BACKUP_REPORT_TOKEN } from '$app/env/private';
-import { db } from './db/index.ts';
+import { authDb, db } from './db/index.ts';
 import { adminScope } from './admin-scope.ts';
 
 /** The service's administrator's view (/admin) and the copies' reports, as the app's role. */
-export const admin = adminScope(db);
+export const admin = adminScope(db, { authDb });
 
 const digest = (s: string) => createHash('sha256').update(s).digest();
 

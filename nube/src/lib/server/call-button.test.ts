@@ -7,6 +7,7 @@ import * as schema from './db/schema.ts';
 import { family, familyMember, familyPerson, user } from './db/schema.ts';
 import { familyScope } from './family-scope.ts';
 import { callButtonStore } from './call-button.ts';
+import { appRole } from './test-roles.ts';
 
 /** The call button (#330), on a real Postgres (PGlite) as the app's role. */
 const db = drizzle(new PGlite(), { schema });
@@ -22,12 +23,7 @@ const account = (id: string) => ({
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },
 		{ id: 'B', name: 'Casa B' }

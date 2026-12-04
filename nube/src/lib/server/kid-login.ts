@@ -3,7 +3,7 @@ import type { Cookies } from '@sveltejs/kit';
 import { and, asc, count, eq, gt } from 'drizzle-orm';
 import { avatar, type PermitId } from 'comun/avatars.ts';
 import { auth } from '#lib/server/auth.ts';
-import { db } from '#lib/server/db/index.ts';
+import { authDb, db } from '#lib/server/db/index.ts';
 import {
 	familyMember,
 	familyPerson,
@@ -370,7 +370,7 @@ async function signInAs(familyId: string, kidId: string, until: Date) {
 	const result = await auth.api.signInEmail({
 		body: { email: kid.email, password: credential, rememberMe: false }
 	});
-	await db.update(session).set({ expiresAt: until }).where(eq(session.token, result.token));
+	await authDb.update(session).set({ expiresAt: until }).where(eq(session.token, result.token));
 	return { kidId, until };
 }
 

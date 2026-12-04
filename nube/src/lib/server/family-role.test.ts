@@ -7,6 +7,7 @@ import * as schema from './db/schema.ts';
 import { family, familyMember, user } from './db/schema.ts';
 import { adminsAndAdults, handOverAdmin, renameFamily } from './family-role.ts';
 import { familyScope } from './family-scope.ts';
+import { appRole } from './test-roles.ts';
 
 /** On a real Postgres (PGlite), as the app's role, to which row-level security applies. */
 const db = drizzle(new PGlite(), { schema });
@@ -27,11 +28,7 @@ const roles = async () =>
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'luis', 'eva', 'peque', 'berta'].map(person));
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },

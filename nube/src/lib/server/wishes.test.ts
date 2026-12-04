@@ -2,7 +2,6 @@ import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { family, familyMember, familyPerson, user, wish } from './db/schema.ts';
 import { familyScope } from './family-scope.ts';
@@ -28,6 +27,7 @@ import {
 	type PriceChange
 } from '#lib/wishes.ts';
 import type { Product } from './wishes.ts';
+import { appRole } from './test-roles.ts';
 
 /** Lista de deseos (#586): shops by address, and who sees and writes what, on PGlite as the app's role. */
 
@@ -168,12 +168,7 @@ const product = (title = 'Auriculares', productKey = `amazon:B0C${++made}`): Pro
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },
 		{ id: 'B', name: 'Casa B' }

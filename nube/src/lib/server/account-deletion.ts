@@ -1,6 +1,6 @@
 import { accountDeletionScope, planToKeep, type DeletionPlan } from './account-deletion-scope.ts';
 import { bank } from './banks/bank.ts';
-import { db } from './db/index.ts';
+import { authDb, db } from './db/index.ts';
 import { removeAllFiles, removeFile } from './storage.ts';
 
 /**
@@ -8,7 +8,7 @@ import { removeAllFiles, removeFile } from './storage.ts';
  * to be removed is known before the account goes, and removed after it has, so a failure on the way
  * leaves nothing pointing at a file that is not there.
  */
-export const accountDeletion = accountDeletionScope(db);
+export const accountDeletion = accountDeletionScope(db, { authDb });
 
 /**
  * Each deletion's plan, from before the account goes to after. Kept when it fails on the way, for

@@ -1,9 +1,9 @@
-import { db } from './db/index.ts';
+import { authDb, db } from './db/index.ts';
 import { sendUnlinked } from './emails.ts';
 import { familyMoveScope } from './family-move-scope.ts';
 import { tell } from './inbox.ts';
 
-const moves = familyMoveScope(db);
+const moves = familyMoveScope(db, { authDb });
 
 /**
  * Out of the family, with what is theirs (#315; family-move-scope.ts). Whoever was unlinked is told

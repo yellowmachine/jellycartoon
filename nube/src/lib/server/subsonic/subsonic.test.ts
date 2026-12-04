@@ -3,12 +3,12 @@ import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import * as schema from '../db/schema.ts';
 import { family, familyMember, musicSource, ownAlbum, ownTrack, user } from '../db/schema.ts';
 import { familyOnlyScope, familyScope, userScope, wholeFamilyScope } from '../family-scope.ts';
 import { userSecrets } from '../user-secret-scope.ts';
 import { eq } from 'drizzle-orm';
+import { appRole } from '../test-roles.ts';
 
 /**
  * The families' buckets in music apps (#625), on a real Postgres (PGlite) with RLS as the app's
@@ -82,11 +82,7 @@ const own: Record<string, { album: number; tracks: number[] }> = {};
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'nene', 'bea', 'suelta', 'carla'].map(person));
 	await db.insert(family).values(['A', 'B', 'C'].map((id) => ({ id, name: id })));
 	await db.insert(familyMember).values([

@@ -17,6 +17,7 @@ import {
 	tagLine,
 	tagLines
 } from './own-tags.ts';
+import { appRole } from '../test-roles.ts';
 
 /** Own tags of lines (#459) on a real Postgres (PGlite, in memory), with the migrations as they are. */
 const db = drizzle(new PGlite(), { schema });
@@ -36,12 +37,7 @@ const b = kitchenOf('B');
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },
 		{ id: 'B', name: 'Casa B' }

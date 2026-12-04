@@ -10,6 +10,7 @@ import type { Kitchen } from '#lib/server/fridge.ts';
 import type { StoredPoint } from '#lib/trips.ts';
 import { createShare, listShares, revokeShare, walkSharesOf } from './share.ts';
 import { shareReader } from './share-scope.ts';
+import { appRole } from '../test-roles.ts';
 
 /**
  * Walks shared by link (#434) on PGlite with the migrations as they are, as the app's role, to
@@ -33,12 +34,7 @@ let photos: number[] = [];
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage on all sequences in schema public to app_user`);
+	await appRole(db);
 	const person = (id: string, name = id) => ({
 		id,
 		name,

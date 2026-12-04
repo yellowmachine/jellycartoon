@@ -7,6 +7,7 @@ import { PgDialect, type PgPolicy } from 'drizzle-orm/pg-core';
 import * as schema from './db/schema.ts';
 import { family, familyMember, onlyTheirs, user } from './db/schema.ts';
 import { familyOnlyScope, familyScope, wholeFamilyScope, type AnyDb } from './family-scope.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * The pieces of #682 (phase 1), before any table has them: `onlyTheirs`'s policies, as Postgres
@@ -73,12 +74,7 @@ const who = (tx: AnyDb, table: string) =>
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'alberto', 'berta'].map(person));
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },

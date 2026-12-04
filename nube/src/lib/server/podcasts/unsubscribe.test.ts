@@ -2,10 +2,10 @@ import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import * as schema from '../db/schema.ts';
 import { family, familyMember, podcast, podcastSubscription, user } from '../db/schema.ts';
 import { testKitchens } from '../test-kitchens.ts';
+import { appRole } from '../test-roles.ts';
 
 /**
  * Leaving a podcast (#682): each one's subscriptions are only theirs, so whether anyone else
@@ -30,12 +30,7 @@ let podcastId = 0;
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'alberto'].map(person));
 	await db.insert(family).values({ id: 'A', name: 'Casa A' });
 	await db.insert(familyMember).values([

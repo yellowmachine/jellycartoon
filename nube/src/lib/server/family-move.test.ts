@@ -45,6 +45,7 @@ import {
 	watchLog
 } from './db/schema.ts';
 import { PERSON_DATA } from './person-data.ts';
+import { appRole } from './test-roles.ts';
 
 /** On a real Postgres (PGlite), as the app's role, with the files and the family's key faked. */
 const files = new Map<string, string>();
@@ -114,12 +115,7 @@ async function leftOk(by: string, userId: string) {
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 });
 
 beforeEach(async () => {

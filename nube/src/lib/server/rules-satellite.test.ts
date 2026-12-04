@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { localDay, localTime } from 'comun/agenda.ts';
 import * as schema from './db/schema.ts';
 import { family, rule, user, voiceSatellite } from './db/schema.ts';
@@ -10,6 +10,7 @@ import type { Kitchen } from './fridge.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import { minutesOf, momentOf } from './rule-check.ts';
 import { testKitchens } from './test-kitchens.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * The plug rules a satellite does itself (#651, phase 3), on a real Postgres (PGlite) as the app's
@@ -175,12 +176,7 @@ async function satelliteWith(id: number, kept: number, ask = false) {
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(family).values({ id: 'A', name: 'Casa A' });
 	await db.insert(user).values({
 		id: 'ana',
