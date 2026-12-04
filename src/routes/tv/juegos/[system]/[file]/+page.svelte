@@ -78,7 +78,7 @@
 		<a
 			href="{page.url.pathname}/jugar"
 			data-focus
-			class="flex items-center gap-5 rounded-2xl border-2 border-lime-400/40 bg-zinc-900/90 p-6 transition duration-150 focus-visible:scale-105 focus-visible:border-lime-300 focus-visible:bg-zinc-800"
+			class="flex items-center gap-5 rounded-2xl border-2 border-lime-400/40 bg-zinc-900/90 p-6 transition duration-200 focus-visible:scale-105 focus-visible:border-lime-300 focus-visible:bg-zinc-800"
 		>
 			<span
 				class="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-lime-500/20 text-lime-300"
@@ -93,7 +93,7 @@
 			<!-- Instead of the browser: RetroDECK on the PC with the screen, with its own saves. -->
 			<form method="post" action="?/retrodeck" use:enhance class="mt-4">
 				<button
-					class="flex w-full items-center gap-5 rounded-2xl border-2 border-white/10 bg-zinc-900/90 px-6 py-4 text-left transition duration-150 focus-visible:scale-105 focus-visible:border-sky-300 focus-visible:bg-zinc-800"
+					class="flex w-full items-center gap-5 rounded-2xl border-2 border-white/10 bg-zinc-900/90 px-6 py-4 text-left transition duration-200 focus-visible:scale-105 focus-visible:border-sky-300 focus-visible:bg-zinc-800"
 				>
 					<span class="block text-2xl font-semibold">Jugar en RetroDECK</span>
 				</button>
@@ -114,7 +114,7 @@
 							value={p.kind}
 							aria-pressed={p.chosen}
 							class={[
-								'rounded-lg border-2 p-1 text-center transition duration-150 focus-visible:scale-110 focus-visible:border-lime-300',
+								'rounded-lg border-2 p-1 text-center transition duration-200 focus-visible:scale-110 focus-visible:border-lime-300',
 								p.chosen ? 'border-lime-400' : 'border-transparent'
 							]}
 						>
@@ -160,7 +160,7 @@
 						<button
 							name="wikidataId"
 							value={c.id}
-							class="rounded-xl border-2 border-white/10 bg-zinc-900/90 px-5 py-3 text-left transition duration-150 focus-visible:scale-[1.02] focus-visible:bg-zinc-800"
+							class="rounded-xl border-2 border-white/10 bg-zinc-900/90 px-5 py-3 text-left transition duration-200 focus-visible:scale-[1.02] focus-visible:bg-zinc-800"
 						>
 							<span class="font-semibold">{c.title}</span>
 							{#if c.year}<span class="text-zinc-400"> ({c.year})</span>{/if}
@@ -190,11 +190,8 @@
 		<div bind:this={savesGrid} class="grid grid-cols-5 gap-6">
 			{#each saves as save, i (save.id)}
 				<div class="group">
-					<a
-						href="{page.url.pathname}/jugar?partida={save.id}"
-						class="block rounded-lg transition-transform duration-150 focus-visible:scale-105"
-					>
-						<div class="aspect-[4/3] overflow-hidden rounded-lg bg-zinc-800">
+					<a href="{page.url.pathname}/jugar?partida={save.id}" class="tv-card">
+						<div class="tv-frame aspect-[4/3]">
 							{#if save.picture}
 								<img
 									src={save.picture}

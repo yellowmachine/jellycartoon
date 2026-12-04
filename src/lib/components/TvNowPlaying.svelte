@@ -26,7 +26,7 @@
 	<a
 		href="/tv/sonando"
 		class={[
-			'flex max-w-xl min-w-0 items-center gap-3 rounded-full border bg-zinc-900/90 px-6 py-3 text-xl transition duration-150 focus-visible:scale-105',
+			'flex max-w-xl min-w-0 items-center gap-3 rounded-full border bg-zinc-900/90 px-6 py-3 text-xl transition duration-200 focus-visible:scale-105',
 			playing.podcast
 				? 'border-amber-400/40 focus-visible:border-amber-300'
 				: 'border-violet-400/40 focus-visible:border-violet-300'

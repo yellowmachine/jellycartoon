@@ -3,6 +3,7 @@
 	import { music } from 'comun/music-player.svelte.ts';
 	import { thumbUrl } from 'comun/thumb.svelte.ts';
 	import EpisodePreview from './EpisodePreview.svelte';
+	import TvPoster from './TvPoster.svelte';
 
 	/**
 	 * An episode on the TV view: OK plays it in the living room; the remote's Menú (a right click),
@@ -52,30 +53,21 @@
 >
 	<input type="hidden" name="id" value={id} />
 	<button
-		class="group block w-full rounded-lg text-left transition-transform duration-150 focus-visible:scale-105"
+		class="tv-card"
 		oncontextmenu={onmenu &&
 			((e) => {
 				e.preventDefault();
 				onmenu(e.currentTarget);
 			})}
 	>
-		<div class="relative aspect-video overflow-hidden rounded-lg bg-zinc-800">
-			<img src={thumbUrl(id)} alt="" class="h-full w-full object-cover" />
+		<TvPoster
+			src={thumbUrl(id)}
+			{heading}
+			{detail}
+			badge={completed ? 'Visto' : null}
+			progress={positionSec ? positionSec / (durationSec || 1) : null}
+		>
 			<EpisodePreview {id} {durationSec} />
-			{#if completed}
-				<span class="absolute top-2 right-2 rounded-full bg-zinc-950/80 px-3 py-1 text-lg"
-					>✓ Visto</span
-				>
-			{:else if positionSec}
-				<div class="absolute inset-x-0 bottom-0 h-2 bg-zinc-700">
-					<div
-						class="h-full bg-amber-400"
-						style:width="{(positionSec / (durationSec || 1)) * 100}%"
-					></div>
-				</div>
-			{/if}
-		</div>
-		<p class="mt-2 truncate font-semibold group-focus-visible:text-amber-400">{heading}</p>
-		<p class="truncate text-xl text-zinc-400">{detail}</p>
+		</TvPoster>
 	</button>
 </form>

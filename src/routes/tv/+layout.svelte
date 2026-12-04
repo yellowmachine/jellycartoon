@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '@fontsource-variable/inter';
 	import { onMount } from 'svelte';
 	import { afterNavigate, goto, invalidateAll, pushState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -119,23 +120,26 @@
 <svelte:window onfocus={() => invalidateAll()} onkeydown={remoteKey} />
 <svelte:document onfocusin={centerFocus} />
 
-<main bind:this={main} class="min-h-screen px-12 py-10 text-2xl">
-	{@render children()}
-</main>
+<!-- `tv`: its typeface and its focus (layout.css), also for what comes over the page. -->
+<div class="tv">
+	<main bind:this={main} class="min-h-screen px-12 py-10 text-2xl">
+		{@render children()}
+	</main>
 
-{#if page.data.salon}
-	<TvSalonFailed />
-{/if}
+	{#if page.data.salon}
+		<TvSalonFailed />
+	{/if}
 
-{#if page.data.voice}
-	<TvVoice {salon} />
-{/if}
+	{#if page.data.voice}
+		<TvVoice {salon} />
+	{/if}
 
-<TvDebug />
+	<TvDebug />
 
-{#if page.state.snake}
-	<TvSnake />
-{/if}
+	{#if page.state.snake}
+		<TvSnake />
+	{/if}
 
-<!-- The music sounds through its <audio>; its bar is for the whole app, not for the TV. -->
-<div class="hidden"><MusicBar /></div>
+	<!-- The music sounds through its <audio>; its bar is for the whole app, not for the TV. -->
+	<div class="hidden"><MusicBar /></div>
+</div>

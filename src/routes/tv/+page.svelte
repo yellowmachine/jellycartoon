@@ -93,94 +93,104 @@
 	}
 
 	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-	const sections = $derived([
-		{
-			href: '/tv/series',
-			icon: 'series' as const,
-			label: 'Series',
-			count: plural(data.counts.series, 'serie', 'series'),
-			images: data.mosaic.series.map(thumbUrl),
-			logos: false,
-			text: 'text-sky-300',
-			tone: 'from-sky-500/45 via-indigo-600/25'
-		},
-		...(data.counts.films !== null
-			? [
-					{
-						href: '/tv/cine',
-						icon: 'cine' as const,
-						label: 'Cine',
-						count: plural(data.counts.films, 'película', 'películas'),
-						images: data.mosaic.films.map((id) => `/api/movie-thumb/${id}`),
-						logos: false,
-						text: 'text-rose-300',
-						tone: 'from-rose-500/45 via-orange-600/25'
-					}
-				]
-			: []),
-		{
-			href: '/tv/canales',
-			icon: 'canales' as const,
-			label: 'Canales',
-			count: plural(data.counts.channels, 'canal', 'canales'),
-			images: [],
-			logos: false,
-			text: 'text-orange-300',
-			tone: 'from-orange-500/45 via-amber-600/25'
-		},
-		{
-			href: '/tv/radio',
-			icon: 'radio' as const,
-			label: 'Radio',
-			count: plural(data.counts.stations, 'emisora', 'emisoras'),
-			images: data.mosaic.stations,
-			logos: true,
-			text: 'text-emerald-300',
-			tone: 'from-emerald-500/45 via-teal-600/25'
-		},
-		...(data.counts.podcasts !== null
-			? [
-					{
-						href: '/tv/podcasts',
-						icon: 'podcasts' as const,
-						label: 'Podcasts',
-						count: plural(data.counts.podcasts, 'podcast', 'podcasts'),
-						images: data.mosaic.podcasts,
-						logos: false,
-						text: 'text-amber-300',
-						tone: 'from-amber-500/45 via-yellow-600/25'
-					}
-				]
-			: []),
-		...(data.counts.albums !== null
-			? [
-					{
-						href: '/tv/musica',
-						icon: 'musica' as const,
-						label: 'Música',
-						count: plural(data.counts.albums, 'álbum', 'álbumes'),
-						images: data.mosaic.albums.map(coverUrl),
-						logos: false,
-						text: 'text-violet-300',
-						tone: 'from-violet-500/45 via-fuchsia-600/25'
-					}
-				]
-			: []),
-		...(data.counts.games !== null
-			? [
-					{
-						href: '/tv/juegos',
-						icon: 'juegos' as const,
-						label: 'Juegos',
-						count: plural(data.counts.games, 'juego', 'juegos'),
-						images: [],
-						logos: false,
-						text: 'text-lime-300',
-						tone: 'from-lime-500/45 via-green-600/25'
-					}
-				]
-			: [])
-	]);
+	/** Only what has something inside: an empty section is a press away for nothing. */
+	const sections = $derived(
+		[
+			{
+				href: '/tv/series',
+				icon: 'series' as const,
+				label: 'Series',
+				n: data.counts.series,
+				count: plural(data.counts.series, 'serie', 'series'),
+				images: data.mosaic.series.map(thumbUrl),
+				logos: false,
+				text: 'text-sky-300',
+				tone: 'from-sky-500/45 via-indigo-600/25'
+			},
+			...(data.counts.films !== null
+				? [
+						{
+							href: '/tv/cine',
+							icon: 'cine' as const,
+							label: 'Cine',
+							n: data.counts.films,
+							count: plural(data.counts.films, 'película', 'películas'),
+							images: data.mosaic.films.map((id) => `/api/movie-thumb/${id}`),
+							logos: false,
+							text: 'text-rose-300',
+							tone: 'from-rose-500/45 via-orange-600/25'
+						}
+					]
+				: []),
+			{
+				href: '/tv/canales',
+				icon: 'canales' as const,
+				label: 'Canales',
+				n: data.counts.channels,
+				count: plural(data.counts.channels, 'canal', 'canales'),
+				images: [],
+				logos: false,
+				text: 'text-orange-300',
+				tone: 'from-orange-500/45 via-amber-600/25'
+			},
+			{
+				href: '/tv/radio',
+				icon: 'radio' as const,
+				label: 'Radio',
+				n: data.counts.stations,
+				count: plural(data.counts.stations, 'emisora', 'emisoras'),
+				images: data.mosaic.stations,
+				logos: true,
+				text: 'text-emerald-300',
+				tone: 'from-emerald-500/45 via-teal-600/25'
+			},
+			...(data.counts.podcasts !== null
+				? [
+						{
+							href: '/tv/podcasts',
+							icon: 'podcasts' as const,
+							label: 'Podcasts',
+							n: data.counts.podcasts,
+							count: plural(data.counts.podcasts, 'podcast', 'podcasts'),
+							images: data.mosaic.podcasts,
+							logos: false,
+							text: 'text-amber-300',
+							tone: 'from-amber-500/45 via-yellow-600/25'
+						}
+					]
+				: []),
+			...(data.counts.albums !== null
+				? [
+						{
+							href: '/tv/musica',
+							icon: 'musica' as const,
+							label: 'Música',
+							n: data.counts.albums,
+							count: plural(data.counts.albums, 'álbum', 'álbumes'),
+							images: data.mosaic.albums.map(coverUrl),
+							logos: false,
+							text: 'text-violet-300',
+							tone: 'from-violet-500/45 via-fuchsia-600/25'
+						}
+					]
+				: []),
+			...(data.counts.games !== null
+				? [
+						{
+							href: '/tv/juegos',
+							icon: 'juegos' as const,
+							label: 'Juegos',
+							n: data.counts.games,
+							count: plural(data.counts.games, 'juego', 'juegos'),
+							images: [],
+							logos: false,
+							text: 'text-lime-300',
+							tone: 'from-lime-500/45 via-green-600/25'
+						}
+					]
+				: [])
+		].filter((s) => s.n > 0)
+	);
 </script>
 
 <TvHeader />
@@ -243,7 +253,13 @@
 			></span>
 			<SectionIcon name={s.icon} class="relative h-20 w-20 drop-shadow-lg" />
 			<span class="relative">
-				<span class="block text-5xl font-bold text-white drop-shadow-lg">{s.label}</span>
+				<!-- Seven across leave a narrow tile: a smaller name, so «Podcasts» fits. -->
+				<span
+					class={[
+						'block font-bold text-white drop-shadow-lg',
+						sections.length > 5 ? 'text-4xl' : 'text-5xl'
+					]}>{s.label}</span
+				>
 				<span class="mt-1 block text-xl text-zinc-200">{s.count}</span>
 			</span>
 		</a>
@@ -356,7 +372,7 @@
 			<img
 				src={thumbUrl(data.today.next.id)}
 				alt=""
-				class="aspect-video w-64 shrink-0 rounded-lg object-cover"
+				class="aspect-video w-64 shrink-0 rounded-xl object-cover"
 			/>
 			<span class="min-w-0">
 				<span class="block text-3xl font-semibold text-amber-400">Programación de hoy</span>

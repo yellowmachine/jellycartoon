@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TvHeader from '#lib/components/TvHeader.svelte';
+	import TvPoster from '#lib/components/TvPoster.svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { formatDuration } from 'comun/format.ts';
 	import { music } from 'comun/music-player.svelte.ts';
@@ -36,7 +37,7 @@
 				{@const on = music.podcast?.id === episode.id}
 				<button
 					class={[
-						'flex items-center gap-5 rounded-2xl border-2 p-5 text-left transition duration-150 focus-visible:scale-105',
+						'flex items-center gap-5 rounded-2xl border-2 p-5 text-left transition duration-200 focus-visible:scale-105',
 						on
 							? 'border-amber-400 bg-amber-500/15'
 							: 'border-white/10 bg-zinc-900 focus-visible:bg-zinc-800'
@@ -80,23 +81,16 @@
 	{/if}
 	<div class="grid grid-cols-6 gap-8">
 		{#each data.podcasts as p (p.id)}
-			<a
-				href="/tv/podcasts/{p.id}"
-				class="group block rounded-lg transition-transform duration-150 focus-visible:scale-105"
-			>
-				<div class="aspect-square overflow-hidden rounded-lg bg-zinc-800">
-					{#if p.imageUrl}
-						<img src={p.imageUrl} alt="" loading="lazy" class="h-full w-full object-cover" />
-					{:else}
-						<span class="flex h-full items-center justify-center text-zinc-600"
-							><SectionIcon name="podcasts" class="h-1/3 w-1/3" /></span
-						>
-					{/if}
-				</div>
-				<p class="mt-2 truncate font-semibold group-focus-visible:text-amber-300">{p.title}</p>
-				<p class="truncate text-xl text-zinc-400">
-					{p.latestAt ? `Último: ${day.format(new Date(p.latestAt))}` : (p.author ?? '')}
-				</p>
+			<a href="/tv/podcasts/{p.id}" class="group tv-card">
+				<TvPoster
+					src={p.imageUrl}
+					shape="square"
+					heading={p.title}
+					detail={p.latestAt ? `Último: ${day.format(new Date(p.latestAt))}` : p.author}
+					accent="group-focus-visible:text-amber-300"
+				>
+					{#snippet fallback()}<SectionIcon name="podcasts" class="h-1/3 w-1/3" />{/snippet}
+				</TvPoster>
 			</a>
 		{/each}
 	</div>

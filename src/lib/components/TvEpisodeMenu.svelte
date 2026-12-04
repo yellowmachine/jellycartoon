@@ -47,7 +47,7 @@
 	}
 
 	const option =
-		'rounded-2xl border-2 border-white/10 bg-zinc-900 px-8 py-4 text-left text-3xl font-semibold transition duration-150 focus-visible:scale-105 focus-visible:border-amber-400 focus-visible:bg-zinc-800';
+		'rounded-2xl border-2 border-white/10 bg-zinc-900 px-8 py-4 text-left text-3xl font-semibold transition duration-200 focus-visible:scale-105 focus-visible:border-amber-400 focus-visible:bg-zinc-800';
 </script>
 
 {#snippet choice(action: string, label: string, fields: Record<string, string> = {})}

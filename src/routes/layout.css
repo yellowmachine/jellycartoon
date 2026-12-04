@@ -23,3 +23,52 @@
 		outline-offset: 3px;
 	}
 }
+
+/* The TV view (/tv), for the sofa: a typeface made for screens, and a focus as a TV's, white and
+   following each corner. */
+@layer base {
+	.tv {
+		font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+		font-feature-settings: 'cv11', 'ss01';
+	}
+	.tv :is(h1, h2) {
+		letter-spacing: -0.02em;
+	}
+	.tv :focus-visible {
+		outline: 4px solid var(--color-white);
+		outline-offset: 4px;
+	}
+}
+
+/* A card of the TV view (TvPoster inside): with the focus it grows, and its picture, not the
+   whole card, gets the ring and is lifted. */
+@utility tv-card {
+	display: block;
+	width: 100%;
+	text-align: left;
+	transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+	&:focus-visible {
+		outline: none;
+		transform: scale(1.05);
+	}
+	&:focus-visible .tv-frame {
+		box-shadow:
+			0 0 0 4px var(--color-white),
+			0 24px 48px -12px rgb(0 0 0 / 0.8);
+	}
+	&:focus-visible .tv-card-heading:not([class*='focus-visible:text-']) {
+		color: var(--color-white);
+	}
+}
+
+/* Its picture's box. */
+@utility tv-frame {
+	position: relative;
+	overflow: hidden;
+	border-radius: var(--radius-xl);
+	background-color: var(--color-zinc-800);
+	box-shadow:
+		inset 0 0 0 1px rgb(255 255 255 / 0.08),
+		0 10px 24px -12px rgb(0 0 0 / 0.6);
+	transition: box-shadow 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}

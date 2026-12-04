@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TvHeader from '#lib/components/TvHeader.svelte';
+	import TvPoster from '#lib/components/TvPoster.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -45,31 +46,30 @@
 {/if}
 
 <div class="grid grid-cols-6 gap-8">
-	<button
-		type="button"
-		onclick={bigPicture}
-		disabled={!data.canLaunch}
-		class="group block rounded-lg text-left transition-transform duration-150 focus-visible:scale-105"
-	>
+	<button type="button" onclick={bigPicture} disabled={!data.canLaunch} class="group tv-card">
 		<div
-			class="flex aspect-[2/3] flex-col items-center justify-center gap-3 rounded-lg bg-gradient-to-br from-sky-700 via-slate-800 to-zinc-900 p-4 text-center"
+			class="tv-frame flex aspect-[2/3] flex-col items-center justify-center gap-3 bg-gradient-to-br from-sky-700 via-slate-800 to-zinc-900 p-4 text-center"
 		>
 			<span class="text-4xl font-bold text-white">Steam</span>
 			<span class="text-lg text-sky-200">Biblioteca y tienda</span>
 		</div>
-		<p class="mt-2 truncate font-semibold group-focus-visible:text-sky-300">Big Picture</p>
+		<p class="tv-card-heading mt-3 truncate font-semibold group-focus-visible:text-sky-300">
+			Big Picture
+		</p>
 	</button>
 	{#each data.games as g (g.appid)}
 		<button
 			type="button"
 			onclick={() => launch(g)}
 			disabled={!data.canLaunch}
-			class="group block rounded-lg text-left transition-transform duration-150 focus-visible:scale-105"
+			class="group tv-card"
 		>
-			<div class="aspect-[2/3] overflow-hidden rounded-lg bg-zinc-800">
-				<img src={g.cover} alt="" loading="lazy" class="h-full w-full object-cover" />
-			</div>
-			<p class="mt-2 truncate font-semibold group-focus-visible:text-sky-300">{g.name}</p>
+			<TvPoster
+				src={g.cover}
+				shape="poster"
+				heading={g.name}
+				accent="group-focus-visible:text-sky-300"
+			/>
 		</button>
 	{/each}
 </div>

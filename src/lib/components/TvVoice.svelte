@@ -125,7 +125,7 @@
 				<div bind:this={choices} class="mt-6 flex flex-wrap justify-center gap-4">
 					{#each voice.options as option (option.command)}
 						<button
-							class="rounded-full bg-zinc-800 px-8 py-4 text-2xl font-semibold transition duration-150 focus-visible:scale-110 focus-visible:bg-amber-500 focus-visible:text-zinc-950"
+							class="rounded-full bg-zinc-800 px-8 py-4 text-2xl font-semibold transition duration-200 focus-visible:scale-110 focus-visible:bg-amber-500 focus-visible:text-zinc-950"
 							disabled={voice.phase !== 'idle'}
 							onclick={() => voice.command(option.command)}>{option.label}</button
 						>

@@ -119,7 +119,7 @@
 			{#each seasons as s (s)}
 				<button
 					class={[
-						'rounded-full px-5 py-2 text-xl font-semibold transition duration-150 focus-visible:scale-110',
+						'rounded-full px-5 py-2 text-xl font-semibold transition duration-200 focus-visible:scale-110',
 						s === season ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-200'
 					]}
 					aria-pressed={s === season}

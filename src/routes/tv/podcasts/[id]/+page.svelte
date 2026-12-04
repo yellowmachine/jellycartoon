@@ -61,7 +61,7 @@
 			<li>
 				<button
 					class={[
-						'w-full rounded-2xl border-2 px-6 py-4 text-left transition duration-150 focus-visible:scale-[1.02]',
+						'w-full rounded-2xl border-2 px-6 py-4 text-left transition duration-200 focus-visible:scale-[1.02]',
 						on
 							? 'border-amber-400 bg-amber-500/15'
 							: 'border-white/10 bg-zinc-900 focus-visible:bg-zinc-800'
@@ -103,7 +103,7 @@
 		{#if podcast.episodes.length > shown}
 			<li>
 				<button
-					class="rounded-full border-2 border-white/10 bg-zinc-900 px-8 py-3 text-2xl transition duration-150 focus-visible:scale-105 focus-visible:bg-zinc-800"
+					class="rounded-full border-2 border-white/10 bg-zinc-900 px-8 py-3 text-2xl transition duration-200 focus-visible:scale-105 focus-visible:bg-zinc-800"
 					onclick={() => (shown += PAGE)}
 					>Ver más ({podcast.episodes.length - shown} más antiguos)</button
 				>

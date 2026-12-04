@@ -35,9 +35,9 @@
 	const time = (seconds: number) => formatDuration(seconds) || '0:00';
 
 	const button =
-		'rounded-2xl px-8 py-5 text-3xl font-semibold transition duration-150 focus-visible:scale-105';
+		'rounded-2xl px-8 py-5 text-3xl font-semibold transition duration-200 focus-visible:scale-105';
 	const small =
-		'rounded-xl bg-zinc-800 px-5 py-3 text-xl transition duration-150 focus-visible:scale-105 focus-visible:bg-zinc-700';
+		'rounded-xl bg-zinc-800 px-5 py-3 text-xl transition duration-200 focus-visible:scale-105 focus-visible:bg-zinc-700';
 
 	/**
 	 * The radio, if it is on, stops. A second OK while the first is on its way is left out; not
@@ -212,11 +212,8 @@
 					<form method="post" action="?/play" use:enhance={once}>
 						<input type="hidden" name="id" value={film.id} />
 						<input type="hidden" name="at" value={at} />
-						<button
-							class="group block w-full rounded-lg text-left transition-transform duration-150 focus-visible:scale-105"
-							aria-label="Escena {i + 1}, en {time(at)}"
-						>
-							<div class="aspect-video overflow-hidden rounded-lg bg-zinc-800">
+						<button class="group tv-card" aria-label="Escena {i + 1}, en {time(at)}">
+							<div class="tv-frame aspect-video">
 								<img
 									src="/api/movie-frame/{film.id}/{sceneFrameAt(
 										chapters,
@@ -228,7 +225,7 @@
 									loading="lazy"
 								/>
 							</div>
-							<p class="mt-2 text-lg text-zinc-400 tabular-nums group-focus-visible:text-amber-400">
+							<p class="mt-3 text-lg text-zinc-400 tabular-nums group-focus-visible:text-white">
 								{i + 1} · {time(at)}
 							</p>
 							{#if showNames && named[i]}
