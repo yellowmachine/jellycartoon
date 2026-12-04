@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { backupRun, family, house, session, user, waitlist } from './db/schema.ts';
 import { adminScope } from './admin-scope.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * /admin's counts through row-level security (family.schema.ts, `adminReads`) as the app's role,
@@ -25,12 +26,7 @@ const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000);
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 
 	await db.insert(user).values(['ana', 'berta', 'carla'].map(person));
 	await db.insert(family).values([

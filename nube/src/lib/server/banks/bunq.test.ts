@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import * as schema from '../db/schema.ts';
 import {
 	bankPayment,
@@ -18,6 +18,7 @@ import { bankKeyScope } from './bank-key-scope.ts';
 import type { BunqAccount, BunqClient, BunqContext, BunqPayment } from './bunq-api.ts';
 import { BunqError } from './bunq-api.ts';
 import { bunqBank, categoryOf, isSpending } from './bunq.ts';
+import { appRole } from '../test-roles.ts';
 
 /**
  * Dinero's bank (#502) on a real Postgres (PGlite) as the app's role, with a fake bunq: accounts
@@ -156,12 +157,7 @@ const expensesOf = (userId: string) =>
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'luis', 'otra'].map(person));
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },

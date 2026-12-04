@@ -2,12 +2,12 @@ import { beforeAll, expect, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { shortcut, user } from './db/schema.ts';
 import { userScope } from './family-scope.ts';
 import { ShortcutProblem, shortcutsScope } from './shortcuts-scope.ts';
 import { MAX_SHORTCUTS } from '#lib/shortcuts.ts';
+import { appRole } from './test-roles.ts';
 
 /** A person's shortcuts (#691) on a real Postgres (PGlite), as the app's role: only theirs. */
 const db = drizzle(new PGlite(), { schema });
@@ -16,12 +16,7 @@ const asUser = userScope(db, { role: 'app_user' });
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	const at = new Date();
 	await db.insert(user).values(
 		['ana', 'luis', 'eva'].map((id) => ({

@@ -8,6 +8,7 @@ import { sectionVisit, user } from './db/schema.ts';
 import { userScope } from './family-scope.ts';
 import { sectionVisits, VISIT_GAP_MS } from './section-visits-scope.ts';
 import { sectionOfPath } from '../nav.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * /admin's «Qué usa» on a real Postgres (PGlite) as the app's role: a visit counted once every half
@@ -33,12 +34,7 @@ const person = (id: string) => ({
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'luis'].map(person));
 });
 

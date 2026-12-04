@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import {
 	alarm,
@@ -32,6 +32,7 @@ import {
 	user
 } from './db/schema.ts';
 import { PERSON_DATA } from './person-data.ts';
+import { appRole } from './test-roles.ts';
 
 /** On a real Postgres (PGlite), as the app's role, with the files and the family's key faked. */
 const files = new Map<string, string>();
@@ -98,12 +99,7 @@ const memberOf = async (userId: string) =>
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 });
 
 beforeEach(async () => {

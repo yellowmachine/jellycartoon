@@ -2,7 +2,6 @@ import { beforeAll, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import { localDay } from 'comun/agenda.ts';
 import * as schema from '#lib/server/db/schema.ts';
 import {
@@ -21,6 +20,7 @@ import {
 } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { testKitchens } from './test-kitchens.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * Periods and places (#505, phase 1) on a real Postgres (PGlite) as the app's role: the trips of
@@ -102,12 +102,7 @@ const person = (id: string) => ({
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'pedro', 'berta'].map(person));
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },

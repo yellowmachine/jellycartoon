@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { family, familyMember, user } from './db/schema.ts';
 import { familyOnlyScope, familyScope, type AnyDb } from './family-scope.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * Each person's rows inside their family (#682): what the schema calls «only theirs», Postgres
@@ -126,12 +127,7 @@ PHASES['3d'] = {
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 
 	await db.insert(user).values(['ana', 'alberto', 'pepa'].map(person));
 	await db.insert(family).values({ id: 'A', name: 'Casa A' });

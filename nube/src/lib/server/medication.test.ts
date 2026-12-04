@@ -9,6 +9,7 @@ import { familyOnlyScope, familyScope } from './family-scope.ts';
 import type { Kitchen } from './fridge.ts';
 import { localDay, localTime } from 'comun/agenda.ts';
 import type { MedicationInput } from 'comun/medication.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * The family's medication (#308), on a real Postgres (PGlite) as the app's role: saved, marked,
@@ -68,12 +69,7 @@ const today = localDay();
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },
 		{ id: 'B', name: 'Casa B' }

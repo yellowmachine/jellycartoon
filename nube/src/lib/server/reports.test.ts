@@ -2,7 +2,6 @@ import { beforeAll, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import { localDay } from 'comun/agenda.ts';
 import * as schema from '#lib/server/db/schema.ts';
 import {
@@ -19,6 +18,7 @@ import {
 import type { Kitchen } from '#lib/server/fridge.ts';
 import type { ReportPiece } from '#lib/reports.ts';
 import { testKitchens } from './test-kitchens.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * Informes (#505, phase 3) on a real Postgres (PGlite) as the app's role: a trip's report made from
@@ -96,12 +96,7 @@ let online = 0;
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'pedro'].map(person));
 	await db.insert(family).values({ id: 'A', name: 'Casa A' });
 	await db.insert(familyMember).values([

@@ -34,6 +34,7 @@ import {
 } from './db/schema.ts';
 import { familyOnlyScope, familyScope, NoFamily } from './family-scope.ts';
 import { hashOf, houseKeyScope, newHouseKey } from './house-key-scope.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * Row-level security (family.schema.ts) on a real Postgres (PGlite, in memory), with the
@@ -62,12 +63,7 @@ const person = (id: string) => ({
 beforeAll(async () => {
 	// Its own migrations, wherever the tests are run from.
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 
 	await db.insert(user).values(['ana', 'alberto', 'berta', 'nadie'].map(person));
 	await db.insert(family).values([

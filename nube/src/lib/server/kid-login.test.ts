@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Cookies } from '@sveltejs/kit';
 import * as schema from './db/schema.ts';
 import {
@@ -16,6 +16,7 @@ import {
 } from './db/schema.ts';
 import { familyOnlyScope, familyScope, NoFamily, wholeFamilyScope } from './family-scope.ts';
 import type { Kitchen } from './fridge.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * Children entering with an adult's permission (#303), on a real Postgres (PGlite) as the app's
@@ -101,12 +102,7 @@ const person = (id: string, email = `${id}@test.es`) => ({
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db
 		.insert(user)
 		.values([

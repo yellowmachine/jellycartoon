@@ -2,7 +2,6 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { family, familyMember, user } from './db/schema.ts';
 import { familyScope } from './family-scope.ts';
@@ -20,6 +19,7 @@ import {
 	removeFromInbox
 } from './inbox-store.ts';
 import { testKitchens } from './test-kitchens.ts';
+import { appRole } from './test-roles.ts';
 
 const db = drizzle(new PGlite(), { schema });
 const withFamily = familyScope(db, { role: 'app_user' });
@@ -52,12 +52,7 @@ const notice = (title: string, tag = '') => ({
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'alberto'].map(person));
 	await db.insert(family).values({ id: 'A', name: 'Casa A' });
 	await db.insert(familyMember).values([

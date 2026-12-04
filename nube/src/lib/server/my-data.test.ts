@@ -4,7 +4,6 @@ import { makeZip } from 'client-zip';
 import { unzipSync, strFromU8 } from 'fflate';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { sql } from 'drizzle-orm';
 import * as schema from '#lib/server/db/schema.ts';
 import {
 	calendarEvent,
@@ -28,6 +27,7 @@ import {
 } from '#lib/server/db/schema.ts';
 import { familyScope } from '#lib/server/family-scope.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
+import { appRole } from './test-roles.ts';
 
 /** A person's zip on PGlite, as the app's role, with the files and the family's key faked. */
 const files = new Map<string, Uint8Array>();
@@ -83,12 +83,7 @@ async function zipOf(userId: string) {
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(user).values(['ana', 'luis', 'berta'].map(person));
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },

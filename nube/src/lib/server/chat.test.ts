@@ -8,6 +8,7 @@ import { expense, family, user } from './db/schema.ts';
 import type { Kitchen } from './fridge.ts';
 import type { ToolCall, ToolChatMessage } from './openrouter.ts';
 import { testKitchens } from './test-kitchens.ts';
+import { appRole } from './test-roles.ts';
 
 /**
  * «Preguntar» (#470) on a real Postgres (PGlite) as the app's role: the AI (faked) proposes, the
@@ -315,12 +316,7 @@ const BIZCOCHO = {
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../drizzle` });
-	await db.execute(sql`create role app_user nosuperuser nobypassrls`);
-	await db.execute(sql`grant usage on schema public to app_user`);
-	await db.execute(
-		sql`grant select, insert, update, delete on all tables in schema public to app_user`
-	);
-	await db.execute(sql`grant usage, select on all sequences in schema public to app_user`);
+	await appRole(db);
 	await db.insert(family).values([
 		{ id: 'A', name: 'Casa A' },
 		{ id: 'B', name: 'Casa B' }
