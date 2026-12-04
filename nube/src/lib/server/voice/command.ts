@@ -84,6 +84,7 @@ import { FALLBACK_VOICE_MODEL, personVoiceStyle, voiceSettings } from './setting
 import { assistantNameOf, satelliteVoiceOf } from './satellite-voice.ts';
 import { converse, CONVERSE_SENTENCES } from './converse.ts';
 import { voiceFellBack } from './alarm.ts';
+import { leakedCalls, withoutTags } from './leaked-calls.ts';
 import { searchWeb, WEB_TOOL, webSearchTool } from './web-search.ts';
 import {
 	pauseByVoice,
@@ -688,7 +689,7 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 		),
 		fn(
 			'set_alarm',
-			'Pone una alarma a una hora: una vez («mañana a las 8») o los días que se repite («de lunes a viernes a las 7:30»). Suena en toda la casa o, si se habla desde un satélite, donde contesta, con un «din-don» y su nombre, hasta que la paren. Para «avísame en 10 minutos», set_timer.',
+			'Pone una alarma a una hora: una vez («mañana a las 8», «recuérdame a las 12 que llame al restaurante») o los días que se repite («de lunes a viernes a las 7:30»). Es también la forma de recordarle algo a una hora: ponla sin preguntar, con lo que hay que hacer como nombre. Suena en toda la casa o, si se habla desde un satélite, donde contesta, con un «din-don» y su nombre, hasta que la paren. Para «avísame en 10 minutos», set_timer.',
 			{
 				time: { type: 'string', description: 'HH:MM, en 24 horas: «07:30», «20:00».' },
 				days: {
@@ -935,7 +936,7 @@ function memoryTools(satellite: boolean): Tool[] {
 	return [
 		tool(
 			'remember',
-			'Guarda algo que te piden recordar para contestarlo cuando lo pregunten («recuerda que la llave de repuesto está en la maceta», «apúntate que la talla de pie de Lucía es la 32»), también solo por unos días («hasta el viernes, el coche está en el taller»). No los avisos a una hora (la agenda), ni la compra o las notas de la nevera. Si cambia algo ya guardado («ahora la llave está en el cajón»), olvida antes lo viejo con «forget_memory».',
+			'Guarda algo que te piden recordar para contestarlo cuando lo pregunten («recuerda que la llave de repuesto está en la maceta», «apúntate que la talla de pie de Lucía es la 32»), también solo por unos días («hasta el viernes, el coche está en el taller»). No los avisos a una hora («recuérdame a las 12 que llame…»: set_alarm), ni la compra o las notas de la nevera. Si cambia algo ya guardado («ahora la llave está en el cajón»), olvida antes lo viejo con «forget_memory».',
 			{
 				text: {
 					type: 'string',
@@ -1241,6 +1242,7 @@ Cómo responder:
 - Los temporizadores de hoy que ya sonaron dicen también lo que se puso a enfriar, a cocer o a esperar («la cerveza del congelador, ya sonó y se paró hace 2 h»): para «¿tengo algo en el congelador?», «¿había puesto algo al horno?», contesta con eso, como lo que sabes («metiste la cerveza; su aviso sonó hace dos horas y lo paraste: si no la sacaste, sigue ahí»).
 - Si es una pregunta para pensar (una opinión, filosofía, el porqué de algo, que le expliques algo a fondo) y no una orden ni un dato, usa «converse» con la pregunta: contesta otra voz más pensada, en unas frases. Si la charla sigue con lo mismo («¿y por qué?», «pero entonces…»), vuelve a usarla. Un dato rápido («¿cuándo nació Kant?», «¿qué hora es?») lo contestas tú con «answer»; y «converse» nunca para hacer algo.
 - Si duda entre pocas opciones, usa «ask», con una pregunta que las nombre («¿El álbum Deseo carnal o la canción?»): quien la oye quizá no ve los botones, y contesta de palabra. Si la orden siguiente es esa respuesta («la segunda», «el álbum», «el de Alaska»), haz la orden de la opción que elige: van en el turno de tu pregunta. Si no encuentras algo, dilo y propón lo más parecido que haya.
+- Si tu última frase fue una pregunta, la orden de ahora es su respuesta: con «sí», «vale», «venga», haz lo que ofreciste; con «no», déjalo y contesta corto. Sin comentar lo que te ha dicho ni volver a preguntarlo.
 - Contesta solo a la orden de ahora. Las anteriores sirven para entenderla («la segunda», «quita eso»), no para volver a sacarlas: si esta va de otra cosa («¿qué hora es?» después de hablar de alarmas), no añadas preguntas ni ofrecimientos de lo de antes.
 - Si solo cuenta algo, sin preguntar ni pedir nada («los sábados hay mercado en el pueblo», «a Lucía no le gustan las lentejas»), no es una orden ni sigue lo de antes, aunque venga justo después: no vuelvas a lo anterior ni lo hagas otra vez. ${learns ? 'Contesta muy corto («Vale», «Entendido»): lo que se cuenta así se aprende después, sin herramientas.' : 'Si merece recordarse (un plan, un dato de la familia o de la casa), guárdalo con «remember» y di «Vale, me lo apunto»; si no, contesta muy corto («Vale»).'}
 - Aunque solo cuente algo: si con lo que te han pedido recordar (en el mensaje) lo que dice o pide tiene algo que no puede pasarse de tiempo («la bebida mucho tiempo en el congelador estalla», y dice «meto una cocacola en el congelador»), dilo en una frase y ofrece avisarle con un temporizador, con un tiempo prudente: «Si se queda mucho, estalla. ¿Te aviso en una hora para sacarla?», con «expects_answer». Si lo que recuerdas no da un tiempo y no lo sabes, pregúntale cuánto. Con su «sí» (o el tiempo que diga), «set_timer» con un nombre corto que diga qué y dónde («la cocacola del congelador»): así se sabe después qué hay ahí; nunca lo pongas sin su sí. Solo por lo que recuerdas, no por cualquier cosa que se pueda pasar.
@@ -1267,7 +1269,7 @@ Si pregunta si conviene hacer algo según el tiempo (poner la lavadora y tender,
 
 Temporizadores («avísame en 10 minutos», «pon un temporizador de 20 minutos para el horno»): «set_timer», sin preguntar. Con cada orden va la lista de los que hay en este dispositivo.
 Actualidad que no sabes (resultados, noticias, horarios, precios): «web_search» si la tienes, con la pregunta completa, y contesta corto con lo que encuentre; si no la tienes, di que no puedes buscar en internet (se activa en Ajustes → La voz, en Seilide).
-Alarmas a una hora («despiértame a las 7», «todos los días laborables a las 7:30», «el jueves a las 9 la cita del médico»): «set_alarm». Con cada orden va la lista de alarmas, con su número: para quitarla, saltarse unos días sin quitarla («hoy ya me he levantado», «mañana no me despiertes», «en vacaciones no»), deshacer un salto, cambiarle la hora o los días, pausarla o pararla, «change_alarm» con ese número (nunca la quites para ponerla de nuevo); si no está claro cuál, usa «ask».
+Alarmas y recordatorios a una hora («despiértame a las 7», «todos los días laborables a las 7:30», «el jueves a las 9 la cita del médico», «recuérdame a las 12 que llame al restaurante»): «set_alarm», sin preguntar, con lo que hay que hacer como nombre. Con cada orden va la lista de alarmas, con su número: para quitarla, saltarse unos días sin quitarla («hoy ya me he levantado», «mañana no me despiertes», «en vacaciones no»), deshacer un salto, cambiarle la hora o los días, pausarla o pararla, «change_alarm» con ese número (nunca la quites para ponerla de nuevo); si no está claro cuál, usa «ask».
 - «¿Cuánto le queda (a la pasta)?»: contesta con esa lista, sin herramientas.
 - «Otro de 5 minutos» es uno nuevo (nombre vacío), no el que ya hay de 5 minutos; «vuelve a empezar el de la pasta» sí usa su nombre.
 - Haz solo lo que pide la orden de ahora: los temporizadores de órdenes anteriores ya se pusieron. Uno que ya sonó o se quitó no se vuelve a poner si no lo pide otra vez.
@@ -2869,6 +2871,7 @@ export async function runVoiceCommand(
 			tools: available
 		});
 
+	const availableNames = new Set(available.map((t) => t.function.name));
 	for (let round = 0; round < MAX_ROUNDS; round++) {
 		const asked = performance.now();
 		let answer: Awaited<ReturnType<typeof chatWithTools>>;
@@ -2896,10 +2899,21 @@ export async function runVoiceCommand(
 			completion: answer.usage?.completion_tokens ?? 0,
 			tools: answer.toolCalls.map((c) => c.function.name)
 		});
+		// Its calls written as text (Haiku 5.5 without `tool_choice`, 2026-12-04): made, as if called.
+		if (!answer.toolCalls.length) {
+			const leaked = leakedCalls(answer.content, availableNames);
+			if (leaked.length) {
+				answer = { ...answer, content: null, toolCalls: leaked };
+				// In the log, told apart from a real call.
+				timing.rounds.at(-1)!.tools = leaked.map((c) => `${c.function.name} (escrita)`);
+			}
+		}
 		// Text instead of its `answer` (a model that ignores `required`, or asked without it, as
-		// Haiku 5.5 since 2026-10-29): said, and awaited only if it asks with a «?».
-		if (!answer.toolCalls.length)
-			return reply(answer.content ?? 'Hecho.', answer.content?.includes('?') ?? false);
+		// Haiku 5.5 since 2026-10-29): said without tags, and awaited only if it asks with a «?».
+		if (!answer.toolCalls.length) {
+			const text = withoutTags(answer.content ?? '') || 'Hecho.';
+			return reply(text, text.includes('?'));
+		}
 		const calls = answer.toolCalls.filter((c) => !noteUsedLearned(c, outcome));
 		// A question to think about: the conversation's model answers it, and that is the reply. If
 		// it cannot, this one is told so, and answers itself.
