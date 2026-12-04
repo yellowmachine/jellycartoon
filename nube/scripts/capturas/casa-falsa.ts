@@ -129,6 +129,9 @@ Bun.serve({
 				return json({ tracks: all.slice(0, 10) });
 			case '/api/v1/musica/pase':
 				return json({ base: `${origin}/pase`, images: `${origin}/pase`, expires: later() });
+			// Where long audios were left (track-progress): none, and saving one changes nothing.
+			case '/api/v1/musica/progreso':
+				return json(request.method === 'POST' ? { ok: true } : { progress: {} });
 			case '/api/v1/musica/dj':
 				return json({ enabled: false, voices: false, presets: [] });
 		}
@@ -136,7 +139,12 @@ Bun.serve({
 		if (list) {
 			const found = lists.find((l) => l.id === Number(list[1]));
 			if (found)
-				return json({ playlist: { ...found, items: found.tracks.map((track) => ({ track })) } });
+				return json({
+					playlist: {
+						...found,
+						items: found.tracks.map((track, i) => ({ itemId: found.id * 1000 + i, track }))
+					}
+				});
 		}
 		const album = pathname.match(/^\/api\/v1\/musica\/albumes\/(\d+)$/);
 		if (album) {

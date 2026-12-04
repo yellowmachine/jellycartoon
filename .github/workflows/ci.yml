@@ -99,6 +99,13 @@ jobs:
             exit 1
           fi
 
+      # Every page opened in a browser (scripts/pruebas/paginas.ts), on the build above: a throwaway
+      # Seilide in Docker with the example family, and the runner's own Chrome.
+      - name: Pages
+        run: bun run test:paginas
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+
   # The documentation (docs/, #380): that its image still builds, with its links, before it reaches
   # main. As docs-image.yml builds it, from docs/ alone: inside the repository without the house's
   # dependencies, Rolldown also reads the house's tsconfig and fails on its $app/tsconfig (even with

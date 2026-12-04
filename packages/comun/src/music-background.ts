@@ -103,24 +103,29 @@ export function palette(colors: Hsl[]): Palette {
 
 const covers = new Map<string, Promise<Palette | null>>();
 
-/** The palette of a cover image (same origin), worked out once per address. */
+/**
+ * The palette of a cover image, worked out once per address. Asked with CORS: in Seilide the
+ * house's covers come from the house's own address (its media API answers `*`), and without it the
+ * canvas is tainted and cannot be read. Unreadable all the same, no palette.
+ */
 export function coverPalette(url: string): Promise<Palette | null> {
 	let found = covers.get(url);
 	if (!found) {
 		found = (async () => {
 			const img = new Image();
+			img.crossOrigin = 'anonymous';
 			img.src = url;
 			try {
 				await img.decode();
+				// A few hundred pixels say enough of its colours.
+				const canvas = document.createElement('canvas');
+				canvas.width = canvas.height = 24;
+				const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+				ctx.drawImage(img, 0, 0, 24, 24);
+				return palette(mainColors(ctx.getImageData(0, 0, 24, 24).data));
 			} catch {
 				return null;
 			}
-			// A few hundred pixels say enough of its colours.
-			const canvas = document.createElement('canvas');
-			canvas.width = canvas.height = 24;
-			const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-			ctx.drawImage(img, 0, 0, 24, 24);
-			return palette(mainColors(ctx.getImageData(0, 0, 24, 24).data));
 		})();
 		covers.set(url, found);
 	}
