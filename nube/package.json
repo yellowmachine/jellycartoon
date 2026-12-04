@@ -16,6 +16,7 @@
 		"familia": "bun scripts/crear-familia.ts",
 		"capturas": "bun scripts/capturas/capturas.ts",
 		"test:paginas": "bun scripts/pruebas/paginas.ts",
+		"test:recorridos": "bun scripts/pruebas/recorridos.ts",
 		"start": "bun server.js",
 		"test": "bun test --isolate src"
 	},

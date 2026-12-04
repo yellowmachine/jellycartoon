@@ -23,8 +23,8 @@ const CDP_PORT = 9333;
 export const APP = `http://127.0.0.1:${APP_PORT}`;
 export const OWNER_DB = 'postgres://nube:nube@127.0.0.1:5437/nube';
 const APP_DB = 'postgres://nube_app:nube_app@127.0.0.1:5437/nube';
-const EMAIL = 'ana@ejemplo.es';
-const PASSWORD = 'capturas-de-ejemplo-2026';
+export const EMAIL = 'ana@ejemplo.es';
+export const PASSWORD = 'capturas-de-ejemplo-2026';
 /** A phone (390 × 844 CSS px), twice as sharp: 780 px wide images. */
 export const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
 /** A tablet lying down on the wall (the Vista, #525): 1280 × 800 CSS px. */
@@ -91,6 +91,13 @@ async function post(url: string, fields: Record<string, string>, cookie = '') {
 	if (res.status >= 400) throw new Error(`${url} → ${res.status} ${await res.text()}`);
 	return res;
 }
+
+/** The session cookie a response set («name=value»), if any. */
+const sessionOf = (res: Response) =>
+	res.headers
+		.getSetCookie()
+		.map((c) => c.split(';')[0]!)
+		.find((c) => c.includes('session_token'));
 
 type Event = { method: string; params: Record<string, unknown> };
 
@@ -230,10 +237,7 @@ export async function startSeilide({ build = false, noAi = false, admin = false 
 			name: 'Ana',
 			password: PASSWORD
 		});
-		const session = signed.headers
-			.getSetCookie()
-			.map((c) => c.split(';')[0]!)
-			.find((c) => c.includes('session_token'));
+		const session = sessionOf(signed);
 		if (!session) throw new Error('Sin sesión al crear la cuenta');
 		await run(['bun', path.join(CAPTURAS, 'datos.ts'), OWNER_DB, EMAIL]);
 		await post(
@@ -275,16 +279,16 @@ export async function startSeilide({ build = false, noAi = false, admin = false 
 			async () => (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).ok
 		);
 
-		// Its value may end in «=»: only the first one splits.
-		const cut = session.indexOf('=');
-		const [cookieName, cookieValue] = [session.slice(0, cut), session.slice(cut + 1)];
-
 		/**
-		 * A tab of its own, signed in as Ana, dark, on this device, with BEFORE; closed by `done()`.
-		 * One at a time: the app's open event streams hold connections (HTTP/1.1 here).
+		 * A tab of its own, signed in as Ana (or with `cookie`, someone else's session), dark, on this
+		 * device, with BEFORE; closed by `done()`. One at a time: the app's open event streams hold
+		 * connections (HTTP/1.1 here), and the cookie is the browser's, for every tab.
 		 * `listen` is given each event from the start, before anything is opened.
 		 */
-		async function openTab(device = PHONE, listen?: (msg: Event) => void) {
+		async function openTab(device = PHONE, listen?: (msg: Event) => void, cookie = session) {
+			// Its value may end in «=»: only the first one splits.
+			const cut = cookie.indexOf('=');
+			const [cookieName, cookieValue] = [cookie.slice(0, cut), cookie.slice(cut + 1)];
 			const target = await (
 				await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?about:blank`, { method: 'PUT' })
 			).json();
@@ -317,6 +321,13 @@ export async function startSeilide({ build = false, noAi = false, admin = false 
 
 		return {
 			openTab,
+			/** Ana's session, as a cookie («name=value»). */
+			session,
+			/** A form action, as the browser posts it; with `cookie`, as whoever it is. */
+			post: (where: string, fields: Record<string, string>, cookie = session) =>
+				post(APP + where, fields, cookie),
+			/** The session cookie a response set, if any. */
+			sessionOf,
 			/** What Seilide wrote to its error output so far. */
 			errors: () => Bun.file(errLog).text(),
 			fail: () => (failed = true),

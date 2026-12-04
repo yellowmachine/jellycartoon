@@ -99,10 +99,18 @@ jobs:
             exit 1
           fi
 
-      # Every page opened in a browser (scripts/pruebas/paginas.ts), on the build above: a throwaway
-      # Seilide in Docker with the example family, and the runner's own Chrome.
+      # Every page opened in a browser (scripts/pruebas/paginas.ts), as the family's admin and as a
+      # child, on the build above: a throwaway Seilide in Docker with the example family, and the
+      # runner's own Chrome.
       - name: Pages
         run: bun run test:paginas
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+
+      # What a family does most (scripts/pruebas/recorridos.ts): a receipt, an appointment, an
+      # alarm, a plug switched on (a pretend Shelly), each saved and seen again.
+      - name: Flows
+        run: bun run test:recorridos
         env:
           CHROMIUM: /usr/bin/google-chrome
 
