@@ -205,36 +205,38 @@
 				</button>
 			{/if}
 		</div>
-		<ul class="mt-6 grid grid-cols-5 gap-6">
-			{#each chapters as chapter, i (chapter.startSec)}
-				{@const at = Math.floor(chapter.startSec)}
-				<li class="min-w-0">
-					<form method="post" action="?/play" use:enhance={once}>
-						<input type="hidden" name="id" value={film.id} />
-						<input type="hidden" name="at" value={at} />
-						<button class="group tv-card" aria-label="Escena {i + 1}, en {time(at)}">
-							<div class="tv-frame aspect-video">
-								<img
-									src="/api/movie-frame/{film.id}/{sceneFrameAt(
-										chapters,
-										i,
-										film.durationSec!
-									)}?w=480"
-									alt=""
-									class="h-full w-full object-cover"
-									loading="lazy"
-								/>
-							</div>
-							<p class="mt-3 text-lg text-zinc-400 tabular-nums group-focus-visible:text-white">
-								{i + 1} · {time(at)}
-							</p>
-							{#if showNames && named[i]}
-								<p class="line-clamp-2 text-lg leading-snug">{named[i]}</p>
-							{/if}
-						</button>
-					</form>
-				</li>
-			{/each}
-		</ul>
+		<div class="mt-6">
+			<ul class="tv-row *:w-[20rem]">
+				{#each chapters as chapter, i (chapter.startSec)}
+					{@const at = Math.floor(chapter.startSec)}
+					<li>
+						<form method="post" action="?/play" use:enhance={once}>
+							<input type="hidden" name="id" value={film.id} />
+							<input type="hidden" name="at" value={at} />
+							<button class="group tv-card" aria-label="Escena {i + 1}, en {time(at)}">
+								<div class="tv-frame aspect-video">
+									<img
+										src="/api/movie-frame/{film.id}/{sceneFrameAt(
+											chapters,
+											i,
+											film.durationSec!
+										)}?w=480"
+										alt=""
+										class="h-full w-full object-cover"
+										loading="lazy"
+									/>
+								</div>
+								<p class="mt-3 text-lg text-zinc-400 tabular-nums group-focus-visible:text-white">
+									{i + 1} · {time(at)}
+								</p>
+								{#if showNames && named[i]}
+									<p class="line-clamp-2 text-lg leading-snug">{named[i]}</p>
+								{/if}
+							</button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		</div>
 	</section>
 {/if}

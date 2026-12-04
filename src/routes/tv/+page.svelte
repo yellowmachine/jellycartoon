@@ -299,7 +299,7 @@
 				>
 			</div>
 		{/if}
-		<div class="flex flex-wrap gap-8">
+		<div class="tv-row">
 			{#each data.shortcuts as s (s.id)}
 				{@const on = s.kind === 'radio' && music.radio?.uuid === s.target}
 				{#snippet tile()}
@@ -392,7 +392,7 @@
 	<!-- The first one is the top of the page. -->
 	<section class="mb-12">
 		<h2 class="mb-4 text-3xl font-semibold">También a medias</h2>
-		<div class="grid grid-cols-4 gap-8">
+		<div class="tv-row *:w-[25rem]">
 			{#each data.continueWatching.slice(1) as ep (ep.id)}
 				<TvEpisode
 					id={ep.id}
