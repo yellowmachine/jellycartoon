@@ -21,13 +21,13 @@
 
 <div class="mb-10 flex gap-6">
 	<button
-		class="flex items-center gap-3 rounded-full bg-violet-500 px-8 py-4 text-3xl font-semibold text-zinc-950 transition duration-150 focus-visible:scale-110"
+		class="flex items-center gap-3 rounded-full bg-violet-500 px-8 py-4 text-3xl font-semibold text-zinc-950 transition duration-200 focus-visible:scale-110"
 		onclick={() => play(0)}
 	>
 		<MediaIcon name="play" class="h-8 w-8" /> Reproducir
 	</button>
 	<button
-		class="flex items-center gap-3 rounded-full bg-zinc-800 px-8 py-4 text-3xl font-semibold transition duration-150 focus-visible:scale-110"
+		class="flex items-center gap-3 rounded-full bg-zinc-800 px-8 py-4 text-3xl font-semibold transition duration-200 focus-visible:scale-110"
 		onclick={() => play(Math.floor(Math.random() * tracks.length), true)}
 	>
 		<MediaIcon name="shuffle" class="h-8 w-8" /> Aleatorio
@@ -41,7 +41,7 @@
 			<!-- The one that is on: OK goes to its controls, instead of starting it again. -->
 			<button
 				class={[
-					'flex w-full items-center gap-6 rounded-xl border-2 px-6 py-3 text-left transition duration-150 focus-visible:scale-[1.02]',
+					'flex w-full items-center gap-6 rounded-xl border-2 px-6 py-3 text-left transition duration-200 focus-visible:scale-[1.02]',
 					on
 						? 'border-violet-400 bg-violet-500/15'
 						: 'border-transparent bg-zinc-900/80 focus-visible:border-white/30 focus-visible:bg-zinc-800'

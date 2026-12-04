@@ -17,6 +17,7 @@ import { eq } from 'drizzle-orm';
 import { allowedWhileSettingUp, mustSetUp, SETUP_PATH } from '#lib/server/two-factor.ts';
 import { guardVideoTime } from '#lib/server/kid-time.ts';
 import { startWorker } from '#lib/server/library/worker.ts';
+import { cropOldThumbnails } from '#lib/server/library/thumbnail.ts';
 import { startSubtitles } from '#lib/server/auto-subtitles.ts';
 import { startLabelling } from '#lib/server/episode-labels.ts';
 import { startNightlyScan } from '#lib/server/library/nightly.ts';
@@ -51,6 +52,10 @@ export const init: ServerInit = async () => {
 		await startSubtitles();
 		// Episodes left waiting to be labelled, or half done, by a restart.
 		await startLabelling();
+		// Thumbnails taken before they were cropped: without their black bars, once.
+		void cropOldThumbnails().catch((error) =>
+			log.error('miniaturas', 'Al quitar las bandas negras', { error })
+		);
 	}
 	// Every night, what was added to the folders: converted and subtitled by the morning.
 	startNightlyScan();

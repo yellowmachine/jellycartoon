@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import TvHeader from '#lib/components/TvHeader.svelte';
@@ -35,9 +36,9 @@
 	const time = (seconds: number) => formatDuration(seconds) || '0:00';
 
 	const button =
-		'rounded-2xl px-8 py-5 text-3xl font-semibold transition duration-150 focus-visible:scale-105';
+		'rounded-2xl px-8 py-5 text-3xl font-semibold transition duration-200 focus-visible:scale-105';
 	const small =
-		'rounded-xl bg-zinc-800 px-5 py-3 text-xl transition duration-150 focus-visible:scale-105 focus-visible:bg-zinc-700';
+		'rounded-xl bg-zinc-800 px-5 py-3 text-xl transition duration-200 focus-visible:scale-105 focus-visible:bg-zinc-700';
 
 	/**
 	 * The radio, if it is on, stops. A second OK while the first is on its way is left out; not
@@ -64,7 +65,7 @@
 <TvHeader title={film.title} />
 
 {#if form && 'message' in form}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{form.message}</p>
+	<TvNotice>{form.message}</TvNotice>
 {/if}
 
 <div class="max-w-5xl">
@@ -205,39 +206,38 @@
 				</button>
 			{/if}
 		</div>
-		<ul class="mt-6 grid grid-cols-5 gap-6">
-			{#each chapters as chapter, i (chapter.startSec)}
-				{@const at = Math.floor(chapter.startSec)}
-				<li class="min-w-0">
-					<form method="post" action="?/play" use:enhance={once}>
-						<input type="hidden" name="id" value={film.id} />
-						<input type="hidden" name="at" value={at} />
-						<button
-							class="group block w-full rounded-lg text-left transition-transform duration-150 focus-visible:scale-105"
-							aria-label="Escena {i + 1}, en {time(at)}"
-						>
-							<div class="aspect-video overflow-hidden rounded-lg bg-zinc-800">
-								<img
-									src="/api/movie-frame/{film.id}/{sceneFrameAt(
-										chapters,
-										i,
-										film.durationSec!
-									)}?w=480"
-									alt=""
-									class="h-full w-full object-cover"
-									loading="lazy"
-								/>
-							</div>
-							<p class="mt-2 text-lg text-zinc-400 tabular-nums group-focus-visible:text-amber-400">
-								{i + 1} · {time(at)}
-							</p>
-							{#if showNames && named[i]}
-								<p class="line-clamp-2 text-lg leading-snug">{named[i]}</p>
-							{/if}
-						</button>
-					</form>
-				</li>
-			{/each}
-		</ul>
+		<div class="mt-6">
+			<ul class="tv-row *:w-[20rem]">
+				{#each chapters as chapter, i (chapter.startSec)}
+					{@const at = Math.floor(chapter.startSec)}
+					<li>
+						<form method="post" action="?/play" use:enhance={once}>
+							<input type="hidden" name="id" value={film.id} />
+							<input type="hidden" name="at" value={at} />
+							<button class="group tv-card" aria-label="Escena {i + 1}, en {time(at)}">
+								<div class="tv-frame aspect-video">
+									<img
+										src="/api/movie-frame/{film.id}/{sceneFrameAt(
+											chapters,
+											i,
+											film.durationSec!
+										)}?w=480"
+										alt=""
+										class="h-full w-full object-cover"
+										loading="lazy"
+									/>
+								</div>
+								<p class="mt-3 text-lg text-zinc-400 tabular-nums group-focus-visible:text-white">
+									{i + 1} · {time(at)}
+								</p>
+								{#if showNames && named[i]}
+									<p class="line-clamp-2 text-lg leading-snug">{named[i]}</p>
+								{/if}
+							</button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		</div>
 	</section>
 {/if}

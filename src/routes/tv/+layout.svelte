@@ -1,12 +1,22 @@
 <script lang="ts">
+	import '@fontsource-variable/inter';
 	import { onMount } from 'svelte';
-	import { afterNavigate, goto, invalidateAll, pushState } from '$app/navigation';
+	import {
+		afterNavigate,
+		beforeNavigate,
+		goto,
+		invalidateAll,
+		onNavigate,
+		pushState
+	} from '$app/navigation';
 	import { page } from '$app/state';
 	import MusicBar from 'comun/components/MusicBar.svelte';
 	import TvDebug from '#lib/components/TvDebug.svelte';
 	import TvSalonFailed from '#lib/components/TvSalonFailed.svelte';
 	import TvSnake from '#lib/components/TvSnake.svelte';
 	import TvVoice from '#lib/components/TvVoice.svelte';
+	import TvScreensaver from '#lib/components/TvScreensaver.svelte';
+	import { screensaver } from '#lib/screensaver.svelte.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 	import { CODE } from '#lib/snake.ts';
 	import { stillThere } from '#lib/still-there.svelte.ts';
@@ -80,6 +90,8 @@
 
 	function gamepadPress(what: Press) {
 		stillThere.someoneThere();
+		// The press that takes the screensaver away does nothing else.
+		if (screensaver.touch()) return;
 		if (page.state.snake) {
 			const key = SNAKE_KEYS[what];
 			if (key) dispatchEvent(new KeyboardEvent('keydown', { key }));
@@ -101,15 +113,48 @@
 			e.target.scrollIntoView({ block: 'center' });
 	}
 
-	// The remote needs something with the focus to start from: the first tile, or the one the page
-	// marks.
-	afterNavigate(() =>
+	/** What the remote moves between, but what is playing, in the header: it is reached going up. */
+	const FOCUSABLE = ':is(a, button):not(header *)';
+	const pageKey = (url: URL) => url.pathname + url.search;
+
+	/**
+	 * Back to the card it came from, as a TV does: which one had the focus on each page, by its
+	 * place among the page's, for the remote's Back.
+	 */
+	const lastFocused = new Map<string, number>();
+	beforeNavigate(({ from }) => {
+		if (!from || !main) return;
+		const i = [...main.querySelectorAll(FOCUSABLE)].indexOf(document.activeElement as Element);
+		if (i >= 0) lastFocused.set(pageKey(from.url), i);
+	});
+
+	// The remote needs something with the focus to start from: going back, the card it left; else
+	// the one the page marks, or the first.
+	afterNavigate(({ type, to }) => {
+		if (!main) return;
+		const all = main.querySelectorAll<HTMLElement>(FOCUSABLE);
+		const back = type === 'popstate' && to ? lastFocused.get(pageKey(to.url)) : undefined;
 		(
-			main?.querySelector<HTMLElement>('[data-focus]') ??
-			// Not what is playing, in the header: it is reached going up.
-			main?.querySelector<HTMLElement>(':is(a, button):not(header *)')
-		)?.focus()
-	);
+			(back !== undefined ? all[back] : undefined) ??
+			main.querySelector<HTMLElement>('[data-focus]') ??
+			all[0]
+		)?.focus();
+	});
+
+	/**
+	 * From one page of the TV view to another, the old one fading into the new instead of a jump
+	 * (the View Transitions API; layout.css has how). Not with reduced motion, nor out of /tv.
+	 */
+	onNavigate((navigation) => {
+		if (!document.startViewTransition || !navigation.to?.url.pathname.startsWith('/tv')) return;
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		return new Promise((resolve) => {
+			document.startViewTransition(async () => {
+				resolve();
+				await navigation.complete;
+			});
+		});
+	});
 
 	// A shortcut's window (#327) open before a reload of the TV view: its time goes on counting.
 	onMount(() => tvShortcutWindow.recover());
@@ -119,23 +164,28 @@
 <svelte:window onfocus={() => invalidateAll()} onkeydown={remoteKey} />
 <svelte:document onfocusin={centerFocus} />
 
-<main bind:this={main} class="min-h-screen px-12 py-10 text-2xl">
-	{@render children()}
-</main>
+<!-- `tv`: its typeface and its focus (layout.css), also for what comes over the page. -->
+<div class="tv">
+	<main bind:this={main} class="min-h-screen px-12 py-10 text-2xl">
+		{@render children()}
+	</main>
 
-{#if page.data.salon}
-	<TvSalonFailed />
-{/if}
+	{#if page.data.salon}
+		<TvSalonFailed />
+	{/if}
 
-{#if page.data.voice}
-	<TvVoice {salon} />
-{/if}
+	{#if page.data.voice}
+		<TvVoice {salon} />
+	{/if}
 
-<TvDebug />
+	<TvDebug />
 
-{#if page.state.snake}
-	<TvSnake />
-{/if}
+	<TvScreensaver {salon} />
 
-<!-- The music sounds through its <audio>; its bar is for the whole app, not for the TV. -->
-<div class="hidden"><MusicBar /></div>
+	{#if page.state.snake}
+		<TvSnake />
+	{/if}
+
+	<!-- The music sounds through its <audio>; its bar is for the whole app, not for the TV. -->
+	<div class="hidden"><MusicBar /></div>
+</div>

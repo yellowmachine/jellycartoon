@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { enhance } from '$app/forms';
 	import { channelWash } from 'comun/channels.ts';
 	import TvHeader from '#lib/components/TvHeader.svelte';
@@ -17,7 +18,7 @@
 <TvHeader title="Canales" />
 
 {#if form && 'message' in form}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{form.message}</p>
+	<TvNotice>{form.message}</TvNotice>
 {/if}
 
 <div class="grid grid-cols-2 gap-8">
@@ -36,7 +37,7 @@
 		>
 			<input type="hidden" name="id" value={channel.id} />
 			<button
-				class="flex h-40 w-full flex-col justify-center rounded-2xl border-2 border-white/10 bg-zinc-900 px-8 text-left transition duration-150 focus-visible:scale-105 focus-visible:border-orange-400 focus-visible:bg-zinc-800"
+				class="flex h-40 w-full flex-col justify-center rounded-2xl border-2 border-white/10 bg-zinc-900 px-8 text-left transition duration-200 focus-visible:scale-105 focus-visible:border-orange-400 focus-visible:bg-zinc-800"
 				style:background-image={channelWash(channel)}
 				disabled={loading !== null}
 			>

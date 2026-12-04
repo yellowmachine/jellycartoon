@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import { music } from 'comun/music-player.svelte.ts';
@@ -33,7 +34,7 @@
 <TvHeader title="Radio" />
 
 {#if musicTarget.error}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{musicTarget.error}</p>
+	<TvNotice>{musicTarget.error}</TvNotice>
 {/if}
 
 {#each languages as language (language.code)}
@@ -45,7 +46,7 @@
 				{@const on = music.radio?.uuid === station.uuid}
 				<button
 					class={[
-						'flex items-center gap-5 rounded-2xl border-2 p-5 text-left transition duration-150 focus-visible:scale-105',
+						'flex items-center gap-5 rounded-2xl border-2 p-5 text-left transition duration-200 focus-visible:scale-105',
 						on
 							? 'border-emerald-400 bg-emerald-500/15'
 							: 'border-white/10 bg-zinc-900 focus-visible:bg-zinc-800'

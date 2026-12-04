@@ -1,9 +1,13 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { enhance } from '$app/forms';
 	import TvEpisode from '#lib/components/TvEpisode.svelte';
 	import FridgeBoard from 'comun/components/FridgeBoard.svelte';
 	import type { FridgeState } from 'comun/fridge.ts';
 	import TvHeader from '#lib/components/TvHeader.svelte';
+	import TvHero from '#lib/components/TvHero.svelte';
+	import TvPoster from '#lib/components/TvPoster.svelte';
+	import { cleanEpisodeTitle, episodeLabel } from '#lib/episode-label.ts';
 	import { avatar } from 'comun/avatars.ts';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { coverUrl } from 'comun/music.ts';
@@ -93,94 +97,104 @@
 	}
 
 	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-	const sections = $derived([
-		{
-			href: '/tv/series',
-			icon: 'series' as const,
-			label: 'Series',
-			count: plural(data.counts.series, 'serie', 'series'),
-			images: data.mosaic.series.map(thumbUrl),
-			logos: false,
-			text: 'text-sky-300',
-			tone: 'from-sky-500/45 via-indigo-600/25'
-		},
-		...(data.counts.films !== null
-			? [
-					{
-						href: '/tv/cine',
-						icon: 'cine' as const,
-						label: 'Cine',
-						count: plural(data.counts.films, 'película', 'películas'),
-						images: data.mosaic.films.map((id) => `/api/movie-thumb/${id}`),
-						logos: false,
-						text: 'text-rose-300',
-						tone: 'from-rose-500/45 via-orange-600/25'
-					}
-				]
-			: []),
-		{
-			href: '/tv/canales',
-			icon: 'canales' as const,
-			label: 'Canales',
-			count: plural(data.counts.channels, 'canal', 'canales'),
-			images: [],
-			logos: false,
-			text: 'text-orange-300',
-			tone: 'from-orange-500/45 via-amber-600/25'
-		},
-		{
-			href: '/tv/radio',
-			icon: 'radio' as const,
-			label: 'Radio',
-			count: plural(data.counts.stations, 'emisora', 'emisoras'),
-			images: data.mosaic.stations,
-			logos: true,
-			text: 'text-emerald-300',
-			tone: 'from-emerald-500/45 via-teal-600/25'
-		},
-		...(data.counts.podcasts !== null
-			? [
-					{
-						href: '/tv/podcasts',
-						icon: 'podcasts' as const,
-						label: 'Podcasts',
-						count: plural(data.counts.podcasts, 'podcast', 'podcasts'),
-						images: data.mosaic.podcasts,
-						logos: false,
-						text: 'text-amber-300',
-						tone: 'from-amber-500/45 via-yellow-600/25'
-					}
-				]
-			: []),
-		...(data.counts.albums !== null
-			? [
-					{
-						href: '/tv/musica',
-						icon: 'musica' as const,
-						label: 'Música',
-						count: plural(data.counts.albums, 'álbum', 'álbumes'),
-						images: data.mosaic.albums.map(coverUrl),
-						logos: false,
-						text: 'text-violet-300',
-						tone: 'from-violet-500/45 via-fuchsia-600/25'
-					}
-				]
-			: []),
-		...(data.counts.games !== null
-			? [
-					{
-						href: '/tv/juegos',
-						icon: 'juegos' as const,
-						label: 'Juegos',
-						count: plural(data.counts.games, 'juego', 'juegos'),
-						images: [],
-						logos: false,
-						text: 'text-lime-300',
-						tone: 'from-lime-500/45 via-green-600/25'
-					}
-				]
-			: [])
-	]);
+	/** Only what has something inside: an empty section is a press away for nothing. */
+	const sections = $derived(
+		[
+			{
+				href: '/tv/series',
+				icon: 'series' as const,
+				label: 'Series',
+				n: data.counts.series,
+				count: plural(data.counts.series, 'serie', 'series'),
+				images: data.mosaic.series.map(thumbUrl),
+				logos: false,
+				text: 'text-sky-300',
+				tone: 'from-sky-500/45 via-indigo-600/25'
+			},
+			...(data.counts.films !== null
+				? [
+						{
+							href: '/tv/cine',
+							icon: 'cine' as const,
+							label: 'Cine',
+							n: data.counts.films,
+							count: plural(data.counts.films, 'película', 'películas'),
+							images: data.mosaic.films.map((id) => `/api/movie-thumb/${id}`),
+							logos: false,
+							text: 'text-rose-300',
+							tone: 'from-rose-500/45 via-orange-600/25'
+						}
+					]
+				: []),
+			{
+				href: '/tv/canales',
+				icon: 'canales' as const,
+				label: 'Canales',
+				n: data.counts.channels,
+				count: plural(data.counts.channels, 'canal', 'canales'),
+				images: [],
+				logos: false,
+				text: 'text-orange-300',
+				tone: 'from-orange-500/45 via-amber-600/25'
+			},
+			{
+				href: '/tv/radio',
+				icon: 'radio' as const,
+				label: 'Radio',
+				n: data.counts.stations,
+				count: plural(data.counts.stations, 'emisora', 'emisoras'),
+				images: data.mosaic.stations,
+				logos: true,
+				text: 'text-emerald-300',
+				tone: 'from-emerald-500/45 via-teal-600/25'
+			},
+			...(data.counts.podcasts !== null
+				? [
+						{
+							href: '/tv/podcasts',
+							icon: 'podcasts' as const,
+							label: 'Podcasts',
+							n: data.counts.podcasts,
+							count: plural(data.counts.podcasts, 'podcast', 'podcasts'),
+							images: data.mosaic.podcasts,
+							logos: false,
+							text: 'text-amber-300',
+							tone: 'from-amber-500/45 via-yellow-600/25'
+						}
+					]
+				: []),
+			...(data.counts.albums !== null
+				? [
+						{
+							href: '/tv/musica',
+							icon: 'musica' as const,
+							label: 'Música',
+							n: data.counts.albums,
+							count: plural(data.counts.albums, 'álbum', 'álbumes'),
+							images: data.mosaic.albums.map(coverUrl),
+							logos: false,
+							text: 'text-violet-300',
+							tone: 'from-violet-500/45 via-fuchsia-600/25'
+						}
+					]
+				: []),
+			...(data.counts.games !== null
+				? [
+						{
+							href: '/tv/juegos',
+							icon: 'juegos' as const,
+							label: 'Juegos',
+							n: data.counts.games,
+							count: plural(data.counts.games, 'juego', 'juegos'),
+							images: [],
+							logos: false,
+							text: 'text-lime-300',
+							tone: 'from-lime-500/45 via-green-600/25'
+						}
+					]
+				: [])
+		].filter((s) => s.n > 0)
+	);
 </script>
 
 <TvHeader />
@@ -201,7 +215,11 @@
 {/if}
 
 {#if form && 'message' in form}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{form.message}</p>
+	<TvNotice>{form.message}</TvNotice>
+{/if}
+
+{#if data.continueWatching.length}
+	<TvHero ep={data.continueWatching[0]} />
 {/if}
 
 <!-- As many columns as sections: without films or music, fewer and wider ones, and no gap. -->
@@ -213,7 +231,7 @@
 		<a
 			href={s.href}
 			class={[
-				'group relative flex h-64 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-8 shadow-lg transition duration-200 focus-visible:scale-105 focus-visible:border-white/30 focus-visible:shadow-2xl',
+				'group relative flex h-56 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-8 shadow-lg transition duration-200 focus-visible:scale-105 focus-visible:border-white/30 focus-visible:shadow-2xl',
 				s.text
 			]}
 		>
@@ -243,7 +261,13 @@
 			></span>
 			<SectionIcon name={s.icon} class="relative h-20 w-20 drop-shadow-lg" />
 			<span class="relative">
-				<span class="block text-5xl font-bold text-white drop-shadow-lg">{s.label}</span>
+				<!-- Seven across leave a narrow tile: a smaller name, so «Podcasts» fits. -->
+				<span
+					class={[
+						'block font-bold text-white drop-shadow-lg',
+						sections.length > 5 ? 'text-4xl' : 'text-5xl'
+					]}>{s.label}</span
+				>
 				<span class="mt-1 block text-xl text-zinc-200">{s.count}</span>
 			</span>
 		</a>
@@ -256,15 +280,15 @@
 	<section class="mb-12">
 		<h2 class="mb-4 text-3xl font-semibold">Accesos directos</h2>
 		{#if tvShortcutWindow.problem}
-			<p class="mb-4 rounded-lg bg-red-950 p-4 text-red-200">{tvShortcutWindow.problem}</p>
+			<TvNotice class="mb-4">{tvShortcutWindow.problem}</TvNotice>
 		{/if}
 		{#if musicTarget.error}
-			<p class="mb-4 rounded-lg bg-red-950 p-4 text-red-200">{musicTarget.error}</p>
+			<TvNotice class="mb-4">{musicTarget.error}</TvNotice>
 		{/if}
 		{#if started}
-			<p class={['mb-4 text-2xl', started.failed ? 'text-red-300' : 'text-sky-300']} role="status">
+			<TvNotice tone={started.failed ? 'error' : 'info'} class="mb-4">
 				{started.text}
-			</p>
+			</TvNotice>
 		{/if}
 		{#if tvShortcutWindow.open}
 			<div class="mb-4 flex items-center gap-6 rounded-2xl border border-white/10 bg-zinc-900 p-5">
@@ -278,7 +302,7 @@
 				>
 			</div>
 		{/if}
-		<div class="flex flex-wrap gap-8">
+		<div class="tv-row">
 			{#each data.shortcuts as s (s.id)}
 				{@const on = s.kind === 'radio' && music.radio?.uuid === s.target}
 				{#snippet tile()}
@@ -356,29 +380,69 @@
 			<img
 				src={thumbUrl(data.today.next.id)}
 				alt=""
-				class="aspect-video w-64 shrink-0 rounded-lg object-cover"
+				class="aspect-video w-64 shrink-0 rounded-xl object-cover"
 			/>
 			<span class="min-w-0">
 				<span class="block text-3xl font-semibold text-amber-400">Programación de hoy</span>
-				<span class="block truncate">{data.today.next.seriesTitle} · {data.today.next.title}</span>
+				<span class="block truncate"
+					>{[data.today.next.seriesTitle, cleanEpisodeTitle(data.today.next.title)]
+						.filter(Boolean)
+						.join(' · ')}</span
+				>
 				<span class="block text-xl text-zinc-400">Quedan {data.today.pending}</span>
 			</span>
 		</button>
 	</form>
 {/if}
 
-{#if data.continueWatching.length}
+{#if data.continueWatching.length > 1}
+	<!-- The first one is the top of the page. -->
 	<section class="mb-12">
-		<h2 class="mb-4 text-3xl font-semibold">Seguir viendo</h2>
-		<div class="grid grid-cols-4 gap-8">
-			{#each data.continueWatching as ep (ep.id)}
+		<h2 class="mb-4 text-3xl font-semibold">También a medias</h2>
+		<div class="tv-row *:w-[25rem]">
+			{#each data.continueWatching.slice(1) as ep (ep.id)}
 				<TvEpisode
 					id={ep.id}
 					heading={ep.seriesTitle}
-					detail="T{ep.season} E{ep.number} · {ep.title}"
+					detail={episodeLabel(ep)}
 					positionSec={ep.positionSec}
 					durationSec={ep.durationSec}
 				/>
+			{/each}
+		</div>
+	</section>
+{/if}
+
+{#if data.seriesRow.length}
+	<!-- To choose without going into Series: the one with the newest episode first. -->
+	<section class="mb-12">
+		<h2 class="mb-4 text-3xl font-semibold">Series</h2>
+		<div class="tv-row *:w-[22rem]">
+			{#each data.seriesRow as s (s.id)}
+				<a href="/tv/series/{s.id}" class="tv-card">
+					<TvPoster
+						src={s.cover ? thumbUrl(s.cover) : null}
+						heading={s.title}
+						detail={plural(s.ready, 'capítulo', 'capítulos')}
+					/>
+				</a>
+			{/each}
+		</div>
+	</section>
+{/if}
+
+{#if data.filmsRow.length}
+	<section class="mb-12">
+		<h2 class="mb-4 text-3xl font-semibold">Películas</h2>
+		<div class="tv-row *:w-[22rem]">
+			{#each data.filmsRow as film (film.id)}
+				<a href="/tv/cine/{film.id}" class="tv-card">
+					<TvPoster
+						src="/api/movie-thumb/{film.id}"
+						heading={film.title}
+						detail={film.year ? String(film.year) : null}
+					/>
+				</a>
 			{/each}
 		</div>
 	</section>

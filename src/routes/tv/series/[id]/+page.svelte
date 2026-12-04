@@ -1,8 +1,10 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import TvEpisode from '#lib/components/TvEpisode.svelte';
 	import TvEpisodeMenu from '#lib/components/TvEpisodeMenu.svelte';
 	import { pushState } from '$app/navigation';
 	import TvHeader from '#lib/components/TvHeader.svelte';
+	import { episodeLabel } from '#lib/episode-label.ts';
 	import Backdrop from 'comun/components/Backdrop.svelte';
 	import { backdropUrl } from '#lib/backdrop.svelte.ts';
 	import { page } from '$app/state';
@@ -74,7 +76,7 @@
 <TvHeader title={data.title} />
 
 {#if form && 'message' in form}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{form.message}</p>
+	<TvNotice>{form.message}</TvNotice>
 {/if}
 
 <!-- «Seguir» small on the left, the card on the right; watched to the end, the card alone. -->
@@ -87,7 +89,7 @@
 				</p>
 				<TvEpisode
 					id={data.next.id}
-					heading="T{data.next.season} E{data.next.number} · {data.next.title}"
+					heading={episodeLabel(data.next)}
 					detail={formatDuration(data.next.durationSec)}
 					positionSec={data.next.positionSec}
 					durationSec={data.next.durationSec}
@@ -119,7 +121,7 @@
 			{#each seasons as s (s)}
 				<button
 					class={[
-						'rounded-full px-5 py-2 text-xl font-semibold transition duration-150 focus-visible:scale-110',
+						'rounded-full px-5 py-2 text-xl font-semibold transition duration-200 focus-visible:scale-110',
 						s === season ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-200'
 					]}
 					aria-pressed={s === season}
@@ -134,7 +136,7 @@
 	{#each data.episodes.filter((e) => e.season === season) as ep (ep.id)}
 		<TvEpisode
 			id={ep.id}
-			heading="E{ep.number} · {ep.title}"
+			heading={episodeLabel(ep, { season: false })}
 			detail={formatDuration(ep.durationSec)}
 			positionSec={ep.positionSec}
 			durationSec={ep.durationSec}
@@ -147,9 +149,9 @@
 {#if menuFor}
 	<TvEpisodeMenu
 		id={menuFor.id}
-		heading="{menuFor.season === 0
-			? 'Extras'
-			: `T${menuFor.season}`} E{menuFor.number} · {menuFor.title}"
+		heading={menuFor.season === 0
+			? `Extras ${episodeLabel(menuFor, { season: false })}`
+			: episodeLabel(menuFor)}
 		started={Boolean(menuFor.positionSec)}
 		completed={Boolean(menuFor.completed)}
 		upTo={anyBefore(menuFor)}
