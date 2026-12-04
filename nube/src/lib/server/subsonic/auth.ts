@@ -19,7 +19,8 @@ export interface AppUser {
 }
 
 export interface AuthDeps {
-	db: AnyDb;
+	/** Better Auth's role (#682): who an email is, before knowing who asks. */
+	authDb: AnyDb;
 	withFamily: <T>(userId: string, fn: (tx: AnyDb, m: Membership) => Promise<T>) => Promise<T>;
 	asUser: <T>(userId: string, fn: (tx: AnyDb) => Promise<T>) => Promise<T>;
 	secrets: {
@@ -28,7 +29,7 @@ export interface AuthDeps {
 	};
 }
 
-export function appPasswords({ db, withFamily, asUser, secrets }: AuthDeps) {
+export function appPasswords({ authDb, withFamily, asUser, secrets }: AuthDeps) {
 	/** The person's family, if they may listen here: not a child's account, nor without family. */
 	async function familyOf(userId: string) {
 		try {
@@ -63,7 +64,7 @@ export function appPasswords({ db, withFamily, asUser, secrets }: AuthDeps) {
 		async userOf(params: URLSearchParams): Promise<AppUser | null> {
 			const email = params.get('u')?.trim().toLowerCase();
 			if (!email) return null;
-			const [row] = await db
+			const [row] = await authDb
 				.select({ id: user.id, name: user.name, email: user.email })
 				.from(user)
 				.where(eq(sql`lower(${user.email})`, email));

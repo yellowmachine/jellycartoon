@@ -194,6 +194,7 @@ export const load: PageServerLoad = async ({ locals, request, cookies, url }) =>
 		stillThere:
 			withHouse && membership.role !== 'peque'
 				? stillThereSettings(
+						k,
 						{ id: locals.user!.id, email: locals.user!.email },
 						kids.map((kid) => kid.id)
 					)
@@ -558,7 +559,7 @@ export const actions: Actions = {
 				const k = await kitchenOf(locals.user!.id);
 				if (!(await familyKids(k)).some((kid) => kid.id === kidId))
 					return fail(400, { askAfterProblem: 'Ese peque no está', kidId });
-				await setKidAskAfter(kidId, after);
+				await setKidAskAfter(k, kidId, after);
 			} else {
 				const peque = await withFamily(locals.user!.id, async (_, m) => m.role === 'peque');
 				if (peque) return fail(403, { askAfterProblem: 'Solo adultos', kidId });

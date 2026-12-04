@@ -1,6 +1,6 @@
 import type { Tool } from '#lib/server/openrouter.ts';
 import { auth } from '#lib/server/auth.ts';
-import { db } from '#lib/server/db/index.ts';
+import { authDb } from '#lib/server/db/index.ts';
 import { user } from '#lib/server/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { sendSessionsClosed } from '#lib/server/emails.ts';
@@ -77,7 +77,11 @@ export async function closeSessionsByVoice(
 	}
 	asked.delete(satellite.id);
 	await closeAllSessions(person.userId);
-	const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, person.userId));
+	// Better Auth's role (#682): an account's email, as the one that just closed its sessions.
+	const [row] = await authDb
+		.select({ email: user.email })
+		.from(user)
+		.where(eq(user.id, person.userId));
 	if (row)
 		void sendSessionsClosed(row.email, satellite.name).catch((e) =>
 			console.error('[cuentas] No se pudo avisar de las sesiones cerradas', e)

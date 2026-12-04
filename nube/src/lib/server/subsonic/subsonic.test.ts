@@ -55,7 +55,7 @@ const plain = {
 	decrypt: (value: string) => value.replace('cerrado:', '')
 };
 const apps = appPasswords({
-	db,
+	authDb: db,
 	withFamily,
 	asUser,
 	secrets: userSecrets({ asUser, kms: null, plain })
