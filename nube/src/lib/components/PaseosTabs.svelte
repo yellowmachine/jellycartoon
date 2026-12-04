@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TabIcon from '#lib/components/TabIcon.svelte';
 	/** Paseos' sources (#593): the walks recorded here, and what OwnTracks sends from the phone. */
 	let { current }: { current: 'app' | 'owntracks' } = $props();
 
@@ -15,11 +16,11 @@
 			href={t.href}
 			aria-current={t.id === current ? 'page' : undefined}
 			class={[
-				'shrink-0 border-b-2 px-4 py-2 text-sm',
+				'flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2 text-sm',
 				t.id === current
 					? 'border-amber-500 font-semibold text-white'
 					: 'border-transparent text-zinc-400 hover:text-white'
-			]}>{t.label}</a
+			]}><TabIcon href={t.href} />{t.label}</a
 		>
 	{/each}
 </nav>

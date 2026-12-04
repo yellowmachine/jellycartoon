@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TabIcon from '#lib/components/TabIcon.svelte';
 	import { onMount } from 'svelte';
 
 	/**
@@ -42,7 +43,7 @@ scrollbar appear (overflow-x-auto scrolls up and down too). -->
 					? 'border-amber-500 font-semibold text-white'
 					: 'border-transparent text-zinc-400 hover:text-white'
 			]}
-			>{t.label}{#if t.id === 'alarmas' && ringing}<span
+			><TabIcon href={t.href} />{t.label}{#if t.id === 'alarmas' && ringing}<span
 					class="h-2 w-2 rounded-full bg-amber-400"
 					title="Sonando"
 				></span>{/if}</a

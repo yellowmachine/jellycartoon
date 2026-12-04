@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import { music } from 'comun/music-player.svelte.ts';
 	import { musicTarget } from 'comun/music-target.svelte.ts';
 	import { COUNTRIES, headlineAgo } from 'comun/radio.ts';
@@ -84,7 +85,13 @@
 			: 'border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
 	]}
 >
-	{connecting ? 'Conectando…' : playing ? '⏸ Pausar' : `▶ Poner ${station.name}`}
+	{#if connecting}
+		Conectando…
+	{:else if playing}
+		<MediaIcon name="pause" class="h-5 w-5" />Pausar
+	{:else}
+		<MediaIcon name="play" class="h-5 w-5" />Poner {station.name}
+	{/if}
 </button>
 {#if musicTarget.error}
 	<p class="mb-2 text-sm text-red-400">{musicTarget.error}</p>

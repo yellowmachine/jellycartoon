@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TabIcon from '#lib/components/TabIcon.svelte';
 	import { page } from '$app/state';
 
 	/** Preguntar's tabs (#505): the chat, the summary and the reports made from the chat. Links: «back» works. */
@@ -17,12 +18,12 @@
 		<a
 			href={t.href}
 			class={[
-				'shrink-0 border-b-2 px-1 pb-2 text-sm',
+				'flex shrink-0 items-center gap-1.5 border-b-2 px-1 pb-2 text-sm',
 				t.href === current
 					? 'border-amber-500 text-white'
 					: 'border-transparent text-zinc-400 hover:text-white'
 			]}
-			aria-current={t.href === current ? 'page' : undefined}>{t.label}</a
+			aria-current={t.href === current ? 'page' : undefined}><TabIcon href={t.href} />{t.label}</a
 		>
 	{/each}
 </nav>

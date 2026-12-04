@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import MusicBackground from 'comun/components/MusicBackground.svelte';
+	import TabIcon from '#lib/components/TabIcon.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -23,7 +24,7 @@
 	const onQueue = $derived(page.url.pathname.startsWith('/musica/cola'));
 	const onAlbums = $derived(!onLists && !onFolders && !onQueue);
 	const tab = (selected: boolean) => [
-		'border-b-2 px-1 pb-2 text-sm',
+		'flex shrink-0 items-center gap-1.5 border-b-2 px-1 pb-2 text-sm',
 		selected ? 'border-amber-500 text-white' : 'border-transparent text-zinc-400 hover:text-white'
 	];
 </script>
@@ -32,16 +33,21 @@
 <MusicBackground snapcast={false} />
 
 <!-- Tabs that are links: each view has its own address, and «back» works. -->
-<nav class="mb-6 flex gap-6 border-b border-zinc-800">
-	<a href={base} class={tab(onAlbums)} aria-current={onAlbums ? 'page' : undefined}>Álbumes</a>
+<!-- Sideways on a phone, with their icons: a line that is a shadow, as AgendaTabs. -->
+<nav class="mb-6 flex gap-6 overflow-x-auto shadow-[inset_0_-1px_0] shadow-zinc-800">
+	<a href={base} class={tab(onAlbums)} aria-current={onAlbums ? 'page' : undefined}
+		><TabIcon href={base} />Álbumes</a
+	>
 	<a href="/musica/listas" class={tab(onLists)} aria-current={onLists ? 'page' : undefined}
-		>Listas</a
+		><TabIcon href="/musica/listas" />Listas</a
 	>
 	<!-- The music as it is on disk (or in the bucket), with what has no album (podcasts, talks). -->
 	<a href="{base}/carpetas" class={tab(onFolders)} aria-current={onFolders ? 'page' : undefined}
-		>Carpetas</a
+		><TabIcon href="{base}/carpetas" />Carpetas</a
 	>
-	<a href="/musica/cola" class={tab(onQueue)} aria-current={onQueue ? 'page' : undefined}>Cola</a>
+	<a href="/musica/cola" class={tab(onQueue)} aria-current={onQueue ? 'page' : undefined}
+		><TabIcon href="/musica/cola" />Cola</a
+	>
 </nav>
 
 {#if !own && (data.houseProblem || data.passProblem)}
