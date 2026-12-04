@@ -19,6 +19,7 @@ const withFamily = familyScope(db, { role: 'app_user' });
 
 const asked: { path: string; body?: unknown }[] = [];
 mock.module('#lib/server/house.ts', () => ({
+	houseAsleep: () => false,
 	// The others' (timers, satellites), unused here: a mock is the whole process's.
 	tellHouse: async () => ({ where: '' }),
 	familyHasHouse: async () => true,

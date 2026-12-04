@@ -15,6 +15,7 @@ const house: { path: string; body: { place: string } }[] = [];
 const snapserver: { value: string | null } = { value: null };
 const notices: { title: string; body: string }[] = [];
 mock.module('#lib/server/house.ts', () => ({
+	houseAsleep: () => false,
 	tellHouse: async (_: string, path: string, body: { place: string }) => {
 		house.push({ path, body });
 		return { where: 'toda la casa' };

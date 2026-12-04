@@ -129,8 +129,9 @@ export async function askHouse<T>(
 			signal: AbortSignal.timeout(timeoutMs)
 		});
 	} catch {
-		throw new HouseProblem('La casa no contesta: ¿está encendida, con el túnel conectado?');
+		throw notAnswering(row.familyId);
 	}
+	answering(row.familyId);
 	if (!response.ok) throw new HouseProblem(await problemOf(response), response.status);
 	return response.json() as Promise<T>;
 }
@@ -139,11 +140,37 @@ export class HouseProblem extends Error {
 	/** The house's own answer, when it gave one: a 404 is a house without that API yet. */
 	constructor(
 		message: string,
-		readonly status: number | null = null
+		readonly status: number | null = null,
+		/** It did not answer at all: off, asleep (the salon PC at night) or without its tunnel. */
+		readonly unreachable = false
 	) {
 		super(message);
 	}
 }
+
+const NOT_ANSWERING = 'La casa no contesta: ¿está encendida, con el túnel conectado?';
+
+/**
+ * Families whose house stopped answering: said once in the log when it goes and once when it is
+ * back, not on every request meanwhile (with the salon PC asleep, hundreds a night).
+ */
+const down = new Set<string>();
+
+function notAnswering(familyId: string) {
+	if (!down.has(familyId)) {
+		down.add(familyId);
+		console.warn('[casa] La casa no contesta: no se dirá otra vez hasta que vuelva', { familyId });
+	}
+	return new HouseProblem(NOT_ANSWERING, null, true);
+}
+
+function answering(familyId: string) {
+	if (down.delete(familyId)) console.log('[casa] La casa vuelve a contestar', { familyId });
+}
+
+/** A house that does not answer at all: already in the log (notAnswering), not worth a line more. */
+export const houseAsleep = (problem: unknown) =>
+	problem instanceof HouseProblem && problem.unreachable;
 
 /** Why the house said no: ours for the usual, else its own words («Whisper no contesta»). */
 async function problemOf(response: Response) {
@@ -187,8 +214,9 @@ export async function sendHouse<T>(
 			signal: AbortSignal.timeout(timeoutMs)
 		});
 	} catch {
-		throw new HouseProblem('La casa no contesta: ¿está encendida, con el túnel conectado?');
+		throw notAnswering(row.familyId);
 	}
+	answering(row.familyId);
 	if (!response.ok) throw new HouseProblem(await problemOf(response), response.status);
 	return response.json() as Promise<T>;
 }
@@ -217,7 +245,7 @@ export async function passToHouse(
 	try {
 		return await fetch(`${row.url}/api/v1${path}`, init);
 	} catch {
-		throw new HouseProblem('La casa no contesta: ¿está encendida, con el túnel conectado?');
+		throw new HouseProblem(NOT_ANSWERING, null, true);
 	}
 }
 

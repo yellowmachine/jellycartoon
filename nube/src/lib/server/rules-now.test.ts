@@ -71,6 +71,7 @@ mock.module('#lib/server/family-settings.ts', () => ({
 	openRouterKey: async () => null
 }));
 mock.module('#lib/server/house.ts', () => ({
+	houseAsleep: () => false,
 	familyHasHouse: async () => false,
 	sendHouse: async () => {
 		throw new Error('sin casa');
