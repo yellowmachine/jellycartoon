@@ -97,3 +97,41 @@
 		flex: none;
 	}
 }
+
+/* From one page of the TV view to the next (onNavigate in /tv's layout): the old one fades, the new
+   one comes in from a little bigger. */
+::view-transition-old(root) {
+	animation: 160ms ease-out both tv-page-out;
+}
+::view-transition-new(root) {
+	animation: 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both tv-page-in;
+}
+@keyframes tv-page-out {
+	to {
+		opacity: 0;
+	}
+}
+@keyframes tv-page-in {
+	from {
+		opacity: 0;
+		transform: scale(1.015);
+	}
+}
+
+/* The screensaver's backdrops (TvScreensaver): drifting slowly while each one is on. */
+.tv-drift {
+	animation: tv-drift linear both;
+}
+@keyframes tv-drift {
+	from {
+		transform: scale(1);
+	}
+	to {
+		transform: scale(1.08) translateX(-1.5%);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.tv-drift {
+		animation: none;
+	}
+}

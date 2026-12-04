@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { enhance } from '$app/forms';
 	import { channelWash } from 'comun/channels.ts';
 	import TvHeader from '#lib/components/TvHeader.svelte';
@@ -17,7 +18,7 @@
 <TvHeader title="Canales" />
 
 {#if form && 'message' in form}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{form.message}</p>
+	<TvNotice>{form.message}</TvNotice>
 {/if}
 
 <div class="grid grid-cols-2 gap-8">

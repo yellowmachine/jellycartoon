@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import TvPoster from '#lib/components/TvPoster.svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
@@ -26,7 +27,7 @@
 <TvHeader title="Podcasts" />
 
 {#if playError}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{playError}</p>
+	<TvNotice>{playError}</TvNotice>
 {/if}
 
 {#if data.inProgress.length}

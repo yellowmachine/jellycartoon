@@ -2,7 +2,7 @@ import { error } from '@sveltejs/kit';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { db } from '#lib/server/db/index.ts';
-import { movie } from '#lib/server/db/schema.ts';
+import { movie, movieTitle } from '#lib/server/db/schema.ts';
 import { mpvEnabled } from '#lib/server/cinema/mpv.ts';
 import { playEpisodes, playlistQueue, seriesQueue } from '#lib/server/cinema/episode-actions.ts';
 import { cinemaRoot, gamesRoot, musicRoot, steamRoot } from '#lib/server/library/paths.ts';
@@ -13,7 +13,7 @@ import { steamGames } from '#lib/server/steam.ts';
 import { podcastLists } from '#lib/server/podcasts.ts';
 import { getTodayPlaylist } from '#lib/server/playlist.ts';
 import { stationsInfo } from '#lib/server/radio.ts';
-import { allSeries, continueWatching } from '#lib/server/watching.ts';
+import { allSeries, continueWatching, homeSeries } from '#lib/server/watching.ts';
 import { isKid } from '#lib/server/kids.ts';
 import { channelsFor } from 'comun/channels.ts';
 import { STATIONS } from 'comun/radio.ts';
@@ -24,40 +24,54 @@ import { playOnSalon } from '#lib/server/channel-actions.ts';
 
 /** Tiles in each card's mosaic: 3 × 2. */
 const MOSAIC = 6;
+/** Cards in each row of the home page. */
+const ROW = 20;
 
 /** The TV view (#11): what is played here goes to the living room's mpv. */
 export const load: PageServerLoad = async ({ locals }) => {
 	if (!mpvEnabled) error(404, 'No hay mpv configurado (MPV_SOCKET)');
 	const userId = locals.user!.id;
 	const kid = isKid(locals.user);
-	const [seriesList, watching, today, [films], newestFilms, info, albums, podcasts, games, steam] =
-		await Promise.all([
-			allSeries(),
-			continueWatching(userId),
-			getTodayPlaylist(userId),
-			cinemaRoot
-				? db
-						.select({ count: sql<number>`count(*)::int` })
-						.from(movie)
-						.where(and(eq(movie.status, 'ready'), eq(movie.missing, false), allowedMovies()))
-				: [null],
-			// The newest, for the Cine card's mosaic.
-			cinemaRoot
-				? db
-						.select({ id: movie.id })
-						.from(movie)
-						.where(and(eq(movie.status, 'ready'), eq(movie.missing, false), allowedMovies()))
-						.orderBy(desc(movie.id))
-						.limit(MOSAIC)
-				: [],
-			stationsInfo(),
-			musicRoot ? albumCovers(MOSAIC) : null,
-			// Not for children yet (#58).
-			kid ? null : podcastLists(userId).then((l) => l.podcasts),
-			// Not for children either, while it is an experiment (#176).
-			gamesRoot && !kid ? allGames() : null,
-			steamRoot && !kid ? steamGames() : null
-		]);
+	const [
+		seriesList,
+		watching,
+		today,
+		[films],
+		newestFilms,
+		info,
+		albums,
+		podcasts,
+		games,
+		steam,
+		seriesRow
+	] = await Promise.all([
+		allSeries(),
+		continueWatching(userId),
+		getTodayPlaylist(userId),
+		cinemaRoot
+			? db
+					.select({ count: sql<number>`count(*)::int` })
+					.from(movie)
+					.where(and(eq(movie.status, 'ready'), eq(movie.missing, false), allowedMovies()))
+			: [null],
+		// The newest, for the Cine card's mosaic and its row.
+		cinemaRoot
+			? db
+					.select({ id: movie.id, title: movieTitle, year: movie.year })
+					.from(movie)
+					.where(and(eq(movie.status, 'ready'), eq(movie.missing, false), allowedMovies()))
+					.orderBy(desc(movie.id))
+					.limit(ROW)
+			: [],
+		stationsInfo(),
+		musicRoot ? albumCovers(MOSAIC) : null,
+		// Not for children yet (#58).
+		kid ? null : podcastLists(userId).then((l) => l.podcasts),
+		// Not for children either, while it is an experiment (#176).
+		gamesRoot && !kid ? allGames() : null,
+		steamRoot && !kid ? steamGames() : null,
+		homeSeries(ROW)
+	]);
 	const ready = seriesList.filter((s) => s.ready > 0);
 	const pending = today?.items.filter((i) => !i.watched) ?? [];
 	return {
@@ -76,12 +90,15 @@ export const load: PageServerLoad = async ({ locals }) => {
 		/** Behind each card, what is inside: thumbnails, and the stations' logos. */
 		mosaic: {
 			series: ready.flatMap((s) => s.cover ?? []).slice(0, MOSAIC),
-			films: newestFilms.map((f) => f.id),
+			films: newestFilms.slice(0, MOSAIC).map((f) => f.id),
 			albums: albums?.covers ?? [],
 			stations: STATIONS.flatMap((s) => info?.[s.uuid]?.favicon ?? []).slice(0, MOSAIC),
 			podcasts: (podcasts ?? []).flatMap((p) => p.imageUrl ?? []).slice(0, MOSAIC)
 		},
 		continueWatching: watching,
+		/** Rows to choose from without going into a section: series by the newest episode, films. */
+		seriesRow,
+		filmsRow: newestFilms,
 		/**
 		 * A child who entered with permission (#141): it leaves, and the device shows «¿Quién eres?»
 		 * again, for another child.

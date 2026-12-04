@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import TvPoster from '#lib/components/TvPoster.svelte';
 	import type { PageProps } from './$types';
@@ -40,9 +41,9 @@
 	</p>
 {/if}
 {#if status}
-	<p class={['mb-8 text-2xl', status.failed ? 'text-red-300' : 'text-sky-300']} role="status">
+	<TvNotice tone={status.failed ? 'error' : 'info'} class="mb-8">
 		{status.text}
-	</p>
+	</TvNotice>
 {/if}
 
 <div class="grid grid-cols-6 gap-8">

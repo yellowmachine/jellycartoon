@@ -1,10 +1,13 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { enhance } from '$app/forms';
 	import TvEpisode from '#lib/components/TvEpisode.svelte';
 	import FridgeBoard from 'comun/components/FridgeBoard.svelte';
 	import type { FridgeState } from 'comun/fridge.ts';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import TvHero from '#lib/components/TvHero.svelte';
+	import TvPoster from '#lib/components/TvPoster.svelte';
+	import { cleanEpisodeTitle, episodeLabel } from '#lib/episode-label.ts';
 	import { avatar } from 'comun/avatars.ts';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { coverUrl } from 'comun/music.ts';
@@ -212,7 +215,7 @@
 {/if}
 
 {#if form && 'message' in form}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{form.message}</p>
+	<TvNotice>{form.message}</TvNotice>
 {/if}
 
 {#if data.continueWatching.length}
@@ -277,15 +280,15 @@
 	<section class="mb-12">
 		<h2 class="mb-4 text-3xl font-semibold">Accesos directos</h2>
 		{#if tvShortcutWindow.problem}
-			<p class="mb-4 rounded-lg bg-red-950 p-4 text-red-200">{tvShortcutWindow.problem}</p>
+			<TvNotice class="mb-4">{tvShortcutWindow.problem}</TvNotice>
 		{/if}
 		{#if musicTarget.error}
-			<p class="mb-4 rounded-lg bg-red-950 p-4 text-red-200">{musicTarget.error}</p>
+			<TvNotice class="mb-4">{musicTarget.error}</TvNotice>
 		{/if}
 		{#if started}
-			<p class={['mb-4 text-2xl', started.failed ? 'text-red-300' : 'text-sky-300']} role="status">
+			<TvNotice tone={started.failed ? 'error' : 'info'} class="mb-4">
 				{started.text}
-			</p>
+			</TvNotice>
 		{/if}
 		{#if tvShortcutWindow.open}
 			<div class="mb-4 flex items-center gap-6 rounded-2xl border border-white/10 bg-zinc-900 p-5">
@@ -381,7 +384,11 @@
 			/>
 			<span class="min-w-0">
 				<span class="block text-3xl font-semibold text-amber-400">Programación de hoy</span>
-				<span class="block truncate">{data.today.next.seriesTitle} · {data.today.next.title}</span>
+				<span class="block truncate"
+					>{[data.today.next.seriesTitle, cleanEpisodeTitle(data.today.next.title)]
+						.filter(Boolean)
+						.join(' · ')}</span
+				>
 				<span class="block text-xl text-zinc-400">Quedan {data.today.pending}</span>
 			</span>
 		</button>
@@ -397,10 +404,45 @@
 				<TvEpisode
 					id={ep.id}
 					heading={ep.seriesTitle}
-					detail="T{ep.season} E{ep.number} · {ep.title}"
+					detail={episodeLabel(ep)}
 					positionSec={ep.positionSec}
 					durationSec={ep.durationSec}
 				/>
+			{/each}
+		</div>
+	</section>
+{/if}
+
+{#if data.seriesRow.length}
+	<!-- To choose without going into Series: the one with the newest episode first. -->
+	<section class="mb-12">
+		<h2 class="mb-4 text-3xl font-semibold">Series</h2>
+		<div class="tv-row *:w-[22rem]">
+			{#each data.seriesRow as s (s.id)}
+				<a href="/tv/series/{s.id}" class="tv-card">
+					<TvPoster
+						src={s.cover ? thumbUrl(s.cover) : null}
+						heading={s.title}
+						detail={plural(s.ready, 'capítulo', 'capítulos')}
+					/>
+				</a>
+			{/each}
+		</div>
+	</section>
+{/if}
+
+{#if data.filmsRow.length}
+	<section class="mb-12">
+		<h2 class="mb-4 text-3xl font-semibold">Películas</h2>
+		<div class="tv-row *:w-[22rem]">
+			{#each data.filmsRow as film (film.id)}
+				<a href="/tv/cine/{film.id}" class="tv-card">
+					<TvPoster
+						src="/api/movie-thumb/{film.id}"
+						heading={film.title}
+						detail={film.year ? String(film.year) : null}
+					/>
+				</a>
 			{/each}
 		</div>
 	</section>

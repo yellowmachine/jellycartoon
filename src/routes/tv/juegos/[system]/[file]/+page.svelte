@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
@@ -68,9 +69,9 @@
 <TvHeader title={data.title} />
 
 {#if form && 'message' in form}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{form.message}</p>
+	<TvNotice>{form.message}</TvNotice>
 {:else if form && 'opened' in form}
-	<p class="mb-8 text-2xl text-sky-300" role="status">{form.opened}</p>
+	<TvNotice tone="info">{form.opened}</TvNotice>
 {/if}
 
 <div class="mb-12 grid grid-cols-3 gap-12">
@@ -185,7 +186,7 @@
 	<section class="mb-12">
 		<h2 class="mb-4 text-3xl font-semibold">Partidas guardadas</h2>
 		{#if problem}
-			<p role="alert" class="mb-4 text-2xl text-red-300">No se pudo borrar la partida.</p>
+			<TvNotice class="mb-4">No se pudo borrar la partida.</TvNotice>
 		{/if}
 		<div bind:this={savesGrid} class="grid grid-cols-5 gap-6">
 			{#each saves as save, i (save.id)}

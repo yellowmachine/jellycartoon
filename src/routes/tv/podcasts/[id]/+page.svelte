@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { invalidateAll } from '$app/navigation';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import { formatDuration } from 'comun/format.ts';
@@ -38,7 +39,7 @@
 <TvHeader title={podcast.title} />
 
 {#if playError}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{playError}</p>
+	<TvNotice>{playError}</TvNotice>
 {/if}
 
 <div class="grid grid-cols-4 gap-12">

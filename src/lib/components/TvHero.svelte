@@ -5,6 +5,7 @@
 	import { music } from 'comun/music-player.svelte.ts';
 	import { thumbUrl } from 'comun/thumb.svelte.ts';
 	import { backdropUrl } from '#lib/backdrop.svelte.ts';
+	import { episodeLabel } from '#lib/episode-label.ts';
 
 	/**
 	 * The top of the TV view's home: the episode watched last, big, over its series' backdrop. OK
@@ -76,9 +77,7 @@
 				class="mt-3 line-clamp-2 text-6xl leading-tight font-bold tracking-tight text-white drop-shadow-lg"
 				>{ep.seriesTitle}</span
 			>
-			<span class="mt-3 block truncate text-3xl text-zinc-200"
-				>T{ep.season} E{ep.number} · {ep.title}</span
-			>
+			<span class="mt-3 block truncate text-3xl text-zinc-200">{episodeLabel(ep)}</span>
 			<span class="mt-10 flex items-center gap-8">
 				<span
 					class="flex items-center gap-3 rounded-xl bg-white/90 px-9 py-4 text-2xl font-semibold text-zinc-950 transition-colors duration-200 group-focus-visible:bg-white"

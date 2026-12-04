@@ -20,6 +20,7 @@ import {
 	transcodeHls,
 	type Probe
 } from './ffmpeg.ts';
+import { cropThumbnail } from './thumbnail.ts';
 import { lightIfHeavy, lightNow, makeNextLight, resumeLight, stopLight } from './light.ts';
 import { hlsDir, legacyVideoFile, removeEpisodeOutput, sourceFile, thumbFile } from './paths.ts';
 import { removeSource, sidecarSubtitles } from './sources.ts';
@@ -291,6 +292,7 @@ async function processNext() {
 		await rename(partial, output);
 		await rm(legacyVideoFile(job.id), { force: true });
 		await thumbnail(input, thumbFile(job.id), info, duration * 0.15, { signal });
+		await cropThumbnail(thumbFile(job.id));
 
 		const size = await directorySize(output);
 		const [updated] = await db

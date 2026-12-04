@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TvNotice from '#lib/components/TvNotice.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import { music } from 'comun/music-player.svelte.ts';
@@ -33,7 +34,7 @@
 <TvHeader title="Radio" />
 
 {#if musicTarget.error}
-	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{musicTarget.error}</p>
+	<TvNotice>{musicTarget.error}</TvNotice>
 {/if}
 
 {#each languages as language (language.code)}
