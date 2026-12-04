@@ -20,6 +20,10 @@
  * «Kusanagi» in that comparison (94 % without music, 83 % with it, against 94 % and 79 %), and by
  * voices it was not trained on 88 % (Italian) and 99 % (Spanish); no false wakes with music. It takes
  * the place of «Ciao, Alizée» (67 %), which only woke said the Italian way. To be tried by voice.
+ * «Oye, Jimena», ours too (#690, 2026-12-04, 100.000 examples, all Spanish, the «j» said as here):
+ * «Jimena» alone stayed weak (49 %), only its soft «j» sets it apart; with «Oye» before it, 88 % without
+ * music and 85 % with it (Kusanagi, 94 % and 79 %), no false wakes with music, and by voices it was not
+ * trained on 81 % and 39 %. To be tried by voice.
  */
 export const WAKE_WORDS = {
 	hola_casita: 'hola casita',
@@ -30,7 +34,8 @@ export const WAKE_WORDS = {
 	makoto: 'Makoto',
 	oye_alizee: 'Oye, Alizée',
 	bonjour_alizee: 'Bonjour, Alizée',
-	eccomi_qua: 'Eccomi qua'
+	eccomi_qua: 'Eccomi qua',
+	oye_jimena: 'Oye, Jimena'
 } as const;
 
 export type WakeWordModel = keyof typeof WAKE_WORDS;

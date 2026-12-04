@@ -23,7 +23,8 @@
 		{ model: 'makoto', label: 'Makoto' },
 		{ model: 'oye_alizee', label: 'Oye, Alizée' },
 		{ model: 'bonjour_alizee', label: 'Bonjour, Alizée' },
-		{ model: 'eccomi_qua', label: 'Eccomi qua' }
+		{ model: 'eccomi_qua', label: 'Eccomi qua' },
+		{ model: 'oye_jimena', label: 'Oye, Jimena' }
 	];
 	/** After a detection, the same word is not counted again for this long. */
 	const QUIET_MS = 2000;
