@@ -107,7 +107,8 @@ export function adminScope(
 					id: user.id,
 					name: user.name,
 					email: user.email,
-					lastSeen: sql<Date | null>`(${newest('max(s.updated_at)')})`,
+					// As the column reads it (UTC): a bare max() would be read as local time.
+					lastSeen: sql<Date | null>`(${newest('max(s.updated_at)')})`.mapWith(session.updatedAt),
 					userAgent: sql<
 						string | null
 					>`(${newest('s.user_agent')} order by s.updated_at desc limit 1)`

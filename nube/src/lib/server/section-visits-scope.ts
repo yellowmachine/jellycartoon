@@ -82,7 +82,7 @@ export function sectionVisits(
 						userId: sectionVisit.userId,
 						section: sectionVisit.section,
 						visits: sql<number>`sum(${sectionVisit.visits})::int`,
-						lastAt: sql<Date>`max(${sectionVisit.lastAt})`
+						lastAt: sql<Date>`max(${sectionVisit.lastAt})`.mapWith(sectionVisit.lastAt)
 					})
 					.from(sectionVisit)
 					.where(gte(sectionVisit.day, since))
@@ -96,7 +96,7 @@ export function sectionVisits(
 				tx
 					.select({
 						userId: sectionVisit.userId,
-						lastAt: sql<Date>`max(${sectionVisit.lastAt})`
+						lastAt: sql<Date>`max(${sectionVisit.lastAt})`.mapWith(sectionVisit.lastAt)
 					})
 					.from(sectionVisit)
 					.groupBy(sectionVisit.userId)
