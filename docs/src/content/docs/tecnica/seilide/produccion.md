@@ -3,10 +3,11 @@ title: 'Producción (Dokploy en el VPS)'
 ---
 
 Como svelte-thinking: una app **Docker Compose** de Dokploy con `compose.prod.yaml`, Postgres y la
-app en la misma pila. La primera vez que arranca Postgres, `scripts/init-db.sh` crea el rol de la
-app (`nube_app`) con su contraseña. Lo que puede hacer lo dice `scripts/permisos.sql` (usar las
-filas, nunca crear ni cambiar tablas), y se le da en cada arranque, después de las migraciones
-(`scripts/migrate.ts`): no hay SQL a mano.
+app en la misma pila. La primera vez que arranca Postgres, `scripts/init-db.sh` crea los roles de
+la app con sus contraseñas: `nube_app`, el de la app, y `nube_auth`, el de Better Auth, el único
+que lee sus tablas (sesiones, contraseñas, tokens: el esquema `auth`, #682). Lo que puede hacer cada
+uno lo dice `scripts/permisos.sql` (usar las filas, nunca crear ni cambiar tablas), y se le da en
+cada arranque, después de las migraciones (`scripts/migrate.ts`): no hay SQL a mano.
 
 1. **Create Service → Compose**, desde este repositorio, rama `main`, con
    **Compose Path** `./nube/compose.prod.yaml`.
@@ -16,6 +17,7 @@ filas, nunca crear ni cambiar tablas), y se le da en cada arranque, después de 
    ```sh
    POSTGRES_PASSWORD=…
    APP_DB_PASSWORD=…
+   AUTH_DB_PASSWORD=…
    ORIGIN=https://seilide.tu-dominio.com
    BETTER_AUTH_SECRET=…          # openssl rand -base64 32
    ADMIN_EMAIL=tu@email          # tu familia y tu invitación, al arrancar
@@ -55,7 +57,26 @@ Más familias, en la terminal del servicio `app`:
 `bun scripts/crear-familia.ts "Casa García" ana@example.com`, que imprime el enlace para pasárselo.
 
 `init-db.sh` solo corre con el volumen de Postgres vacío: cambiar `APP_DB_PASSWORD` después
-necesita `ALTER ROLE nube_app PASSWORD '…'` en la base de datos.
+necesita `ALTER ROLE nube_app PASSWORD '…'` en la base de datos (y `AUTH_DB_PASSWORD`, en
+`nube_auth`).
+
+### El rol de Better Auth en una base que ya existe (#682)
+
+Una instalación de antes de `nube_auth` lo necesita **antes** de desplegar la versión que lo usa:
+al arrancar, la app le da sus permisos y no arranca si no existe. Una vez:
+
+1. `AUTH_DB_PASSWORD=…` en el Environment (`openssl rand -hex 24`).
+2. En la terminal del servicio `db`, con esa misma contraseña:
+
+   ```sh
+   psql -U nube -d nube -v ON_ERROR_STOP=1 -v pass="LA_CONTRASEÑA" <<'EOF'
+   CREATE ROLE nube_auth WITH LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'pass';
+   GRANT CONNECT ON DATABASE nube TO nube_auth;
+   EOF
+   ```
+
+3. Deploy. Después, probar: entrar, «Entrar con Seilide» desde la casa, la entrada de un peque,
+   Ajustes → Cuenta → sesiones, y /admin.
 
 ## Las claves de cada familia (KMS)
 

@@ -70,6 +70,7 @@ jobs:
         working-directory: nube
     env:
       DATABASE_URL: postgres://ci/ci
+      AUTH_DATABASE_URL: postgres://ci/ci
       ORIGIN: http://localhost
       BETTER_AUTH_SECRET: ci
     steps:

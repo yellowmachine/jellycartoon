@@ -23,6 +23,7 @@ const CDP_PORT = 9333;
 export const APP = `http://127.0.0.1:${APP_PORT}`;
 export const OWNER_DB = 'postgres://nube:nube@127.0.0.1:5437/nube';
 const APP_DB = 'postgres://nube_app:nube_app@127.0.0.1:5437/nube';
+const AUTH_DB = 'postgres://nube_auth:nube_auth@127.0.0.1:5437/nube';
 export const EMAIL = 'ana@ejemplo.es';
 export const PASSWORD = 'capturas-de-ejemplo-2026';
 /** A phone (390 × 844 CSS px), twice as sharp: 780 px wide images. */
@@ -160,7 +161,11 @@ export async function startSeilide({
 	try {
 		console.log('· base de datos y ficheros');
 		await run([...COMPOSE, 'up', '-d', '--wait']);
-		await run(['bun', 'scripts/migrate.ts'], { MIGRATE_DATABASE_URL: OWNER_DB });
+		await run(['bun', 'scripts/migrate.ts'], {
+			MIGRATE_DATABASE_URL: OWNER_DB,
+			DATABASE_URL: APP_DB,
+			AUTH_DATABASE_URL: AUTH_DB
+		});
 		const made = await run(['bun', 'scripts/crear-familia.ts', 'Casa García', EMAIL], {
 			MIGRATE_DATABASE_URL: OWNER_DB,
 			ORIGIN: APP
@@ -200,6 +205,7 @@ export async function startSeilide({
 			// As the Dockerfile: without them, the build stops at «Analysing routes».
 			await run(['bun', 'run', 'build'], {
 				DATABASE_URL: 'postgres://build/build',
+				AUTH_DATABASE_URL: 'postgres://build/build',
 				ORIGIN: 'http://localhost',
 				BETTER_AUTH_SECRET: 'build'
 			});
@@ -222,6 +228,7 @@ export async function startSeilide({
 			PROTOCOL_HEADER: 'x-forwarded-proto',
 			HOST_HEADER: 'x-forwarded-host',
 			DATABASE_URL: APP_DB,
+			AUTH_DATABASE_URL: AUTH_DB,
 			BETTER_AUTH_SECRET: secret,
 			S3_ENDPOINT: 'http://127.0.0.1:19002',
 			S3_BUCKET: 'nube',

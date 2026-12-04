@@ -11,7 +11,6 @@ import {
 	invitation,
 	kidGuardian,
 	medication,
-	oauthClient,
 	paper,
 	paperPerson,
 	plannedTrip,
@@ -20,6 +19,7 @@ import {
 	waitlist
 } from './db/schema.ts';
 import { familyScope, NoFamily, type AnyDb } from './family-scope.ts';
+import { houseWaysIn } from './house-ways-in.ts';
 import { bringEmail } from './invitation-scope.ts';
 import { PAPERS_AREA_NAME } from './person-data.ts';
 import { personFiles } from './person-files.ts';
@@ -55,8 +55,12 @@ export interface DeletionPlan {
 	admins: string[];
 }
 
-export function accountDeletionScope(db: AnyDb, { role }: { role?: string } = {}) {
+export function accountDeletionScope(
+	db: AnyDb,
+	{ role, authDb = db }: { role?: string; authDb?: AnyDb } = {}
+) {
 	const withFamily = familyScope(db, { role });
+	const waysIn = houseWaysIn(authDb);
 
 	/** As their family sees it, or none. */
 	async function inFamily<T>(userId: string, fn: Parameters<typeof withFamily<T>>[1]) {
@@ -171,11 +175,12 @@ export function accountDeletionScope(db: AnyDb, { role }: { role?: string } = {}
 					.from(familyMember)
 					.where(eq(familyMember.role, 'peque'));
 				await tx.delete(family).where(eq(family.id, m.familyId));
-				await tx.delete(oauthClient).where(eq(oauthClient.referenceId, m.familyId));
 				return { familyId: m.familyId, kids: kids.map((k) => k.id) };
 			});
 			plan.familyId = found.familyId;
-			if (found.kids.length) await db.delete(user).where(inArray(user.id, found.kids));
+			// Better Auth's, as its role (#682): the children's accounts, and the house's way in.
+			if (found.kids.length) await authDb.delete(user).where(inArray(user.id, found.kids));
+			await waysIn.forget(found.familyId);
 		}
 
 		if (state.kind === 'stays') {

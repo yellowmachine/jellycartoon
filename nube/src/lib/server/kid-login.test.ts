@@ -26,7 +26,7 @@ import { appRole } from './test-roles.ts';
 const db = drizzle(new PGlite(), { schema });
 const withFamily = familyScope(db, { role: 'app_user' });
 const asFamily = familyOnlyScope(db, { role: 'app_user' });
-mock.module('#lib/server/db/index.ts', () => ({ db }));
+mock.module('#lib/server/db/index.ts', () => ({ db, authDb: db }));
 // The whole module, as kids.test.ts's: a mock is the process's, whichever test runs first.
 mock.module('#lib/server/family.ts', () => ({
 	withFamily,

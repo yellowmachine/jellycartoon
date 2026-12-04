@@ -11,7 +11,7 @@ COPY packages/comun packages/comun
 COPY nube nube
 WORKDIR /app/nube
 # Only so that the build finds them; the real ones come at runtime.
-RUN DATABASE_URL=postgres://build/build ORIGIN=http://localhost BETTER_AUTH_SECRET=build bun run build
+RUN DATABASE_URL=postgres://build/build AUTH_DATABASE_URL=postgres://build/build ORIGIN=http://localhost BETTER_AUTH_SECRET=build bun run build
 
 # What runs needs only the dependencies: what is in devDependencies Vite put into the build (as
 # adapter-node documents it), such as the browser's transcriber (Transformers.js, whose Node runtime

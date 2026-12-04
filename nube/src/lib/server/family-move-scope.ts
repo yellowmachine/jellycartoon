@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { orphansOf } from './account-deletion-scope.ts';
 import {
@@ -21,10 +21,6 @@ import {
 	medicationDose,
 	memory,
 	note,
-	oauthAccessToken,
-	oauthClient,
-	oauthConsent,
-	oauthRefreshToken,
 	paper,
 	paperEvent,
 	paperPerson,
@@ -52,6 +48,7 @@ import {
 } from './db/schema.ts';
 import type { AnyDb } from './family-scope.ts';
 import { openFileFor, openFor, sealFileFor, sealFor } from './family-secret.ts';
+import { houseWaysIn } from './house-ways-in.ts';
 import { PAPERS_AREA_NAME, PERSON_DATA, storedColumns } from './person-data.ts';
 import * as realStorage from './storage.ts';
 
@@ -303,8 +300,13 @@ export type MoveFiles = Pick<
 
 export function familyMoveScope(
 	db: AnyDb,
-	{ role, storage = realStorage }: { role?: string; storage?: MoveFiles } = {}
+	{
+		role,
+		storage = realStorage,
+		authDb = db
+	}: { role?: string; storage?: MoveFiles; authDb?: AnyDb } = {}
 ) {
+	const waysIn = houseWaysIn(authDb);
 	/** A transaction as the app's role, knowing who asks; each family said when it is its turn. */
 	const inTx = <T>(userId: string, fn: (tx: AnyDb) => Promise<T>) =>
 		db.transaction(async (tx) => {
@@ -428,6 +430,8 @@ export function familyMoveScope(
 				await storage
 					.removeFile(oldFamilyId, area, name)
 					.catch((error) => console.warn('[familias] No se pudo borrar un fichero', String(error)));
+			// The old family's house's ways in: it is no longer theirs (house-ways-in.ts).
+			await waysIn.revoke(userId, oldFamilyId);
 			return {
 				ok: true,
 				familyId: newFamilyId,
@@ -579,25 +583,6 @@ async function move(
 		else await tx.delete(familyPerson).where(eq(familyPerson.id, id));
 	}
 	await tx.delete(familyMember).where(eq(familyMember.userId, userId));
-
-	// The old family's house's ways in: it is no longer theirs. The apps' stay.
-	const houseClients = tx
-		.select({ clientId: oauthClient.clientId })
-		.from(oauthClient)
-		.where(eq(oauthClient.referenceId, oldFamilyId));
-	await tx
-		.delete(oauthAccessToken)
-		.where(
-			and(eq(oauthAccessToken.userId, userId), inArray(oauthAccessToken.clientId, houseClients))
-		);
-	await tx
-		.delete(oauthRefreshToken)
-		.where(
-			and(eq(oauthRefreshToken.userId, userId), inArray(oauthRefreshToken.clientId, houseClients))
-		);
-	await tx
-		.delete(oauthConsent)
-		.where(and(eq(oauthConsent.userId, userId), inArray(oauthConsent.clientId, houseClients)));
 
 	// ——— Into the new one.
 	await setFamily(tx, newFamilyId);

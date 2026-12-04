@@ -7,7 +7,7 @@ import { jwt } from 'better-auth/plugins/jwt';
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { getRequestEvent } from '$app/server';
-import { db } from '#lib/server/db/index.ts';
+import { authDb } from '#lib/server/db/index.ts';
 import { DISABLED_PATHS } from '#lib/server/auth-paths.ts';
 import { afterDeleteAccount, beforeDeleteAccount } from '#lib/server/account-deletion.ts';
 import {
@@ -29,7 +29,7 @@ import { FAMILY_SCOPE } from '#lib/server/oidc-claims.ts';
 export const auth = betterAuth({
 	baseURL: ORIGIN,
 	secret: BETTER_AUTH_SECRET,
-	database: drizzleAdapter(db, { provider: 'pg', schemaName: 'auth' }),
+	database: drizzleAdapter(authDb, { provider: 'pg', schemaName: 'auth' }),
 	emailAndPassword: {
 		enabled: true,
 		minPasswordLength: 10,

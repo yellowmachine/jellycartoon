@@ -1,5 +1,5 @@
 import { and, eq, like } from 'drizzle-orm';
-import { db } from '#lib/server/db/index.ts';
+import { authDb } from '#lib/server/db/index.ts';
 import { verification } from '#lib/server/db/schema.ts';
 
 /**
@@ -9,7 +9,7 @@ import { verification } from '#lib/server/db/schema.ts';
  * would come in again without the code. This one too: it will ask for the code once more.
  */
 export async function forgetTrustedDevices(userId: string) {
-	await db
+	await authDb
 		.delete(verification)
 		.where(and(eq(verification.value, userId), like(verification.identifier, 'trust-device-%')));
 }

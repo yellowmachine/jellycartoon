@@ -1,7 +1,7 @@
 import { and, eq, gt } from 'drizzle-orm';
 import { APIError } from 'better-auth/api';
 import { auth } from '#lib/server/auth.ts';
-import { db } from '#lib/server/db/index.ts';
+import { authDb } from '#lib/server/db/index.ts';
 import { session } from '#lib/server/db/schema.ts';
 import { forgetTrustedDevices } from '#lib/server/trusted-devices.ts';
 import { deviceOf } from '#lib/session-device.ts';
@@ -29,7 +29,7 @@ export interface OpenSession {
 }
 
 const alive = (userId: string) =>
-	db
+	authDb
 		.select()
 		.from(session)
 		.where(and(eq(session.userId, userId), gt(session.expiresAt, new Date())));

@@ -34,7 +34,7 @@ const open = [
 	}
 ];
 mock.module('#lib/server/db/index.ts', () => ({
-	db: { select: () => ({ from: () => ({ where: async () => open }) }) }
+	authDb: { select: () => ({ from: () => ({ where: async () => open }) }) }
 }));
 const revoked: string[] = [];
 let others = 0;

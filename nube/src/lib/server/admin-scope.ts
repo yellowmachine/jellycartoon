@@ -48,9 +48,13 @@ export interface AppBackups {
 /**
  * The service's administrator's view (/admin), and the copies' reports (/api/admin/copias). The
  * families' tables are read in a transaction with `app.is_admin` (their `adminReads` policies,
- * family.schema.ts): counts of every family's, never written. `role`: the tests' non-owner role.
+ * family.schema.ts): counts of every family's, never written. Sessions, in Better Auth's tables,
+ * as its role (`authDb`, #682). `role`: the tests' non-owner role.
  */
-export function adminScope(db: AnyDb, { role }: { role?: string } = {}) {
+export function adminScope(
+	db: AnyDb,
+	{ role, authDb = db }: { role?: string; authDb?: AnyDb } = {}
+) {
 	const asAdmin = <T>(fn: (tx: AnyDb) => Promise<T>): Promise<T> =>
 		db.transaction(async (tx) => {
 			if (role) await tx.execute(sql`select set_config('role', ${role}, true)`);
@@ -66,15 +70,15 @@ export function adminScope(db: AnyDb, { role }: { role?: string } = {}) {
 		},
 		async counts() {
 			const since = new Date(Date.now() - ACTIVE_DAYS * 24 * 60 * 60 * 1000);
+			const [active] = await authDb
+				.select({ n: countDistinct(session.userId) })
+				.from(session)
+				.where(gt(session.updatedAt, since));
 			return asAdmin(async (tx) => {
-				const [[families], [houses], [users], [active], [waiting]] = await Promise.all([
+				const [[families], [houses], [users], [waiting]] = await Promise.all([
 					tx.select({ n: count() }).from(family),
 					tx.select({ n: count() }).from(house),
 					tx.select({ n: count() }).from(user),
-					tx
-						.select({ n: countDistinct(session.userId) })
-						.from(session)
-						.where(gt(session.updatedAt, since)),
 					tx.select({ n: count() }).from(waitlist).where(eq(waitlist.status, 'pending'))
 				]);
 				return {
@@ -97,20 +101,19 @@ export function adminScope(db: AnyDb, { role }: { role?: string } = {}) {
 			// "id" would be the session's.
 			const newest = (what: string) =>
 				sql.raw(`select ${what} from "auth"."session" s where s.user_id = "user"."id"`);
-			const rows = await asAdmin((tx) =>
-				tx
-					.select({
-						id: user.id,
-						name: user.name,
-						email: user.email,
-						lastSeen: sql<Date | null>`(${newest('max(s.updated_at)')})`,
-						userAgent: sql<
-							string | null
-						>`(${newest('s.user_agent')} order by s.updated_at desc limit 1)`
-					})
-					.from(user)
-					.orderBy(sql`(${newest('max(s.updated_at)')}) desc nulls last`, user.name)
-			);
+			// Only Better Auth's tables: as its role.
+			const rows = await authDb
+				.select({
+					id: user.id,
+					name: user.name,
+					email: user.email,
+					lastSeen: sql<Date | null>`(${newest('max(s.updated_at)')})`,
+					userAgent: sql<
+						string | null
+					>`(${newest('s.user_agent')} order by s.updated_at desc limit 1)`
+				})
+				.from(user)
+				.orderBy(sql`(${newest('max(s.updated_at)')}) desc nulls last`, user.name);
 			return rows.map((r) => ({ ...r, lastSeen: r.lastSeen ? new Date(r.lastSeen) : null }));
 		},
 

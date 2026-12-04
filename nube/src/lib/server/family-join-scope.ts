@@ -33,7 +33,6 @@ import {
 	call,
 	memory,
 	note,
-	oauthClient,
 	paper,
 	paperEvent,
 	paperPerson,
@@ -71,6 +70,7 @@ import { setFamily, Stopped } from './family-move-scope.ts';
 import type { AnyDb } from './family-scope.ts';
 import { openFileFor, openFor, sealFileFor, sealFor } from './family-secret.ts';
 import { invitationStatus } from '../invitation.ts';
+import { houseWaysIn } from './house-ways-in.ts';
 import { bringToken } from './invitation-scope.ts';
 import { PAPERS_AREA_NAME, PERSON_DATA } from './person-data.ts';
 import * as realStorage from './storage.ts';
@@ -172,8 +172,13 @@ const areas = () => {
 
 export function familyJoinScope(
 	db: AnyDb,
-	{ role, storage = realStorage }: { role?: string; storage?: MoveFilesForJoin } = {}
+	{
+		role,
+		storage = realStorage,
+		authDb = db
+	}: { role?: string; storage?: MoveFilesForJoin; authDb?: AnyDb } = {}
 ) {
+	const waysIn = houseWaysIn(authDb);
 	const inTx = <T>(userId: string, fn: (tx: AnyDb) => Promise<T>) =>
 		db.transaction(async (tx) => {
 			if (role) await tx.execute(sql`select set_config('role', ${role}, true)`);
@@ -287,6 +292,8 @@ export function familyJoinScope(
 		await storage
 			.removeAllFiles(from)
 			.catch((err) => console.warn('[familias] No se pudieron quitar los ficheros', String(err)));
+		// Its house's way in, if it had one: Better Auth's, apart (house-ways-in.ts).
+		await waysIn.forget(from);
 		return { ok: true, familyId: to };
 	}
 
@@ -331,9 +338,8 @@ export function familyJoinScope(
 		if (of('paper').some((p) => !m.sealed.has(p.id as number)))
 			throw new Stopped('Algo ha cambiado mientras tanto. Prueba otra vez');
 
-		// Its family goes, and everything in it with it; its house's way in, if it had one, too.
+		// Its family goes, and everything in it with it (its house's way in, after: `join`).
 		await tx.delete(family).where(eq(family.id, m.from));
-		await tx.delete(oauthClient).where(eq(oauthClient.referenceId, m.from));
 
 		await setFamily(tx, m.to);
 		const familyId = m.to;
