@@ -239,6 +239,7 @@ export async function startSeilide({ build = false, noAi = false, admin = false 
 		});
 		const session = sessionOf(signed);
 		if (!session) throw new Error('Sin sesión al crear la cuenta');
+		const ana: string = session;
 		await run(['bun', path.join(CAPTURAS, 'datos.ts'), OWNER_DB, EMAIL]);
 		await post(
 			`${APP}/ajustes?/saveHouse`,
@@ -285,7 +286,7 @@ export async function startSeilide({ build = false, noAi = false, admin = false 
 		 * connections (HTTP/1.1 here), and the cookie is the browser's, for every tab.
 		 * `listen` is given each event from the start, before anything is opened.
 		 */
-		async function openTab(device = PHONE, listen?: (msg: Event) => void, cookie = session) {
+		async function openTab(device = PHONE, listen?: (msg: Event) => void, cookie = ana) {
 			// Its value may end in «=»: only the first one splits.
 			const cut = cookie.indexOf('=');
 			const [cookieName, cookieValue] = [cookie.slice(0, cut), cookie.slice(cut + 1)];
