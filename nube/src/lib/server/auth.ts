@@ -29,7 +29,7 @@ import { FAMILY_SCOPE } from '#lib/server/oidc-claims.ts';
 export const auth = betterAuth({
 	baseURL: ORIGIN,
 	secret: BETTER_AUTH_SECRET,
-	database: drizzleAdapter(db, { provider: 'pg' }),
+	database: drizzleAdapter(db, { provider: 'pg', schemaName: 'auth' }),
 	emailAndPassword: {
 		enabled: true,
 		minPasswordLength: 10,

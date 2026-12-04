@@ -92,7 +92,7 @@ try {
 
 	const owner = postgres(OWNER_DB, { max: 1, onnotice: () => {} });
 	const [ana] = await owner`
-		select m.user_id, m.family_id from family_member m join "user" u on u.id = m.user_id
+		select m.user_id, m.family_id from family_member m join auth."user" u on u.id = m.user_id
 		where u.email = ${EMAIL}`;
 	await owner.end();
 	const familyId = ana!.family_id as string;

@@ -4,8 +4,9 @@ title: 'Producción (Dokploy en el VPS)'
 
 Como svelte-thinking: una app **Docker Compose** de Dokploy con `compose.prod.yaml`, Postgres y la
 app en la misma pila. La primera vez que arranca Postgres, `scripts/init-db.sh` crea el rol de la
-app (`nube_app`) con su contraseña y le da lo que dice `scripts/permisos.sql` (usar las filas,
-nunca crear ni cambiar tablas): no hay SQL a mano.
+app (`nube_app`) con su contraseña. Lo que puede hacer lo dice `scripts/permisos.sql` (usar las
+filas, nunca crear ni cambiar tablas), y se le da en cada arranque, después de las migraciones
+(`scripts/migrate.ts`): no hay SQL a mano.
 
 1. **Create Service → Compose**, desde este repositorio, rama `main`, con
    **Compose Path** `./nube/compose.prod.yaml`.
@@ -55,15 +56,6 @@ Más familias, en la terminal del servicio `app`:
 
 `init-db.sh` solo corre con el volumen de Postgres vacío: cambiar `APP_DB_PASSWORD` después
 necesita `ALTER ROLE nube_app PASSWORD '…'` en la base de datos.
-
-Si cambia `scripts/permisos.sql`, en una base que ya existe se vuelve a pasar a mano; se puede
-repetir sin problema. Desde la terminal del servicio de Postgres, con el fichero montado en
-`/seilide/permisos.sql`:
-
-```sh
-psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
-  -v app=nube_app -v owner="$POSTGRES_USER" -f /seilide/permisos.sql
-```
 
 ## Las claves de cada familia (KMS)
 

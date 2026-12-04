@@ -96,7 +96,7 @@ export function adminScope(db: AnyDb, { role }: { role?: string } = {}) {
 			// Every name with its table: Drizzle writes a column bare, and inside the subquery
 			// "id" would be the session's.
 			const newest = (what: string) =>
-				sql.raw(`select ${what} from "session" s where s.user_id = "user"."id"`);
+				sql.raw(`select ${what} from "auth"."session" s where s.user_id = "user"."id"`);
 			const rows = await asAdmin((tx) =>
 				tx
 					.select({

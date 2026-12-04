@@ -17,7 +17,6 @@ services:
       - /var/lib/postgresql
     volumes:
       - ../init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
-      - ../permisos.sql:/seilide/permisos.sql:ro
     healthcheck:
       test: ['CMD', 'pg_isready', '-U', 'nube', '-d', 'nube']
       interval: 1s

@@ -151,7 +151,7 @@ async function kidSession(owner: postgres.Sql) {
 	const [row] = await owner`
 		select p.id as person, m.user_id as ana from family_person p
 		join family_member m on m.family_id = p.family_id
-		join "user" u on u.id = m.user_id
+		join auth."user" u on u.id = m.user_id
 		where p.name = 'Lucía' and u.email = ${EMAIL}`;
 	if (!row) throw new Error('Sin Lucía en la familia de ejemplo');
 	await seilide.post('/ajustes?/giveKidAccount', { id: String(row.person), guardian: row.ana });
@@ -174,7 +174,7 @@ async function kidSession(owner: postgres.Sql) {
  */
 async function moreData(owner: postgres.Sql, kidId: string) {
 	const [ana] = await owner`
-		select m.user_id, m.family_id from family_member m join "user" u on u.id = m.user_id
+		select m.user_id, m.family_id from family_member m join auth."user" u on u.id = m.user_id
 		where u.email = ${EMAIL}`;
 	const family = ana!.family_id as string;
 	const day = new Date().toISOString().slice(0, 10);

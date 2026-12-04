@@ -12,6 +12,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"db:start": "docker compose up -d db",
 		"db:generate": "bun --bun drizzle-kit generate",
+		"auth:schema": "DATABASE_URL=postgres://generar@127.0.0.1:1/x BETTER_AUTH_SECRET=generar-el-esquema-sin-base-de-datos ORIGIN=http://localhost bunx --bun auth@1.7.7 generate --config src/lib/server/auth.ts --output src/lib/server/db/auth.schema.ts --yes && prettier --write src/lib/server/db/auth.schema.ts",
 		"db:migrate": "bun scripts/migrate.ts",
 		"familia": "bun scripts/crear-familia.ts",
 		"capturas": "bun scripts/capturas/capturas.ts",
