@@ -4,6 +4,7 @@
 	import FridgeBoard from 'comun/components/FridgeBoard.svelte';
 	import type { FridgeState } from 'comun/fridge.ts';
 	import TvHeader from '#lib/components/TvHeader.svelte';
+	import TvHero from '#lib/components/TvHero.svelte';
 	import { avatar } from 'comun/avatars.ts';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { coverUrl } from 'comun/music.ts';
@@ -214,6 +215,10 @@
 	<p class="mb-8 rounded-lg bg-red-950 p-4 text-red-200">{form.message}</p>
 {/if}
 
+{#if data.continueWatching.length}
+	<TvHero ep={data.continueWatching[0]} />
+{/if}
+
 <!-- As many columns as sections: without films or music, fewer and wider ones, and no gap. -->
 <nav
 	class="mb-14 grid gap-8"
@@ -223,7 +228,7 @@
 		<a
 			href={s.href}
 			class={[
-				'group relative flex h-64 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-8 shadow-lg transition duration-200 focus-visible:scale-105 focus-visible:border-white/30 focus-visible:shadow-2xl',
+				'group relative flex h-56 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-8 shadow-lg transition duration-200 focus-visible:scale-105 focus-visible:border-white/30 focus-visible:shadow-2xl',
 				s.text
 			]}
 		>
@@ -383,11 +388,12 @@
 	</form>
 {/if}
 
-{#if data.continueWatching.length}
+{#if data.continueWatching.length > 1}
+	<!-- The first one is the top of the page. -->
 	<section class="mb-12">
-		<h2 class="mb-4 text-3xl font-semibold">Seguir viendo</h2>
+		<h2 class="mb-4 text-3xl font-semibold">También a medias</h2>
 		<div class="grid grid-cols-4 gap-8">
-			{#each data.continueWatching as ep (ep.id)}
+			{#each data.continueWatching.slice(1) as ep (ep.id)}
 				<TvEpisode
 					id={ep.id}
 					heading={ep.seriesTitle}
