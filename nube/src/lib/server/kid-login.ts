@@ -3,7 +3,7 @@ import type { Cookies } from '@sveltejs/kit';
 import { and, asc, count, eq, gt } from 'drizzle-orm';
 import { avatar, type PermitId } from 'comun/avatars.ts';
 import { auth } from '#lib/server/auth.ts';
-import { authDb, db } from '#lib/server/db/index.ts';
+import { authDb } from '#lib/server/db/index.ts';
 import {
 	familyMember,
 	familyPerson,
@@ -238,7 +238,9 @@ export async function askToEnter(device: Device, kidId: string) {
 	void tellGuardians(familyId, kidId);
 	// With the app closed too: on their phones. Touched, it opens the app, where they answer.
 	void (async () => {
-		const [kid] = await db.select({ name: user.name }).from(user).where(eq(user.id, kidId));
+		const [kid] = await asFamily(familyId, (tx) =>
+			tx.select({ name: user.name }).from(user).where(eq(user.id, kidId))
+		);
 		await notify(familyId, await guardiansOf(familyId, kidId), {
 			title: `${kid?.name ?? 'Un peque'} quiere entrar`,
 			body: `En ${device.name}. Toca para contestar.`,

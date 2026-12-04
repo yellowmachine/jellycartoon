@@ -27,6 +27,13 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA auth TO :"auth";
 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA auth TO :"auth";
 
+-- Only the columns the policies of `user` look at (auth-rls.schema.ts): Postgres checks every
+-- table a query names, and those policies name these. No row of them is seen: their own policies
+-- need a family, a token or an email, and Better Auth's role never says one.
+GRANT SELECT (user_id) ON family_member TO :"auth";
+GRANT SELECT (invited_by, email) ON invitation TO :"auth";
+GRANT SELECT (invited_by, accepted_by) ON family_link TO :"auth";
+
 -- The app's role, of them, only what it shows of a person and what it changes (#682): never a
 -- session, a password, a token or a second step's secret. All taken first, as these tables came
 -- from public with all of it (and anything given before stays given): then, column by column.

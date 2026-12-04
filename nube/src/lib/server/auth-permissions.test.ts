@@ -14,11 +14,13 @@ import { appRole } from './test-roles.ts';
  */
 const db = drizzle(new PGlite(), { schema });
 
-/** One query as a role, its rows, or the error Postgres gave. */
-async function as(role: string, query: SQL) {
+/** One query as a role (who asks, `settings`), its rows, or the error Postgres gave. */
+async function as(role: string, query: SQL, settings: Record<string, string> = {}) {
 	try {
 		return await db.transaction(async (tx) => {
 			await tx.execute(sql.raw(`set local role ${role}`));
+			for (const [name, value] of Object.entries(settings))
+				await tx.execute(sql`select set_config(${name}, ${value}, true)`);
 			return (await tx.execute(query)).rows;
 		});
 	} catch (error) {
@@ -45,15 +47,19 @@ beforeAll(async () => {
 		values ('ana', 'A', 'admin'), ('peque', 'A', 'peque')`);
 });
 
+/** Who asks, as `withFamily` says it (#682, 6b): without it, the app sees no account. */
+const family = { 'app.user_id': 'ana', 'app.family_id': 'A' };
+
 describe("the app's role", () => {
 	test('reads what it shows of a person', async () => {
 		expect(
 			await as(
 				'app_user',
-				sql`select id, name, email, email_verified, created_at, two_factor_enabled from auth."user" order by id`
+				sql`select id, name, email, email_verified, created_at, two_factor_enabled from auth."user" order by id`,
+				family
 			)
 		).toMatchObject([{ id: 'ana', name: 'Ana', email: 'ana@test.es' }, { id: 'peque' }]);
-		expect(await as('app_user', sql`select count(*)::int as n from auth."user"`)).toEqual([
+		expect(await as('app_user', sql`select count(*)::int as n from auth."user"`, family)).toEqual([
 			{ n: 2 }
 		]);
 	});
@@ -62,9 +68,10 @@ describe("the app's role", () => {
 		expect(
 			await as(
 				'app_user',
-				sql`update auth."user" set name = 'Ana M.', email_verified = true, updated_at = now() where id = 'ana'`
+				sql`update auth."user" set name = 'Ana M.', email_verified = true, updated_at = now() where id = 'ana' returning id`,
+				family
 			)
-		).toEqual([]);
+		).toEqual([{ id: 'ana' }]);
 		expect(await as('app_user', sql`update auth."user" set email = 'otra@test.es'`)).toStartWith(
 			'error: permission denied'
 		);
@@ -100,26 +107,28 @@ describe("the app's role", () => {
 
 describe("Better Auth's role", () => {
 	test('has all of its own tables', async () => {
-		expect(await as('auth_user', sql`select token from auth.session`)).toEqual([
+		expect(await as('nube_auth', sql`select token from auth.session`)).toEqual([
 			{ token: 'secreto' }
 		]);
-		expect(await as('auth_user', sql`select password from auth.account`)).toEqual([
+		expect(await as('nube_auth', sql`select password from auth.account`)).toEqual([
 			{ password: 'hash' }
 		]);
-		expect(await as('auth_user', sql`update auth.session set expires_at = now()`)).toEqual([]);
+		expect(await as('nube_auth', sql`update auth.session set expires_at = now()`)).toEqual([]);
 	});
 
 	test("nothing of the families'", async () => {
-		expect(await as('auth_user', sql`select * from family`)).toStartWith(
+		expect(await as('nube_auth', sql`select * from family`)).toStartWith(
 			'error: permission denied'
 		);
-		expect(await as('auth_user', sql`select * from family_member`)).toStartWith(
+		expect(await as('nube_auth', sql`select * from family_member`)).toStartWith(
 			'error: permission denied'
 		);
+		// Only who is in one, for the policies of `user`: and not a row of it.
+		expect(await as('nube_auth', sql`select user_id from family_member`)).toEqual([]);
 	});
 
 	test('deleting an account takes its rows in the family with it', async () => {
-		expect(await as('auth_user', sql`delete from auth."user" where id = 'peque'`)).toEqual([]);
+		expect(await as('nube_auth', sql`delete from auth."user" where id = 'peque'`)).toEqual([]);
 		const left = await db.execute(sql`select user_id from family_member`);
 		expect(left.rows).toEqual([{ user_id: 'ana' }]);
 	});

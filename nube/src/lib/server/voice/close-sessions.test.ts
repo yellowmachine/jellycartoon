@@ -10,7 +10,9 @@ mock.module('#lib/server/auth.ts', () => ({
 	}
 }));
 mock.module('#lib/server/db/index.ts', () => ({
-	db: { select: () => ({ from: () => ({ where: async () => [{ email: 'ana@example.com' }] }) }) }
+	authDb: {
+		select: () => ({ from: () => ({ where: async () => [{ email: 'ana@example.com' }] }) })
+	}
 }));
 const mailed: string[] = [];
 mock.module('#lib/server/emails.ts', () => ({

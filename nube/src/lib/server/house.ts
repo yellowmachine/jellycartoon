@@ -1,8 +1,7 @@
 import type { DirectHearing } from 'comun/voice.ts';
 import { eq } from 'drizzle-orm';
-import { db } from './db/index.ts';
 import { house, user } from './db/schema.ts';
-import { asFamily, withFamily } from './family.ts';
+import { asFamily, asUser, withFamily } from './family.ts';
 import { isKidAccount } from './kids.ts';
 import { openFor, sealFor } from './family-secret.ts';
 import { hearingKeys } from './hearing-keys.ts';
@@ -94,7 +93,10 @@ const PROBLEMS: Record<number, string> = {
  * adult, their name, for the account the house makes them the first time.
  */
 async function personHeaders(userId: string): Promise<Record<string, string>> {
-	const [person] = await db.select({ name: user.name }).from(user).where(eq(user.id, userId));
+	// As themselves (#682): their own account is all the app sees without a family.
+	const [person] = await asUser(userId, (tx) =>
+		tx.select({ name: user.name }).from(user).where(eq(user.id, userId))
+	);
 	if (await isKidAccount(userId)) return { 'x-peque': encodeURIComponent(person?.name ?? 'Peque') };
 	return person?.name ? { 'x-nombre': encodeURIComponent(person.name) } : {};
 }
