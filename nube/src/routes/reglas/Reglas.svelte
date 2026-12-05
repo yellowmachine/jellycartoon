@@ -61,7 +61,9 @@
 		temporizador: '⏲️',
 		enchufe: '🔌',
 		gasto: '💶',
-		musica: '🎵'
+		musica: '🎵',
+		propone: '✋',
+		decide: '🪄'
 	} as const;
 	let simulating = $state(false);
 	/** While the AI understands one that is saved: the snail, as when Gastos reads a ticket. */
@@ -172,6 +174,14 @@
 									>
 									<span class="sr-only">(cambiar)</span>
 								</button>
+								{#if r.tree.length}
+									<!-- Its steps (#710): «Si…:», what it does, «Si no:», «Después:». -->
+									<ul class="mt-1 space-y-0.5 text-sm text-zinc-300">
+										{#each r.tree as line, i (i)}
+											<li style:padding-left="{line.depth * 1.25}rem">{line.text}</li>
+										{/each}
+									</ul>
+								{/if}
 								<p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
 									<span
 										class="rounded-full px-2 py-0.5 {r.mine

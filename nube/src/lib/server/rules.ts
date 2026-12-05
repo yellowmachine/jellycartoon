@@ -1,7 +1,14 @@
 import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { addDays, dayName, localDay, localTime } from 'comun/agenda.ts';
 import { OWN_WORDS } from 'comun/own-words.ts';
-import { rule } from '#lib/server/db/schema.ts';
+import { PIZCA_EXPAND_SYSTEM, PIZCA_SYSTEM } from '#lib/server/rule-prompt.ts';
+import { askPizca } from '#lib/pizca/ask.ts';
+import { translatedOf } from '#lib/pizca/translated.ts';
+import { readBlock } from '#lib/pizca/parse.ts';
+import { printRule } from '#lib/pizca/print.ts';
+import { ACTION_NAMES } from '#lib/pizca/shape.ts';
+import { inbox, rule } from '#lib/server/db/schema.ts';
+import { answerProposal, listInbox } from '#lib/server/inbox-store.ts';
 import {
 	agendaBetween,
 	agendaPeople,
@@ -26,7 +33,7 @@ import { bySatellite, heldRuleIds } from '#lib/server/plugs/held-rules.ts';
 import type { RuleDone } from 'comun/plug-rules.ts';
 import { startTimerAt } from '#lib/server/alarms/alarms.ts';
 import { listMemories, remember } from '#lib/server/memory.ts';
-import { completeJson, DEFAULT_MODEL, guessCost } from '#lib/server/openrouter.ts';
+import { completeJson, completeText, DEFAULT_MODEL, guessCost } from '#lib/server/openrouter.ts';
 import { inBackground } from '#lib/server/ai-lane.ts';
 import { listenRules, type Bought, type EventKind } from '#lib/server/rule-events.ts';
 import { familySatellites, sayOnSatellites } from '#lib/server/satellites.ts';
@@ -36,7 +43,6 @@ import { listPlannedTrips } from '#lib/server/trips/planned.ts';
 import { hasWords } from '#lib/server/voice/learned.ts';
 import {
 	awayOn,
-	conditionsHold,
 	dueIn,
 	fits,
 	boughtWhy,
@@ -61,7 +67,11 @@ import {
 	type PlugHappened,
 	type Rule,
 	type Trip,
-	type World
+	type World,
+	type PathCheck,
+	type Step,
+	conditionsHold,
+	walk
 } from '#lib/server/rule-check.ts';
 import {
 	DRAFT_ID,
@@ -79,24 +89,30 @@ import { expect as expectCause, satelliteSwitched, unexpect } from '#lib/server/
 import type { CauseInput } from '#lib/plug-cause.ts';
 import { sensorsIn } from '#lib/server/plugs/sensors.ts';
 import { PLUG_KINDS } from '#lib/plugs.ts';
-import { EXPENSE_CATEGORIES } from 'comun/expenses.ts';
 import { proposeExpense } from '#lib/server/propose-expense.ts';
 import { owntracksPlaceNames } from '#lib/server/owntracks/places.ts';
 import { owntracks } from '#lib/server/owntracks/owntracks.ts';
 import {
-	MAX_PLUG_MIN,
 	MAX_RULE,
 	plugSaid,
 	plugVerb,
 	ruleSaid,
-	RULE_SCHEMA,
 	specOf,
-	timerSaid,
 	type RulePlug,
-	expenseSaid,
-	musicSaid,
 	type RuleSpec,
-	type TranslatedRule
+	type TranslatedRule,
+	type RuleAct,
+	type RuleAsk,
+	type RuleError,
+	type RuleExpand,
+	type RuleNode,
+	type AskValue,
+	type Deduction,
+	actsOf,
+	MAX_RETRY_WAIT_S,
+	actsSaid,
+	conditionsIn,
+	simpleOf
 } from '#lib/rules.ts';
 import { askHouse, HouseProblem } from '#lib/server/house.ts';
 import { forgetQueue, soundingQueue } from '#lib/server/music-now.ts';
@@ -309,74 +325,15 @@ async function forgetOldErrands(k: Kitchen, rules: Rule[]) {
 
 // ——— Understanding it ———
 
-const SYSTEM = (
-	today: string,
-	now: string,
-	people: string[],
-	who: string,
-	plugs: string[],
-	sensors: string[],
-	places: string[]
-) =>
-	`Conviertes una regla de una familia, dicha en español, en datos que un programa comprueba solo, sin IA. Hoy es ${dayName(today, true)} (${today}), son las ${now}. La familia: ${people.join(', ') || 'nadie más'}. ${who}
-Enchufes de la familia (Enchufes): ${plugs.join(', ') || 'ninguno'}.
-Sensores de temperatura de la familia: ${sensors.join(', ') || 'ninguno'}.
-Sitios de quien habla, para «lugar»: ${places.join(', ') || 'ninguno'}.
-
-Cuándo se mira («when.kind»), solo una:
-- «agenda»: cuando empieza una cita de la Agenda cuyo título tiene «words» («cuando vengan mis padres» → ["padres"]); «minutes_before» antes (0, al empezar; «la víspera», 1440).
-- «nevera»: cuando alguien pone un post-it o algo en la lista de la compra con «words» (vacío: cualquiera).
-- «recuerdo»: cuando alguien le pide a la voz recordar algo con «words».
-- «viaje_empieza» / «viaje_acaba»: cuando empieza o acaba un viaje de Viajes (de quien habla; de la casa, cualquiera); «minutes_before» antes.
-- «cada_dia»: todos los días a la hora «time» (HH:MM).
-- «en_fecha»: un día concreto, una sola vez, a la hora «time» (HH:MM): «mañana a las 9», «el viernes a las 15:00», «hoy a las 8 de la tarde» (20:00); «day», ese día como YYYY-MM-DD, calculado desde hoy. Sin hora clara, «possible» false. «day» es null en los demás.
-- «tiempo»: cuando el tiempo de «weather» empieza a cumplirse (se mira cada media hora; avisa una vez, y otra si deja de cumplirse y vuelve, o al día siguiente): «si va a llover esta tarde, avísame para recoger la ropa».
-- «dicho»: cuando alguien le dice a la voz algo con «words» («cuando diga que pongo la lavadora» → ["lavadora"]), sea la orden que sea; solo por esas palabras.
-- «toma_sin_marcar»: cuando una toma de Medicación sigue sin marcar «minutes_after» minutos después de su hora (0: media hora); «words», el nombre de la persona que la toma (vacío: cualquiera).
-- «compra»: cuando se guarda en Gastos una compra (un ticket, una factura, un gasto dicho) con algo de «words» («si compro bebida» → ["bebida"]; «words», lo comprado en una o dos palabras, sin «comprar»); se mira una vez por compra.
-- «enchufe»: cuando un aparato enchufado a un enchufe de Enchufes empieza o acaba de funcionar (un lavado, no un momento): «plug» «empieza» o «termina» («cuando acabe la lavadora», «cuando la lavadora termine» → «termina»; «cuando ponga la lavadora», «cuando arranque» → «empieza»; sin decirlo, «termina»); «words», el aparato en una palabra («lavadora», «lavavajillas», «secadora»; vacío: cualquiera). «plug» es «ninguno» en los demás.
-- «lugar»: cuando quien habla llega a uno de sus sitios (arriba) o sale de él, según su móvil con OwnTracks: «place» «llega» («cuando llegue a casa», «al llegar al trabajo») o «sale» («cuando salga del trabajo», «al irme de casa»; sin decirlo, «llega»); «words», el nombre del sitio en una o dos palabras («casa», «trabajo»; vacío: cualquiera). Solo de quien habla: no vale para otra persona («cuando llegue Ana») ni en una regla de la casa; entonces «possible» false. «place» es «ninguno» en los demás.
-- «cita_hecha»: cuando alguien marca como hecha una cita de la Agenda cuyo título tiene «words» («cuando marque como hecha una cita de peluquería», «cuando haya ido a la peluquería» → ["peluquería"]); una vez por cita y día.
-- «anochecer»: cada día al anochecer, cuando se pone el sol donde vive la familia (cambia con las estaciones), o «minutes_before» antes, como mucho 360 («antes de que anochezca», «al atardecer» → 60 si no dice cuánto; «al anochecer», «cuando se haga de noche» → 0). Para «antes de anochecer» o «al anochecer», nunca una hora fija de «cada_dia».
-«words» son pocas palabras clave sueltas, tal como se escribirían en la cita o la nota, sin artículos; «time» es null salvo en «cada_dia».
-«weather» (en «when» y en cada condición; «what» «ninguno» si no hace falta): «what» es «lluvia», «helada», «calor», «viento» o «nieve»; «hours», las próximas horas que mirar («esta tarde» desde ahora, «mañana» hasta mañana por la noche); «threshold», el número si lo dice (lluvia en %, 60 si no; helada y calor en °C, 0 y 35 si no; viento en km/h, 50 si no; nieve, null) o null; «where», «casa» o «donde_este» (donde esté quien habla si está de viaje: «si en Lisboa llueve»).
-
-Qué tiene que cumplirse además («conditions», puede estar vacío), cada una con «negate» para lo contrario:
-- «de_viaje»: estar de viaje hoy según Viajes («si estoy fuera», «mientras estoy de viaje»).
-- «recuerdo»: que la voz recuerde algo con «words».
-- «nevera»: que haya en la nevera un post-it o algo en la lista con «words».
-- «agenda_hoy»: que haya hoy en la Agenda algo con «words».
-- «tiempo»: que en las próximas horas haga el tiempo de su «weather» («si mañana hiela»).
-- «placas»: lo que harán las placas solares de la familia según Energía → Previsión, en «solar»: «sobra_sol» (hoy, en las horas que quedan, sobra sol de las placas: buen momento para la lavadora o el termo), «bateria_no_llega» (esta noche la batería se acaba antes de que salga el sol) o «poco_sol_manana» (mañana darán menos de la mitad que hoy). «solar» es «ninguno» en las demás condiciones.
-- «temperatura»: la temperatura que mide ahora un sensor de casa (arriba), en «temperature»: «sensor», su nombre exactamente como está en la lista si dice la habitación («en el dormitorio»), o «casa» si dice la casa o no dice dónde; «compare», «menos_de» o «mas_de»; «degrees», los grados («si en casa hay menos de 15 grados» → {"sensor": "casa", "compare": "menos_de", "degrees": 15}; «si hace frío en casa», menos de 18; «si hace calor en casa», más de 26). Si no hay sensores, «possible» false. En las demás condiciones, {"sensor": "", "compare": "ninguno", "degrees": 0}.
-- «casa_suena»: que ahora suene algo en casa, en «sounding»: «musica» (una canción, la radio o un podcast por los altavoces), «tele» (una serie, una película, un canal o un juego, en la tele, el salón o una tablet de casa) o «cualquiera» (las dos, o sin decir qué). Casi siempre con «negate» true: «salvo que haya algo sonando», «si no hay nada puesto», «si no está la tele puesta» («tele»), «si no suena música» («musica»). Lo que suena en el móvil de alguien no cuenta. En las demás condiciones, «sounding» «ninguno».
-- «en_lugar»: que quien habla esté ahora en uno de sus sitios (arriba), según su móvil con OwnTracks; «words», el sitio en una o dos palabras («casa», «trabajo»); con «negate» true, que no esté («si no estoy en casa», «si estoy fuera de casa»). Solo de quien habla y en sus reglas: para otra persona («si María está en casa»), para nadie («si no hay nadie en casa») o en las reglas de la casa, «possible» false y en «why_not»: «Las reglas solo saben dónde estás tú: cada uno ve solo dónde está él».
-- «franja»: la hora o el día de la semana de ahora, en «window»: «from» y «to» (HH:MM; «from» null, desde las 00:00; «to» null, hasta las 24:00; puede cruzar la medianoche: «de 10 de la noche a 7» → 22:00 y 07:00) y «days», los días que vale (vacío: todos; «entre semana» → lunes a viernes; «el fin de semana» → sabado y domingo; «los martes» → martes). «Solo entre semana», «después de las 10 de la noche» (from 22:00, to null), «antes de las 8» (from null, to 08:00), «salvo de madrugada» (negate true, de 00:00 a 07:00), «por la mañana» (07:00 a 14:00), «por la tarde» (14:00 a 21:00), «por la noche» a una hora, mejor «de_noche» si es por el sol. En las demás condiciones, {"from": null, "to": null, "days": []}.
-- «de_noche»: que ya sea de noche donde vive la familia, entre la puesta y la salida del sol (cambia con las estaciones): «si ya es de noche», «si ha anochecido»; con «negate» true, «si todavía es de día».
-
-Qué hace («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
-«temporizador»: pone un temporizador de la casa que suena en toda la casa al acabar, cuando la regla pide esperar un rato después de lo que pasa («una hora después», «a los 20 minutos», «ponme un temporizador»): «timer.minutes», cuántos minutos; «timer.label», para qué, corto y como se diría al sonar («Sacar las bebidas del congelador»). «notice.text» vacío y «say» false: el temporizador ya suena. Sin temporizador, «timer» {"minutes": 0, "label": ""}.
-«enchufe»: enciende o apaga uno de los enchufes de la familia (arriba) cuando llega su momento: «a las 9 pon el termo una hora», «mañana a las 7 apaga la tele». «plug_switch.plug», su nombre exactamente como está en la lista (el que se entiende: «el termo» → el del termo); «on», true para encender y false para apagar; «minutes», cuánto rato y luego vuelve como estaba («una hora», 60; «media hora», 30), como mucho ${MAX_PLUG_MIN}, o 0 si no lo dice (se queda así). «pause» es «ninguno» al encender o apagar; «poner» o «quitar» para poner o quitar su pausa («el lunes a las 8 pon el termo en pausa», «el viernes quita la pausa del termo»: en pausa se apaga y no siguen sus horarios), y entonces «on» false y «minutes» 0. Si no hay un enchufe que encaje, «possible» false. «notice.to» como al avisar (a quién decirle si no se puede), «notice.text» vacío y «say» false. Sin enchufe, «plug_switch» {"plug": "", "on": false, "minutes": 0, "pause": "ninguno"}.
-«musica»: lo que quien habla está escuchando en Seilide en su móvil sigue en toda la casa, por los altavoces (Snapcast), por donde iba; el móvil sigue sonando hasta que lo pare quien escucha (la ubicación avisa de que ha llegado unos minutos antes); solo si estaba sonando: «cuando llegue a casa, sigue con mi música en toda la casa», «al llegar a casa pon en casa lo que estoy escuchando». Si añade «salvo que haya algo sonando» (música, series, la tele…), una condición «casa_suena» con «negate» true; si no lo dice, sin ella. Solo en las reglas de cada uno, no en las de la casa; entonces «possible» false. «notice.to» «yo», «notice.text» vacío y «say» false.
-«gasto»: propone un gasto para Dinero a quien marca la cita, que lo confirma con un toque; nunca se apunta solo. Solo con «cita_hecha» («cuando marque como hecha una cita de peluquería, mete 10 euros en gastos»); con otro «when», «possible» false. «expense.amount», los euros (10); «expense.store», dónde o en qué, corto («Peluquería»); «expense.category», la que más se acerque de ${EXPENSE_CATEGORIES.join(', ')} («Otros» si ninguna). «notice.to» «yo», «notice.text» vacío y «say» false. En «understood», que lo propondrás («Cuando marquéis como hecha una cita con «peluquería», propondré un gasto de 10 € en Peluquería»). Sin gasto, «expense» {"amount": 0, "store": "", "category": "Otros"}.
-A quién y qué («notice», al avisar; al deducir, «text» vacío): «to» es «yo» (quien habla; en la casa, toda la familia), «casa» (toda la familia) o «personas» con sus nombres en «people», de los de la familia. «text» es el aviso tal como lo leerá quien lo recibe, corto y en segunda persona («Recuérdales a tus padres que rieguen las plantas»). «level» es «urgente» solo si lo pide o es un peligro.
-«once»: true si es para una sola vez («la próxima vez que…», «este viernes»; «en_fecha», siempre).
-«say»: true si además hay que decirlo en voz alta en casa, por los altavoces de la voz: si lo pide («dímelo en voz alta», «avisa en casa», «que lo diga Alexa») o si es de toda la casa; false si es solo para el móvil de quien habla.
-«understood»: la regla en una frase, como la comprobará el programa, para leérsela a quien la dijo («Cuando empiece en la Agenda algo con «padres», si estás de viaje, te avisaré: …»). En «en_fecha», sin el día ni la hora, que el programa pone delante y se pueden cambiar luego: «Si en casa hay menos de 15 °C, encenderé «Termo» 1 hora».
-Si solo pide que un enchufe no se encienda solo durante un rato («que no se encienda el termo esta tarde»), no es una regla: «possible» false y en «why_not»: «Eso es saltarse su horario: dilo así ("que no se encienda el termo esta tarde"), sin crear una regla».
-Si no se puede con esto (otra familia, otros aparatos que no sean los enchufes y los sensores de temperatura, algo sin cuándo), «possible» false y en «why_not» por qué, corto; lo demás, lo más parecido posible.`;
-
 /**
  * What was said, understood by the AI as a rule the server can check: its sentence and its data,
  * or why not. `who`: the person who said it (null, a satellite: the house's).
  */
-export async function translateRule(
-	k: Kitchen,
-	said: string,
-	who: string | null
-): Promise<{ spec: RuleSpec; understood: string } | { problem: string }> {
-	const text = said.trim().slice(0, MAX_RULE);
-	if (!text) return { problem: 'Falta la regla.' };
+/**
+ * What Pizca's prompts tell the AI of the family (#711): the people, plugs, sensors and places;
+ * and the key and the voice's model to ask it with. `who`, who says the rule (null, the house).
+ */
+async function pizcaContext(k: Kitchen, who: string | null) {
 	const [apiKey, settings, people, plugs, sensors, places] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
@@ -386,30 +343,52 @@ export async function translateRule(
 		// Theirs (#593), as OwnTracks has them: Casa and their saved places.
 		who && k.userId ? owntracksPlaceNames(k) : []
 	]);
+	const context = [
+		localDay(),
+		localTime(),
+		people.map((p) => p.name),
+		who ? `Quien habla es ${who}.` : 'Se dice en un satélite: es una regla de la casa.',
+		plugs.map((p) => `${p.name} (${PLUG_KINDS[p.kind].label.toLowerCase()})`),
+		sensors.map((s) => (s.home && sensors.length > 1 ? `${s.name} (el de casa)` : s.name)),
+		places
+	] as const;
+	return { apiKey, settings, people, plugs, sensors, context };
+}
+
+export async function translateRule(
+	k: Kitchen,
+	said: string,
+	who: string | null
+): Promise<{ spec: RuleSpec; understood: string } | { problem: string }> {
+	const text = said.trim().slice(0, MAX_RULE);
+	if (!text) return { problem: 'Falta la regla.' };
+	const { apiKey, settings, people, plugs, sensors, context } = await pizcaContext(k, who);
 	if (!apiKey)
 		return { problem: 'Sin la clave de OpenRouter de la familia no sé entender reglas.' };
 	const accounts = people.filter((p) => p.userId);
+	// In Pizca (#711): no schema (Anthropic's models refuse the rules' as too large), and asked
+	// again with what was wrong; then the very same checks as the JSON had.
 	let t: TranslatedRule;
 	try {
-		t = await completeJson<TranslatedRule>({
-			apiKey,
-			label: 'Entender una regla',
-			system: SYSTEM(
-				localDay(),
-				localTime(),
-				people.map((p) => p.name),
-				who ? `Quien habla es ${who}.` : 'Se dice en un satélite: es una regla de la casa.',
-				plugs.map((p) => `${p.name} (${PLUG_KINDS[p.kind].label.toLowerCase()})`),
-				sensors.map((s) => (s.home && sensors.length > 1 ? `${s.name} (el de casa)` : s.name)),
-				places
-			),
-			prompt: text,
-			name: 'rule',
-			schema: RULE_SCHEMA,
-			model: settings.model,
-			maxTokens: 1_500,
-			timeoutMs: 30_000
-		});
+		const got = await askPizca(
+			(messages) =>
+				completeText({
+					apiKey,
+					label: 'Entender una regla',
+					messages,
+					model: settings.model,
+					// Room for a model that thinks first.
+					maxTokens: 4_000,
+					timeoutMs: 45_000
+				}),
+			PIZCA_SYSTEM(...context),
+			text
+		);
+		if ('problem' in got) {
+			console.warn('[reglas] Pizca sin leer', { said: text, why: got.why });
+			return { problem: got.problem };
+		}
+		t = translatedOf(got.read);
 	} catch (error) {
 		return {
 			problem: `No he podido entenderla: ${error instanceof Error ? error.message : error}`
@@ -431,7 +410,7 @@ export async function translateRule(
 				'Para saber cuándo anochece hace falta dónde vivís: ponlo en Ajustes → «Dónde vivís».'
 		};
 	// Their music (#700): a house's rule has no phone playing.
-	if (made.spec.then === 'musica' && !who)
+	if (actsOf(made.spec).some((a) => a.then === 'musica') && !who)
 		return {
 			problem:
 				'Seguir con la música en casa solo vale en las reglas de cada uno, no en las de la casa.'
@@ -450,7 +429,7 @@ export async function translateRule(
  */
 export async function translateCost(k: Kitchen, chars = 150) {
 	const [settings, people] = await Promise.all([voiceSettings(k), familyPeople(k)]);
-	const system = SYSTEM(
+	const system = PIZCA_SYSTEM(
 		localDay(),
 		localTime(),
 		people.map((p) => p.name),
@@ -459,7 +438,7 @@ export async function translateCost(k: Kitchen, chars = 150) {
 		[],
 		[]
 	);
-	return guessCost(settings.model, system.length + chars, 450);
+	return guessCost(settings.model, system.length + chars, 350);
 }
 
 // ——— Checking it, in the real world ———
@@ -675,12 +654,15 @@ function worldOf(
 		meaning,
 		meanings,
 		deduced = [],
-		now = false
+		now = false,
+		asking = false
 	}: {
 		meaning?: World['meaning'];
 		meanings?: World['meanings'];
 		deduced?: readonly Deduced[];
 		now?: boolean;
+		/** Its «pregunta» steps asked of the AI (#710): only when a rule is done, not to try it. */
+		asking?: boolean;
 	} = {}
 ): World {
 	let sounding: Promise<Sounding[] | string> | null = null;
@@ -740,6 +722,21 @@ function worldOf(
 		...(now
 			? {
 					soundingAtHome: () => (sounding ??= soundingIn(familyId)),
+					...(asking
+						? {
+								askAi: async (
+									r: Rule,
+									ask: RuleAsk['ask'],
+									known: { because: string; why: string[] }
+								) => askInRule(await kitchen(r), r, ask, known),
+								wait: (seconds: number) => sleep(Math.min(seconds, MAX_RETRY_WAIT_S)),
+								expandAi: async (
+									r: Rule,
+									expand: RuleExpand['expand'],
+									known: { because: string; why: string[] }
+								) => expandInRule(await kitchen(r), r, expand, known)
+							}
+						: {}),
 					placesNow: async (r: Rule) => {
 						const places = r.userId ? await owntracks.placesInside(r.userId) : null;
 						return places ?? 'no tienes OwnTracks conectado (Ajustes → OwnTracks)';
@@ -763,11 +760,167 @@ function worldOf(
 }
 
 /** Now: what is due by the clock in its last hour, as a time missed is still told that long after. */
-function worldNow(familyId: string) {
+function worldNow(familyId: string, asking = true) {
 	const today = localDay();
 	const time = localTime();
 	const now = minutesOf(today, time);
-	return worldOf(familyId, { today, time, from: now - LATE_MINUTES + 1, to: now }, { now: true });
+	return worldOf(
+		familyId,
+		{ today, time, from: now - LATE_MINUTES + 1, to: now },
+		{ now: true, asking }
+	);
+}
+
+const ASK_SYSTEM =
+	'Contestas la pregunta de una regla de una familia en el momento en que se cumple, con lo que se sabe entonces. Si no hay forma de saberlo seguro, lo más probable. En «porque», muy corto, por qué.';
+const ASK_TOKENS = 200;
+
+/** The answer's schema, as the step gets it back: yes or no, a number, or one of its choices. */
+const askSchema = (ask: RuleAsk['ask']) => ({
+	type: 'object',
+	additionalProperties: false,
+	required: ['respuesta', 'porque'],
+	properties: {
+		respuesta:
+			ask.returns === 'si_no'
+				? { type: 'boolean' }
+				: ask.returns === 'numero'
+					? { type: 'number' }
+					: { type: 'string', enum: ask.choices },
+		porque: { type: 'string' }
+	}
+});
+
+/**
+ * A rule's «pregunta» asked of the family's AI when it is reached (#710): the rule as it was said,
+ * when, what happened and what is known so far. Without a key, or if it does not answer, why not.
+ */
+async function askInRule(
+	k: Kitchen,
+	r: Rule,
+	ask: RuleAsk['ask'],
+	known: { because: string; why: string[] }
+): Promise<AskValue | { problem: string }> {
+	const apiKey = await openRouterKey(k);
+	if (!apiKey)
+		return { problem: 'sin la clave de OpenRouter de la familia no puedo preguntar a la IA' };
+	const today = localDay();
+	try {
+		const a = await inBackground(() =>
+			completeJson<{ respuesta: AskValue; porque: string }>({
+				apiKey,
+				label: 'Regla: pregunta',
+				system: ASK_SYSTEM,
+				prompt: [
+					`Regla: «${r.said}».`,
+					`Hoy es ${dayName(today, true)}, son las ${localTime()}.`,
+					known.because ? `Lo que ha pasado: ${known.because}.` : '',
+					known.why.length ? `Lo que se sabe: ${known.why.join('; ')}.` : '',
+					`Pregunta: ${ask.question}`
+				]
+					.filter(Boolean)
+					.join('\n'),
+				name: 'answer',
+				schema: askSchema(ask),
+				maxTokens: ASK_TOKENS,
+				timeoutMs: 20_000
+			})
+		);
+		const got = a.respuesta;
+		if (ask.returns === 'si_no' && typeof got === 'boolean') return got;
+		if (ask.returns === 'numero' && typeof got === 'number' && Number.isFinite(got)) return got;
+		if (ask.returns === 'opcion' && typeof got === 'string' && ask.choices.includes(got))
+			return got;
+		return { problem: `la IA no ha contestado a «${ask.question}» como se esperaba` };
+	} catch (error) {
+		console.warn('[reglas] La IA no contesta a una pregunta', { id: r.id, error: String(error) });
+		return { problem: `la IA no ha contestado a «${ask.question}»` };
+	}
+}
+
+/** What an `expand` wrote, kept a day by rule and what happened (#711): asked once for each. */
+const expanded = new Map<string, { at: number; nodes: RuleNode[] }>();
+const EXPANDED_MS = 24 * 3_600_000;
+const MAX_EXPANDED = 500;
+
+/**
+ * An `expand`'s steps (#711), written by the family's AI for what happened and what is known,
+ * in Pizca (asked again with what was wrong), and checked as a rule's are: its people, plugs and
+ * sensors by their names, its limits. No `ask` nor `expand` in them.
+ */
+async function expandInRule(
+	k: Kitchen,
+	r: Rule,
+	expand: RuleExpand['expand'],
+	known: { because: string; why: string[] }
+): Promise<RuleNode[] | { problem: string }> {
+	const key = `${r.id}\u0000${expand.prompt}\u0000${known.because}`;
+	const kept = expanded.get(key);
+	if (kept && Date.now() - kept.at < EXPANDED_MS) return kept.nodes;
+	const who = r.userId
+		? ((await familyPeople(k)).find((p) => p.userId === r.userId)?.name ?? null)
+		: null;
+	const { apiKey, settings, people, plugs, sensors, context } = await pizcaContext(k, who);
+	if (!apiKey)
+		return { problem: 'sin la clave de OpenRouter de la familia la IA no puede decidir' };
+	const today = localDay();
+	let nodes: RuleNode[];
+	try {
+		const got = await inBackground(() =>
+			askPizca(
+				(messages) =>
+					completeText({
+						apiKey,
+						label: 'Regla: decidir',
+						messages,
+						model: settings.model,
+						maxTokens: 4_000,
+						timeoutMs: 45_000
+					}),
+				PIZCA_EXPAND_SYSTEM(...context),
+				[
+					`Regla: «${r.said}».`,
+					`Hoy es ${dayName(today, true)}, son las ${localTime()}.`,
+					known.because ? `Lo que ha pasado: ${known.because}.` : '',
+					known.why.length ? `Lo que se sabe: ${known.why.join('; ')}.` : '',
+					`En qué pensar: ${expand.prompt}`,
+					`Puede hacer sola: ${expand.allow.length ? expand.allow.map((a) => ACTION_NAMES.out[a]).join(', ') : 'nada'}; lo demás se propone antes.`
+				]
+					.filter(Boolean)
+					.join('\n'),
+				2,
+				readBlock
+			)
+		);
+		if ('problem' in got) {
+			console.warn('[reglas] Lo que decide la IA, sin leer', { id: r.id, why: got.why });
+			return { problem: 'la IA no ha sabido decir qué hacer' };
+		}
+		nodes = got.read;
+	} catch (error) {
+		console.warn('[reglas] La IA no decide', { id: r.id, error: String(error) });
+		return { problem: 'la IA no ha contestado' };
+	}
+	if (nodes.length) {
+		// The very checks of a rule's steps: names to ids, limits, no loops.
+		const accounts = people.filter((p) => p.userId);
+		const made = specOf(
+			translatedOf({ when: r.spec.when, nodes, once: false }),
+			(name) => {
+				const p = accounts.find((a) => sameName(a.name, name));
+				return p ? { userId: p.userId!, name: p.name } : null;
+			},
+			{ plugs, sensors }
+		);
+		if ('problem' in made) {
+			console.warn('[reglas] Lo que decide la IA no vale', { id: r.id, why: made.problem });
+			return { problem: `lo que ha decidido la IA no vale: ${made.problem}` };
+		}
+		nodes = made.spec.nodes ?? [];
+	}
+	if (expanded.size >= MAX_EXPANDED) expanded.delete(expanded.keys().next().value!);
+	expanded.set(key, { at: Date.now(), nodes });
+	return nodes;
 }
 
 /**
@@ -789,9 +942,9 @@ async function soundingIn(familyId: string): Promise<Sounding[] | string> {
 
 // ——— Doing it ———
 
-/** Whom a rule's notice is for: their accounts. */
-async function recipients(k: Kitchen, r: Rule) {
-	const { notice } = r.spec;
+/** Whom a step's notice is for: their accounts. */
+async function recipients(k: Kitchen, r: Rule, act: RuleAct) {
+	const { notice } = act;
 	return notice.to === 'personas'
 		? notice.userIds
 		: notice.to === 'yo' && r.userId
@@ -799,12 +952,16 @@ async function recipients(k: Kitchen, r: Rule) {
 			: await familyAccounts(k);
 }
 
-/** Told: once for `key` (two servers, or a minute again, tell nothing), to whom it says. */
+/**
+ * Done: once for `key` (two servers, or a minute again, do nothing), each step it came to (#710)
+ * with `because` and the conditions on its way as why; kept with all of them as its last why.
+ */
 async function fire(
 	k: Kitchen,
 	r: Rule,
 	key: string,
-	why: string,
+	because: string,
+	run: { steps: Step[]; why: string[]; path: PathCheck[] },
 	chain: number[],
 	done?: DoneEvent
 ) {
@@ -815,7 +972,7 @@ async function fire(
 			.set({
 				fired,
 				lastFiredAt: new Date(),
-				lastWhy: why,
+				lastWhy: [because, ...run.why].join(' y '),
 				...(r.spec.once ? { paused: true } : {})
 			})
 			.where(
@@ -828,32 +985,182 @@ async function fire(
 			.returning({ id: rule.id })
 	);
 	if (!claimed) return false;
-	if (r.spec.then === 'deducir' && r.spec.deduce) {
-		await deduce(k, r, why, chain);
-		return true;
+	const offered: Step[] = [];
+	const said = (step: Step) => [because, ...step.why].join(' y ');
+	const steps = [...run.steps];
+	for (let i = 0; i < steps.length; i++) {
+		const step = steps[i]!;
+		if (step.act.supervised) {
+			offered.push(step);
+			continue;
+		}
+		const g = step.guard;
+		const caught = (e: RuleError) => !!g && (!g.errors.length || g.errors.includes(e));
+		// Within a `begin` (#711): whom it is for not told of what it attends to; its rescue is for that.
+		let error = await doStep(k, r, step.act, key, said(step), chain, done, caught);
+		// Tried again, only it: what was done before it is not done twice.
+		for (let tries = 0; error && g && caught(error) && tries < g.retry; tries++) {
+			await sleep(g.waitS);
+			error = await doStep(k, r, step.act, key, said(step), chain, done, caught);
+		}
+		if (!error || step.goOn) continue;
+		if (!g || !caught(error)) {
+			await stopped(k, r, `«${said(step)}» ha fallado y no sigo`);
+			break;
+		}
+		// The rest of its `begin`, left; its rescue, walked and done instead.
+		let end = i + 1;
+		while (end < steps.length && steps[end]!.guard?.tryId === g.tryId) end++;
+		const rescue = await g.rescue();
+		// Its steps: if one fails too, the rule stops, unless it goes on (`on_failure: :continue`).
+		const goOn = g.onFailure === 'seguir';
+		steps.splice(
+			i + 1,
+			end - i - 1,
+			...rescue.steps.map((s) => ({
+				act: s.act,
+				why: [...s.why, 'lo de antes ha fallado'],
+				goOn
+			}))
+		);
+		if (rescue.failed && !goOn) {
+			await stopped(k, r, 'lo previsto si fallaba tampoco se ha podido hacer');
+			break;
+		}
 	}
-	if (r.spec.then === 'temporizador' && r.spec.timer) {
-		const { minutes, label } = r.spec.timer;
+	// Those that need a yes (#711): offered together, all or none.
+	if (offered.length) await proposePlan(k, r, offered, run.path, because);
+	return true;
+}
+
+const sleep = (seconds: number): Promise<void> =>
+	seconds > 0 ? new Promise((done) => setTimeout(done, seconds * 1000)) : Promise.resolve();
+
+/** A rule that stopped (#711, phase 4): why, in «Última vez» and the log. */
+async function stopped(k: Kitchen, r: Rule, why: string) {
+	await k.run((tx) =>
+		tx
+			.update(rule)
+			.set({ lastWhy: sql`coalesce(${rule.lastWhy}, '') || ${`; ${why}`}` })
+			.where(eq(rule.id, r.id))
+	);
+	console.info(`[reglas] «${r.understood}»: ${why}`, { id: r.id });
+}
+
+/** An offered plan waits this long for its yes: «enciende la luz porque has llegado», 3 h later, is no longer it. */
+const PLAN_MS = 3 * 3_600_000;
+
+/**
+ * A rule's steps that need a yes (#711), into its person's Buzón (a house's: everyone with an
+ * account) and their phones, with why and until when.
+ */
+async function proposePlan(k: Kitchen, r: Rule, steps: Step[], path: PathCheck[], because: string) {
+	const to = r.userId ? [r.userId] : await familyAccounts(k);
+	const until = new Date(Date.now() + PLAN_MS);
+	const acts = steps.map((s) => s.act);
+	await tell(k.familyId, to, {
+		kind: 'propuesta',
+		title: `✋ ${capital(actsSaid(acts, true).replaceAll(' si lo apruebas', ''))}`,
+		body: `¿Lo hago? Por tu regla «${r.understood}».`,
+		tag: `plan-${r.id}-${until.getTime()}`,
+		url: '/buzon',
+		ttl: PLAN_MS / 1000,
+		proposal: {
+			type: 'plan',
+			ruleId: r.id,
+			steps: steps.map((s) => ({ act: s.act, why: [because, ...s.why].join(' y ') })),
+			path,
+			because,
+			until: until.toISOString(),
+			code: printRule(r.spec)
+		}
+	});
+	console.info(`[reglas] «${r.understood}»: propuesto, a la espera: ${because}`, { id: r.id });
+}
+
+/**
+ * An offered plan answered (#711): with a no, only marked so; with a yes, if it is still in time,
+ * its rule still there and what it went through still holds as it did, each of its steps done, in
+ * order. Why not, if not: it is then marked answered, not offered again.
+ */
+export async function answerPlan(k: Kitchen, userId: string, id: number, yes: boolean) {
+	const waiting = (await listInbox(k, userId)).find((n) => n.id === id)?.proposal;
+	if (waiting?.type !== 'plan') return { problem: 'Ya no está en tu Buzón.' };
+	if (!yes) {
+		await answerProposal(k, userId, id, false);
+		return null;
+	}
+	const late = Date.parse(waiting.until) < Date.now();
+	const r = late ? undefined : (await listRules(k, userId)).find((x) => x.id === waiting.ruleId);
+	let problem = late
+		? 'Ha caducado: ya no vale.'
+		: // Paused is fine: a rule for once pauses as it fires; the yes is the person's own.
+			!r
+			? 'Su regla ya no está.'
+			: null;
+	if (r && !problem) {
+		const w = worldNow(k.familyId, false);
+		for (const check of waiting.path) {
+			// What an earlier question to the AI got cannot be looked at again: as it was.
+			const again = check.conditions.filter((c) => c.kind !== 'respuesta');
+			if (!again.length) continue;
+			const held = await conditionsHold(w, r, again);
+			if (held.unknown) problem = `ahora no se puede comprobar: ${held.why.join(' y ')}`;
+			else if (held.ok !== check.ok) problem = `ya no es así: ${held.why.join(' y ')}`;
+			if (problem) break;
+		}
+		if (problem) problem = `No lo hago: ${problem}.`;
+	}
+	if (problem || !r) {
+		await k.run((tx) =>
+			tx
+				.update(inbox)
+				.set({ proposal: null, readAt: new Date(), title: `✗ ${problem}` })
+				.where(and(eq(inbox.familyId, k.familyId), eq(inbox.userId, userId), eq(inbox.id, id)))
+		);
+		return { problem: problem ?? 'No se puede.' };
+	}
+	await answerProposal(k, userId, id, true);
+	const rk = await kitchenFor(k.familyId, r.userId);
+	for (const step of waiting.steps)
+		await doStep(rk, r, step.act, `plan-${id}`, `${step.why} y lo has aprobado`, []);
+	return null;
+}
+
+/** One step done (#710): its action, with why. */
+async function doStep(
+	k: Kitchen,
+	r: Rule,
+	act: RuleAct,
+	key: string,
+	why: string,
+	chain: number[],
+	done?: DoneEvent,
+	quiet: (e: RuleError) => boolean = () => false
+): Promise<RuleError | null> {
+	if (act.then === 'deducir' && act.deduce) {
+		await deduce(k, r, act.deduce, why, chain);
+		return null;
+	}
+	if (act.then === 'temporizador' && act.timer) {
+		const { minutes, label } = act.timer;
 		const name = await startTimerAt(k, 'casa', { label, seconds: minutes * 60 });
 		console.info(`[reglas] «${r.understood}»: temporizador «${name}», ${minutes} min: ${why}`, {
 			id: r.id
 		});
-		return true;
+		return null;
 	}
-	if (r.spec.then === 'enchufe' && r.spec.plug) {
-		await switchFor(k, r, r.spec.plug, why);
-		return true;
+	if (act.then === 'enchufe' && act.plug) return switchFor(k, r, act, act.plug, why, quiet);
+	if (act.then === 'gasto') {
+		if (act.expense && done) await proposeExpense(k, r.id, act.expense, done);
+		return null;
 	}
-	if (r.spec.then === 'gasto') {
-		if (r.spec.expense && done) await proposeExpense(k, r.id, r.spec.expense, done);
-		return true;
-	}
-	if (r.spec.then === 'musica') {
+	if (act.then === 'musica') {
 		if (r.userId) musicHome(k, r, r.userId, why);
-		return true;
+		return null;
 	}
-	const { notice } = r.spec;
-	const to = await recipients(k, r);
+	const { notice } = act;
+	const to = await recipients(k, r, act);
 	await tell(k.familyId, to, {
 		kind: 'regla',
 		level: notice.level,
@@ -863,9 +1170,9 @@ async function fire(
 		url: '/reglas',
 		ttl: 6 * 3600
 	});
-	await sayAtHome(k, r, to);
+	await sayAtHome(k, r, act, to);
 	console.info(`[reglas] «${r.understood}»: ${why}`, { id: r.id });
-	return true;
+	return null;
 }
 
 /**
@@ -957,8 +1264,17 @@ function musicHome(k: Kitchen, r: Rule, userId: string, why: string, attempt = 0
  * with why. If it cannot (its padlock, paused, not connected, gone), whom it is for told so: they
  * counted on it.
  */
-async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
+async function switchFor(
+	k: Kitchen,
+	r: Rule,
+	act: RuleAct,
+	p: RulePlug,
+	why: string,
+	quiet: (e: RuleError) => boolean = () => false
+): Promise<RuleError | null> {
 	let failed: string | null;
+	// What failed, for a `begin` (#711): not connected or not answering, or not letting it.
+	let kind: RuleError = 'no_deja';
 	let heats = false;
 	// Kept by its satellite to be asked for (#651, phase 4): it does what was signed, now.
 	const asked = p.pause === undefined && (await heldRuleIds(k.familyId)).get(r.id)?.asked;
@@ -976,6 +1292,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 			const done = await setPausedIn(k, p.plugId, p.pause);
 			if (done.locked || done.gone) unexpect(p.plugId, cause);
 			heats = done.heats;
+			if (done.gone) kind = 'desconectado';
 			failed = done.locked
 				? 'tiene el candado puesto'
 				: done.gone
@@ -990,6 +1307,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 				undefined,
 				cause
 			);
+			if (!done) kind = 'desconectado';
 			failed =
 				done === 'locked'
 					? 'tiene el candado puesto'
@@ -1003,6 +1321,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 		}
 	} catch (error) {
 		unexpect(p.plugId, cause);
+		if (!(error instanceof PlugRefused)) kind = 'desconectado';
 		failed =
 			error instanceof PlugOffline
 				? 'no está conectado'
@@ -1019,7 +1338,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 	console.info(`[reglas] «${r.understood}»: ${did}`, { id: r.id });
 	if (!failed) {
 		// What it did, to look at later (#557, phase 3): in the Buzón, not on the phone.
-		await keepQuietly(k.familyId, await recipients(k, r), {
+		await keepQuietly(k.familyId, await recipients(k, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: `🔌 ${capital(plugSaid(p, 'hecho'))}`,
@@ -1028,9 +1347,11 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 			url: '/reglas?ver=encargos',
 			ttl: 6 * 3600
 		});
-		return;
+		return null;
 	}
-	await tell(k.familyId, await recipients(k, r), {
+	// Within a `begin` (#711): its rescue is for that; kept in «Última vez» all the same.
+	if (quiet(kind)) return kind;
+	await tell(k.familyId, await recipients(k, r, act), {
 		kind: 'regla',
 		level: 'normal',
 		title: `🔌 No he podido ${plugVerb(p, 'hacer')} «${p.name}»`,
@@ -1039,6 +1360,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 		url: '/reglas?ver=encargos',
 		ttl: 6 * 3600
 	});
+	return kind;
 }
 
 /**
@@ -1046,9 +1368,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
  * are over, with why («porque han dicho «voy a poner la lavadora» a las 10:05»); and then the rules
  * waiting for memories are told, as for one said, through this one (`chain`).
  */
-async function deduce(k: Kitchen, r: Rule, why: string, chain: number[]) {
-	const { deduce } = r.spec;
-	if (!deduce) return;
+async function deduce(k: Kitchen, r: Rule, deduce: Deduction, why: string, chain: number[]) {
 	await remember(
 		k,
 		r.userId,
@@ -1067,12 +1387,13 @@ async function deduce(k: Kitchen, r: Rule, why: string, chain: number[]) {
 async function aloud(
 	k: Kitchen,
 	r: Rule,
+	act: RuleAct,
 	to: string[],
 	w: World,
 	away: (userId: string) => boolean = () => false
 ) {
-	const { notice } = r.spec;
-	if (!(r.spec.say ?? !r.userId)) return null;
+	const { notice } = act;
+	if (!(act.say ?? !r.userId)) return null;
 	const [satellites, settings] = await Promise.all([
 		familySatellites(k.familyId),
 		voiceSettings(k)
@@ -1088,14 +1409,14 @@ async function aloud(
 }
 
 /** Out loud too, if it says so and can (`aloud`), once. */
-async function sayAtHome(k: Kitchen, r: Rule, to: string[]) {
-	const out = await aloud(k, r, to, worldNow(k.familyId));
+async function sayAtHome(k: Kitchen, r: Rule, act: RuleAct, to: string[]) {
+	const out = await aloud(k, r, act, to, worldNow(k.familyId));
 	if (!out?.satellites.length) return;
-	const names = r.spec.notice.to === 'personas' ? r.spec.notice.names : [];
+	const names = act.notice.to === 'personas' ? act.notice.names : [];
 	// Its words as written; the «Aviso para…» in each satellite's language (#647).
 	sayOnSatellites(
 		out.satellites,
-		(language) => `${OWN_WORDS[language].noticeFor(names)}${r.spec.notice.text}`
+		(language) => `${OWN_WORDS[language].noticeFor(names)}${act.notice.text}`
 	);
 }
 
@@ -1117,8 +1438,9 @@ async function tryFire(
 		if (chain.length) console.info('[reglas] Cadena cortada', { id: r.id, chain });
 		return false;
 	}
-	const { ok, why, unknown } = await conditionsHold(w, r);
-	if (!ok) {
+	const run = await walk(w, r, because);
+	const { why, unknown } = run;
+	if (!run.steps.length) {
 		// One day at one time (#557): why not, kept, in case its moment goes by so.
 		const not = `${unknown ? NOT_KNOWN : HELD_NOT}${why.join(' y ')}`;
 		if (r.spec.when.kind === 'en_fecha' && r.lastWhy !== not) {
@@ -1127,7 +1449,7 @@ async function tryFire(
 		}
 		return false;
 	}
-	return fire(k, r, key, [because, ...why].join(' y '), chain, done);
+	return fire(k, r, key, because, run, chain, done);
 }
 
 /** In `lastWhy`, while its moment lasts (#557): what did not hold, or what was not known. */
@@ -1146,9 +1468,15 @@ async function missedMoment(k: Kitchen, r: Rule) {
 		: unknown
 			? r.lastWhy!.slice(NOT_KNOWN.length)
 			: 'no se pudo mirar a su hora';
+	// An errand does one thing (#557): its plug, if it switches one, and whom it is for.
+	const act: RuleAct = actsOf(r.spec)[0] ?? {
+		// Only an `expand` (#711): told as a notice to whom it is for.
+		then: 'avisar',
+		notice: { to: 'yo', userIds: [], names: [], text: '', level: 'normal' }
+	};
+	const p = act.then === 'enchufe' ? (act.plug ?? null) : null;
 	if (unknown) {
-		const p = r.spec.then === 'enchufe' ? r.spec.plug : null;
-		await tell(k.familyId, await recipients(k, r), {
+		await tell(k.familyId, await recipients(k, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: p
@@ -1169,8 +1497,7 @@ async function missedMoment(k: Kitchen, r: Rule) {
 	);
 	// What did not hold (#557, phase 3): in the Buzón, quietly; not known was told above.
 	if (paused && !unknown) {
-		const p = r.spec.then === 'enchufe' ? r.spec.plug : null;
-		await keepQuietly(k.familyId, await recipients(k, r), {
+		await keepQuietly(k.familyId, await recipients(k, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: p ? `🔌 No he ${plugVerb(p, 'hecho')} «${p.name}»` : '🔔 No ha hecho falta',
@@ -1407,33 +1734,26 @@ export async function checkTimedRules(familyId: string) {
 export async function tryRule(k: Kitchen, userId: string | null, id: number) {
 	const r = (await listRules(k, userId)).find((r) => r.id === id);
 	if (!r) return null;
-	const w = worldNow(k.familyId);
-	const { ok, why } = await conditionsHold(w, r);
+	// Its questions to the AI not asked: trying it costs nothing.
+	const w = worldNow(k.familyId, false);
+	const run = await walk(w, r);
+	const doing = run.steps.map((s) => s.act);
+	if (run.expanding && !run.unknown)
+		return `Ahora ${doing.length ? `${actsSaid(doing, true)} y ` : ''}la IA pensaría «${run.expanding}» y decidiría qué hacer${run.why.length ? ` (${run.why.join(' y ')})` : ''}; al probar no se le pregunta.`;
+	if (run.asking)
+		return `Ahora ${doing.length ? `${actsSaid(doing, true)} y luego ` : ''}preguntaría a la IA «${run.asking}»${run.why.length ? ` (${run.why.join(' y ')})` : ''}; lo demás depende de lo que conteste (al probar no se le pregunta).`;
 	const { weather } = r.spec.when;
 	// Waiting for the weather: it is part of what has to hold now.
 	if (r.spec.when.kind === 'tiempo' && weather) {
 		const found = await weatherFor(w, r, weather);
-		return found.hit && ok
-			? `Ahora sí avisaría: ${[found.hit, ...why].join(' y ')}.`
-			: `Ahora no avisaría: ${[found.hit ?? found.none, ...why].join(' y ')}.`;
+		return found.hit && doing.length
+			? `Ahora sí ${actsSaid(doing, true)}: ${[found.hit, ...run.why].join(' y ')}.`
+			: `Ahora no ${actsSaid(doing.length ? doing : actsOf(r.spec), true)}: ${[found.hit ?? found.none, ...run.why].join(' y ')}.`;
 	}
-	const [does, will] =
-		r.spec.then === 'deducir' && r.spec.deduce
-			? [`deduciría «${r.spec.deduce.text}»`, `deducirá «${r.spec.deduce.text}»`]
-			: r.spec.then === 'temporizador' && r.spec.timer
-				? [timerSaid(r.spec.timer, 'pondría'), timerSaid(r.spec.timer, 'pondrá')]
-				: r.spec.then === 'enchufe' && r.spec.plug
-					? [plugSaid(r.spec.plug, 'haria'), plugSaid(r.spec.plug, 'hara')]
-					: r.spec.then === 'gasto' && r.spec.expense
-						? [expenseSaid(r.spec.expense, 'propondría'), expenseSaid(r.spec.expense, 'propondrá')]
-						: r.spec.then === 'musica'
-							? [musicSaid('seguiría'), musicSaid('seguirá')]
-							: ['avisaría', 'avisará'];
-	if (!r.spec.conditions.length)
-		return `No tiene condiciones: ${will} siempre que llegue su momento.`;
-	return ok
-		? `Ahora sí se cumple (${why.join(' y ')}): ${does} en cuanto llegue su momento.`
-		: `Ahora no ${does}: ${why.join(' y ')}.`;
+	if (!conditionsIn(r.spec).length)
+		return `No tiene condiciones: ${actsSaid(actsOf(r.spec), false)} siempre que llegue su momento.`;
+	if (!doing.length) return `Ahora no ${actsSaid(actsOf(r.spec), true)}: ${run.why.join(' y ')}.`;
+	return `Ahora sí se cumple (${run.why.join(' y ')}): ${actsSaid(doing, true)} en cuanto llegue su momento.`;
 }
 
 // ——— «¿Qué pasaría…?» (#389) ———
@@ -1462,19 +1782,25 @@ const listed = (names: string[]) =>
  * To whom and how a notice would go then: «te avisaría en el Buzón y en el móvil, y en voz alta en
  * casa»; and, not out loud though it says so, why not.
  */
-async function tellsSaid(familyId: string, r: Rule, w: World, away: (userId: string) => boolean) {
+async function tellsSaid(
+	familyId: string,
+	r: Rule,
+	act: RuleAct,
+	w: World,
+	away: (userId: string) => boolean
+) {
 	const k = await kitchenFor(familyId, r.userId);
-	const to = await recipients(k, r);
+	const to = await recipients(k, r, act);
 	const people = await familyPeople(k);
 	const names = to.map((id) => people.find((p) => p.userId === id)?.name ?? '').filter(Boolean);
 	const who =
-		r.spec.notice.to === 'yo' && r.userId
+		act.notice.to === 'yo' && r.userId
 			? 'te avisaría'
 			: names.length
 				? `avisaría a ${listed(names)}`
 				: 'avisaría (a nadie con cuenta)';
-	const out = await aloud(k, r, to, w, away);
-	const how = `${who} en el Buzón y en el móvil${r.spec.notice.level === 'urgente' ? ' (urgente)' : ''}`;
+	const out = await aloud(k, r, act, to, w, away);
+	const how = `${who} en el Buzón y en el móvil${act.notice.level === 'urgente' ? ' (urgente)' : ''}`;
 	if (!out) return { how };
 	return out.satellites.length
 		? { how: `${how}, y en voz alta en casa` }
@@ -1559,7 +1885,7 @@ export async function simulateRules(k: Kitchen, userId: string, who: string, o: 
 				userId
 			);
 		},
-		tells: (r, w) => tellsSaid(k.familyId, r, w, (id) => o.ifs.away && id === userId)
+		tells: (r, act, w) => tellsSaid(k.familyId, r, act, w, (id) => o.ifs.away && id === userId)
 	});
 	let cost: number | null = 0;
 	for (const letters of unasked.values()) {
@@ -1598,7 +1924,7 @@ export interface FactNow {
 
 /** Whether `r` has `text` as a condition (not negated): by its words, or by its meaning kept. */
 const waitsOnFact = (r: Rule, text: string) =>
-	r.spec.conditions.some(
+	conditionsIn(r.spec).some(
 		(c) =>
 			c.kind === 'recuerdo' &&
 			!c.negate &&
@@ -1637,7 +1963,7 @@ export async function rulesNow(k: Kitchen, userId: string): Promise<FactNow[]> {
 							{ meaning: async (r, kind, text) => r.matches[matchKey(kind, text)] ?? null, deduced }
 						);
 					},
-					tells: (r, w) => tellsSaid(k.familyId, r, w, () => false)
+					tells: (r, act, w) => tellsSaid(k.familyId, r, act, w, () => false)
 				})
 			: [];
 	return facts.map((m) => {
@@ -1698,8 +2024,10 @@ export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDon
 			.from(rule)
 			.where(and(eq(rule.familyId, k.familyId), eq(rule.id, d.id)))
 	);
-	const p = r?.spec.then === 'enchufe' ? r.spec.plug : null;
-	if (!r || !p) return false;
+	// A satellite keeps only a rule of one plug alone (satellite-rule-of.ts).
+	const act = r ? simpleOf(r.spec)?.act : undefined;
+	const p = act?.then === 'enchufe' ? act.plug : null;
+	if (!r || !act || !p) return false;
 	const key = `satelite:${d.key}`;
 	if (r.fired.includes(key)) return false;
 	const when = new Date(d.at);
@@ -1738,7 +2066,7 @@ export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDon
 				? { until: new Date(d.at + p.minutes * 60_000).toISOString() }
 				: {})
 		});
-		await keepQuietly(k.familyId, await recipients(rk, r), {
+		await keepQuietly(k.familyId, await recipients(rk, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: `🔌 ${capital(plugSaid(p, 'hecho'))}`,
@@ -1750,7 +2078,7 @@ export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDon
 		return true;
 	}
 	if (Date.now() - d.at <= SATELLITE_TELL_MS)
-		await tell(k.familyId, await recipients(rk, r), {
+		await tell(k.familyId, await recipients(rk, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: `🔌 No he podido ${plugVerb(p, 'hacer')} «${p.name}»`,

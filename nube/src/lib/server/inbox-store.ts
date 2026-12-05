@@ -3,6 +3,8 @@ import { inbox } from '#lib/server/db/schema.ts';
 import type { ExpenseCategory } from 'comun/expenses.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import type { PushMessage } from '#lib/server/push.ts';
+import type { RuleAct } from '#lib/rules.ts';
+import type { PathCheck } from '#lib/server/rule-check.ts';
 
 /**
  * The «Buzón» in the database (#331): what inbox.ts tells each one, kept, read and taken out. Apart
@@ -41,7 +43,42 @@ export type Proposal =
 	| { type?: 'recuerdo'; text: string; untilDay: string | null; because: string }
 	| { type: 'regla'; said: string; because: string }
 	| ExpenseProposal
-	| { type: 'cita'; title: string; day: string; time: string | null; because: string };
+	| { type: 'cita'; title: string; day: string; time: string | null; because: string }
+	| PlanProposal
+	| OrderProposal;
+
+/**
+ * What an order said by voice would do (#711, phase 5: Pizca's `now`), offered for a yes: its
+ * effects, each on its records (their ids, and how they read), all done or none, until `until`.
+ */
+export interface OrderProposal {
+	type: 'orden';
+	said: string;
+	effects: {
+		effect: string;
+		targets: { id: string; label: string }[];
+		args: Record<string, unknown>;
+	}[];
+	until: string;
+	/** The order as the AI wrote it in Pizca, to see on the card while Pizca is young. */
+	code?: string;
+}
+
+/**
+ * What a rule wants to do only with a yes (#711, Pizca's `supervised`): its steps of that time,
+ * all done or none, until `until` (ISO); `path`, the conditions it went through, looked at again
+ * when answered: what no longer holds is not done.
+ */
+export interface PlanProposal {
+	type: 'plan';
+	ruleId: number;
+	steps: { act: RuleAct; why: string }[];
+	path: PathCheck[];
+	because: string;
+	until: string;
+	/** The rule in Pizca, to see on the card while Pizca is young (#711). */
+	code?: string;
+}
 
 /** An expense a rule proposes (#600), by an event of the Agenda marked as done. */
 export interface ExpenseProposal {
@@ -221,7 +258,9 @@ export async function answerProposal(k: Kitchen, userId: string, id: number, kep
 							? '✓ Añadido a la Agenda'
 							: row.proposal.type === 'gasto'
 								? '✓ Añadido a Dinero'
-								: '✓ Guardado en lo que la voz recuerda'
+								: row.proposal.type === 'plan' || row.proposal.type === 'orden'
+									? '✓ Hecho'
+									: '✓ Guardado en lo que la voz recuerda'
 					: '✗ No'
 			})
 			.where(eq(inbox.id, id));

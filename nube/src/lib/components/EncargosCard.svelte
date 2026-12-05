@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { itemSaid, type PlanCard } from '#lib/encargos.ts';
+	import { actsOf } from '#lib/rules.ts';
 
 	/**
 	 * Errands proposed by the AI in Preguntar (#557): each line with its check, all ticked at first;
@@ -28,14 +29,11 @@
 	let sending = $state(false);
 	let problems = $state<string[]>([]);
 
-	const icon = (it: PlanCard['items'][number]) =>
-		it.kind === 'aviso'
-			? '⏰'
-			: it.spec.then === 'enchufe'
-				? '🔌'
-				: it.spec.then === 'musica'
-					? '🎵'
-					: '🔔';
+	const icon = (it: PlanCard['items'][number]) => {
+		if (it.kind === 'aviso') return '⏰';
+		const then = actsOf(it.spec)[0]?.then;
+		return then === 'enchufe' ? '🔌' : then === 'musica' ? '🎵' : '🔔';
+	};
 </script>
 
 <form

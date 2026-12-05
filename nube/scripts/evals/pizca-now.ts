@@ -1,0 +1,184 @@
+/**
+ * Pizca's orders (#711, phase 5): what the family's AI writes for orders said by voice
+ * (`PIZCA_NOW_SYSTEM`), read and checked against Seilide's manifest, and run on an invented
+ * Agenda; its questions to the AI asked for real. What each would do, to judge by eye.
+ *
+ *   OPENROUTER_API_KEY=sk-or-… bun scripts/evals/pizca-now.ts [--model=…] [--runs=2] [nombre…]
+ */
+import { addDays, dayName, localDay, localTime } from 'comun/agenda.ts';
+import { askPizca, codeOf, type Message } from '../../src/lib/pizca/ask.ts';
+import { readCheckedOrder } from '../../src/lib/pizca/now.ts';
+import { runOrder, type Host, type Rec } from '../../src/lib/pizca/run.ts';
+import { PIZCA_NOW_SYSTEM, SEILIDE_MANIFEST } from '../../src/lib/pizca-seilide.ts';
+import { effectSaid } from '../../src/lib/order-said.ts';
+
+const key = process.env.OPENROUTER_API_KEY;
+if (!key) {
+	console.error('Falta OPENROUTER_API_KEY');
+	process.exit(1);
+}
+const arg = (name: string) =>
+	process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
+const MODEL = arg('model') ?? 'anthropic/claude-haiku-5.5';
+const RUNS = Number(arg('runs') ?? 1);
+const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+
+// An invented family's Agenda: Ana (who speaks), Luis and María.
+const today = localDay();
+const ev = (
+	id: number,
+	title: string,
+	inDays: number,
+	time: string | null,
+	people: string[]
+): Rec => ({
+	record: 'event',
+	id: String(id),
+	fields: {
+		title,
+		day: addDays(today, inDays),
+		time,
+		when: `${dayName(addDays(today, inDays))}${time ? `, a las ${time}` : ''}`,
+		people,
+		repeats: false,
+		reminder: 'none'
+	}
+});
+const EVENTS = [
+	ev(1, 'Dentista', 2, '10:00', ['Ana']),
+	ev(2, 'Pediatra', 5, '17:30', ['Luis']),
+	ev(3, 'Cumpleaños de María', 6, null, ['María']),
+	ev(4, 'Reunión del cole', 9, '18:00', ['Ana', 'Luis']),
+	ev(5, 'Oculista', 12, '09:15', ['María']),
+	ev(6, 'Cena con los Pérez', 15, '21:00', []),
+	ev(7, 'Análisis de sangre', 20, '08:00', ['Ana']),
+	ev(8, 'Fútbol', 3, '18:00', ['Luis']),
+	ev(9, 'ITV del coche', 25, '11:00', [])
+];
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+let cost = 0;
+async function ask(messages: Message[], json?: object) {
+	const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+		method: 'POST',
+		headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			model: MODEL,
+			messages,
+			max_tokens: 4_000,
+			...(json
+				? {
+						response_format: {
+							type: 'json_schema',
+							json_schema: { name: 'answers', strict: true, schema: json }
+						}
+					}
+				: {})
+		}),
+		signal: AbortSignal.timeout(60_000)
+	});
+	const body = (await res.json()) as {
+		choices?: { message?: { content?: string } }[];
+		usage?: { cost?: number };
+	};
+	cost += body.usage?.cost ?? 0;
+	return body.choices?.[0]?.message?.content ?? '';
+}
+
+const host: Host = {
+	read: async (_c, args) => {
+		const days = Number(args.days) || 30;
+		const words = ((args.words as string[] | undefined) ?? []).map(plain);
+		const whom = ((args.people as string[] | undefined) ?? []).map(plain);
+		return EVENTS.filter(
+			(e) =>
+				String(e.fields.day) <= addDays(today, days) &&
+				words.every((w) => plain(String(e.fields.title)).includes(w)) &&
+				(!whom.length || (e.fields.people as string[]).some((p) => whom.includes(plain(p))))
+		);
+	},
+	askMany: async (qs, as, choices) => {
+		const item =
+			as === 'yes_no'
+				? { type: 'boolean' }
+				: as === 'number'
+					? { type: 'number' }
+					: { type: 'string', enum: choices };
+		const text = await ask(
+			[
+				{
+					role: 'system',
+					content:
+						'Contestas preguntas sobre cosas de una familia, una por cada una, en el mismo orden, con lo que se ve en cada una; si no se puede saber, lo más probable.'
+				},
+				{
+					role: 'user',
+					content: qs
+						.map((q, i) => {
+							const f = q.about?.fields ?? {};
+							return `${i + 1}. ${q.question}${q.about ? ` Sobre: ${JSON.stringify({ title: f.title, day: f.day, time: f.time, people: f.people })}` : ''}`;
+						})
+						.join('\n')
+				}
+			],
+			{
+				type: 'object',
+				additionalProperties: false,
+				required: ['answers'],
+				properties: { answers: { type: 'array', items: item } }
+			}
+		);
+		const got = JSON.parse(text) as { answers: unknown[] };
+		return qs.map((_, i) => (got.answers[i] ?? null) as boolean | number | string | null);
+	}
+};
+
+const CASES = [
+	{
+		name: 'médicos',
+		said: 'pon un aviso de una hora antes a todas las citas de médicos de toda la familia de este mes'
+	},
+	{ name: 'quitar', said: 'quita los avisos de las citas de la semana que viene' },
+	{ name: 'de Luis', said: 'avísame el día antes de todas las citas de Luis' },
+	{ name: 'contar', said: 'dime cuántas citas tenemos este mes y cuáles' },
+	{ name: 'una', said: 'pon un aviso una hora antes a la cita del dentista' },
+	{
+		name: 'propónmelo',
+		said: 'propónme poner aviso el día antes a las citas de este mes que no son de médicos'
+	},
+	{ name: 'borrar', said: 'borra todas las citas de mañana' }
+];
+
+for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.includes(o))))
+	for (let run = 0; run < RUNS; run++) {
+		const t0 = performance.now();
+		let text = '';
+		const got = await askPizca(
+			async (messages) => (text = await ask(messages)),
+			PIZCA_NOW_SYSTEM(today, localTime(), ['Ana', 'Luis', 'María'], 'Quien lo pide es Ana.'),
+			c.said,
+			2,
+			readCheckedOrder(SEILIDE_MANIFEST)
+		);
+		console.log(`— ${c.name}: «${c.said}» (${got.attempts} int.)`);
+		console.log(codeOf(text));
+		if ('problem' in got) {
+			console.log(`✗ sin leer: ${got.why}\n`);
+			continue;
+		}
+		if (got.read.whyNot !== undefined) {
+			console.log(`→ no se puede: ${got.read.whyNot}\n`);
+			continue;
+		}
+		try {
+			const plan = await runOrder(got.read, SEILIDE_MANIFEST, host);
+			for (const e of plan.effects)
+				console.log(
+					`→ ${e.supervised ? '✋ ' : ''}${effectSaid({ ...e, targets: e.targets.map((t) => ({ label: String(t.fields.title) })) })}`
+				);
+		} catch (error) {
+			console.log(`✗ al hacerla: ${error instanceof Error ? error.message : error}`);
+		}
+		console.log(`(${Math.round(performance.now() - t0)} ms)\n`);
+	}
+console.log(`$${cost.toFixed(4)}`);

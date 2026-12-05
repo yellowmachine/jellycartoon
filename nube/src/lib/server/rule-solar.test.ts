@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { RULE_TEMPLATES } from '#lib/rule-templates.ts';
-import { specOf, type RuleSpec, type TranslatedRule } from '#lib/rules.ts';
+import { simpleOf, specOf, type RuleSpec, type TranslatedRule } from '#lib/rules.ts';
 import type { SolarDay } from '#lib/solar.ts';
 import { conditionsHold, solarFor, type Rule, type World } from './rule-check.ts';
 
@@ -158,32 +158,56 @@ test('the AI’s rule: placas kept with what it checks, dropped without it', () 
 			time: '09:00',
 			weather: { what: 'ninguno', hours: 0, threshold: null, where: 'casa' }
 		},
-		conditions: [
+		nodes: [
 			{
-				kind: 'placas',
-				words: [],
-				negate: false,
-				weather: { what: 'ninguno', hours: 0, threshold: null, where: 'casa' },
-				solar: 'sobra_sol'
+				id: 'si',
+				kind: 'si',
+				said: 'si sobra sol',
+				conditions: [
+					{
+						kind: 'placas',
+						words: [],
+						negate: false,
+						weather: { what: 'ninguno', hours: 0, threshold: null, where: 'casa' },
+						solar: 'sobra_sol'
+					},
+					{
+						kind: 'placas',
+						words: [],
+						negate: false,
+						weather: { what: 'ninguno', hours: 0, threshold: null, where: 'casa' },
+						solar: 'ninguno'
+					}
+				],
+				yes: 'haz',
+				no: null,
+				next: null,
+				then: 'avisar',
+				deduce: { text: '', days: 0 },
+				timer: { minutes: 0, label: '' },
+				notice: { to: 'yo', people: [], text: 'Pon la lavadora', level: 'normal' },
+				say: false
 			},
 			{
-				kind: 'placas',
-				words: [],
-				negate: false,
-				weather: { what: 'ninguno', hours: 0, threshold: null, where: 'casa' },
-				solar: 'ninguno'
+				id: 'haz',
+				kind: 'haz',
+				said: 'te aviso',
+				conditions: [],
+				yes: null,
+				no: null,
+				next: null,
+				then: 'avisar',
+				deduce: { text: '', days: 0 },
+				timer: { minutes: 0, label: '' },
+				notice: { to: 'yo', people: [], text: 'Pon la lavadora', level: 'normal' },
+				say: false
 			}
 		],
-		then: 'avisar',
-		deduce: { text: '', days: 0 },
-		timer: { minutes: 0, label: '' },
-		notice: { to: 'yo', people: [], text: 'Pon la lavadora', level: 'normal' },
-		once: false,
-		say: false
+		once: false
 	};
 	const out = specOf(t, () => null);
 	if (!('spec' in out)) throw new Error(out.problem);
-	expect(out.spec.conditions).toEqual([
+	expect(simpleOf(out.spec)?.conditions).toEqual([
 		{ kind: 'placas', words: [], negate: false, solar: 'sobra_sol' }
 	]);
 });
@@ -191,6 +215,6 @@ test('the AI’s rule: placas kept with what it checks, dropped without it', () 
 test('the ready ones with the panels are well made', () => {
 	for (const id of ['sobra-sol', 'poco-sol-manana']) {
 		const t = RULE_TEMPLATES.find((t) => t.id === id)!;
-		expect(t.rules[0]!.spec.conditions[0]).toMatchObject({ kind: 'placas' });
+		expect(t.rules[0]!.spec.conditions![0]).toMatchObject({ kind: 'placas' });
 	}
 });

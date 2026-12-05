@@ -1,3 +1,4 @@
+import { doOrder } from '#lib/server/pizca-seilide.ts';
 import { musicSourceOf } from '../music-source.ts';
 import { tickOffBought } from '#lib/server/expenses/bought-list.ts';
 import { STATIONS, COUNTRIES } from 'comun/radio.ts';
@@ -195,6 +196,7 @@ const ASKED_TO_KEEP = new Set([
 	'take_note',
 	'create_rule',
 	'delete_rule',
+	'do_now',
 	'move_errand',
 	'leave_message'
 ]);
@@ -1107,6 +1109,14 @@ function ruleTools(satellite: boolean): Tool[] {
 			satellite ? ['text'] : ['text', 'whose']
 		),
 		tool(
+			'do_now',
+			'Hace ahora algo sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». Lo que toca a muchas se le propone en el Buzón para que diga que sí. No para crear una cita (add_event) ni para algo que se comprueba solo más adelante (create_rule). Contesta con lo que ha hecho o propuesto.',
+			{
+				text: { type: 'string', description: 'Lo que pide, tal como lo ha dicho, completo.' }
+			},
+			['text']
+		),
+		tool(
 			'list_rules',
 			'Las reglas que puede ver quien habla, con su número: «¿qué reglas tengo?», o para borrar una.',
 			{},
@@ -1566,6 +1576,19 @@ async function runTool(
 					console.warn('[reglas] Al satélite', err)
 				);
 			return `Regla ${id} creada, ${whose ? 'solo de quien habla' : 'de toda la casa'}. Así la ha entendido: «${ruleSaid(made)}». Díselo corto, para que pueda corregirla.`;
+		}
+		case 'do_now': {
+			const said = typeof args.text === 'string' ? args.text.slice(0, MAX_RULE) : '';
+			if (!said.trim()) return 'Falta qué hacer.';
+			const done = await doOrder(
+				ctx.k,
+				ctx.memoryOf,
+				ctx.order.satellite ? null : ctx.order.who.name || null,
+				said
+			);
+			if ('problem' in done) return `No se ha hecho: ${done.problem} Díselo.`;
+			ctx.outcome.done++;
+			return `${done.said} Díselo corto.`;
 		}
 		case 'list_rules': {
 			const rules = await listRules(ctx.k, ctx.memoryOf);

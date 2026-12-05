@@ -15,6 +15,21 @@ import {
 	type SolarCheck,
 	type TemperatureCheck,
 	type TimeWindow,
+	type RuleAct,
+	isDo,
+	isAsk,
+	isExpand,
+	isTry,
+	granted,
+	nodesOf,
+	conditionsIn,
+	answerSaid,
+	type AskValue,
+	type RuleAsk,
+	type RuleExpand,
+	type RuleError,
+	type RuleTry,
+	type RuleNode,
 	type WeatherCheck,
 	WEEKDAYS
 } from '#lib/rules.ts';
@@ -124,6 +139,27 @@ export interface World {
 	 * known (OwnTracks not connected). Unset: a moment to come, not known beforehand.
 	 */
 	placesNow?(r: Rule): Promise<string[] | string>;
+	/**
+	 * A «pregunta» asked of the family's AI when it is reached (#710), with what happened and what
+	 * is known then; `{ problem }`, it could not answer. Unset: not asked (Probar, a simulation).
+	 */
+	askAi?(
+		r: Rule,
+		ask: RuleAsk['ask'],
+		known: { because: string; why: string[] }
+	): Promise<AskValue | { problem: string }>;
+	/**
+	 * An `expand`'s steps written by the family's AI when it is reached (#711), for what happened
+	 * and what is known then (read and checked: ifs and actions only); `{ problem }`, it could not.
+	 * Unset: not asked (Probar, a simulation).
+	 */
+	/** Waits `seconds` before trying a `begin` again (#711): only when a rule is really done. */
+	wait?(seconds: number): Promise<void>;
+	expandAi?(
+		r: Rule,
+		expand: RuleExpand['expand'],
+		known: { because: string; why: string[] }
+	): Promise<RuleNode[] | { problem: string }>;
 	/**
 	 * Whether `text` is what `r` waits for, by its meaning, when its words do not find it: kept,
 	 * or asked; null, not known (words only).
@@ -313,7 +349,8 @@ export const awayOn = (trips: Trip[], day: string) =>
 async function holds(
 	w: World,
 	r: Rule,
-	c: Condition
+	c: Condition,
+	answers: ReadonlyMap<string, AskValue> = new Map()
 ): Promise<{ ok: boolean; why: string; unknown?: boolean }> {
 	const today = w.today;
 	const mine = Boolean(r.userId);
@@ -417,6 +454,25 @@ async function holds(
 			none = set ? `todavía es de día (anochece a las ${set})` : 'es de día';
 			break;
 		}
+		case 'respuesta': {
+			if (!c.answer) break;
+			const { name, compare, value } = c.answer;
+			const got = answers.get(name);
+			if (got === undefined)
+				return { ok: false, why: `no se ha preguntado «${name}»`, unknown: true };
+			const hit =
+				compare === 'si'
+					? got === true
+					: compare === 'mas_de'
+						? Number(got) > Number(value)
+						: compare === 'menos_de'
+							? Number(got) < Number(value)
+							: fold(String(got)) === fold(String(value));
+			const now = `la IA ha contestado «${answerSaid(got)}» a «${name}»`;
+			found = hit ? now : null;
+			none = now;
+			break;
+		}
 		case 'agenda_hoy': {
 			const o = await firstFitting(
 				w,
@@ -456,14 +512,228 @@ export function inWindow(win: TimeWindow, day: string, time: string) {
  * All of its conditions: whether they hold, and why; `unknown`, one could not be known now (and
  * the others hold: what is missing is only that).
  */
-export async function conditionsHold(w: World, r: Rule) {
+export async function conditionsHold(
+	w: World,
+	r: Rule,
+	/** Unset: all of a rule from before (one «si»; a tree is walked, `walk`). */
+	conditions: Condition[] = conditionsIn(r.spec),
+	/** What its «pregunta» steps got so far (#710). */
+	answers: ReadonlyMap<string, AskValue> = new Map()
+) {
 	const checked = [];
-	for (const c of r.spec.conditions) checked.push(await holds(w, r, c));
+	for (const c of conditions) checked.push(await holds(w, r, c, answers));
 	return {
 		ok: checked.every((c) => c.ok),
 		why: checked.map((c) => c.why),
 		unknown: checked.some((c) => c.unknown) && checked.every((c) => c.ok || c.unknown)
 	};
+}
+
+/** A step a rule would do now (#710): its action, and why, the conditions it came through. */
+/** A «si» a rule went through (#711), and whether its conditions held then. */
+export interface PathCheck {
+	conditions: Condition[];
+	ok: boolean;
+}
+
+export interface Step {
+	act: RuleAct;
+	why: string[];
+	/** Within a `begin` (#711): what if it fails when done. */
+	guard?: Guard;
+	/** A rescue's, with `on_failure: :continue` (#711): if it fails, the rest goes on. */
+	goOn?: boolean;
+}
+
+/** What a rule's walk found (#710, #711). */
+export interface Walked {
+	steps: Step[];
+	why: string[];
+	unknown: boolean;
+	/** What failed, when it stopped so (#711, phase 4). */
+	error?: RuleError;
+	asking?: string;
+	/** An `expand` not asked (#711: Probar, a simulation): what the AI would think about. */
+	expanding?: string;
+	/** Each «si» it went through, with what its conditions gave: to look again later (#711). */
+	path: PathCheck[];
+}
+
+/** Where a region of steps stopped: at a question not asked, or at what failed. */
+type Stop = { asking: string } | { error: RuleError };
+
+interface Walking {
+	steps: Step[];
+	why: string[];
+	path: PathCheck[];
+	answers: Map<string, AskValue>;
+	expanding?: string;
+	/** Steps it may still go through: a guard against a tree gone wrong. */
+	budget: number;
+}
+
+/**
+ * Its tree walked now (#710): from the first step, each «si» by its conditions (`then` if they
+ * hold, `else` if not), each «haz» kept as a step to do, until the end. `why`, every condition
+ * looked at on the way; `unknown`, one could not be known (a sensor without a recent reading, the
+ * house not answering): it stops there, and what came before it is still done. A «pregunta» is
+ * asked of the AI with `because` and what is known so far, its answer kept for the conditions
+ * after it; with no AI to ask (Probar, a simulation), it stops there too: `asking`, its question.
+ */
+export async function walk(w: World, r: Rule, because = ''): Promise<Walked> {
+	const nodes = nodesOf(r.spec);
+	const c: Walking = {
+		steps: [],
+		why: [],
+		path: [],
+		answers: new Map(),
+		budget: 4 * nodes.length + 4
+	};
+	const stop = await walkFrom(w, r, because, c, nodes[0]?.id ?? null);
+	const out = { steps: c.steps, why: c.why, path: c.path, expanding: c.expanding };
+	if (!stop) return { ...out, unknown: false };
+	if ('asking' in stop) return { ...out, unknown: false, asking: stop.asking };
+	return { ...out, unknown: true, error: stop.error };
+}
+
+/**
+ * The steps from `at` until one ends (null: the rule's end, or a `begin`'s steps' or rescue's),
+ * into `c`; each step within a `begin`, with its `guard`, for what fails when it is done.
+ */
+async function walkFrom(
+	w: World,
+	r: Rule,
+	because: string,
+	c: Walking,
+	at: string | null,
+	guard?: Guard
+): Promise<Stop | null> {
+	const byId = new Map(nodesOf(r.spec).map((n) => [n.id, n]));
+	const push = (act: RuleAct, why: string[]) =>
+		c.steps.push({ act, why, ...(guard ? { guard } : {}) });
+	while (at && c.budget-- > 0) {
+		const n = byId.get(at);
+		if (!n) break;
+		if (isDo(n)) {
+			push(n.do, [...c.why]);
+			at = n.next;
+			continue;
+		}
+		if (isTry(n)) {
+			const stop = await attempt(w, r, because, c, n);
+			if (stop) return stop;
+			at = n.next;
+			continue;
+		}
+		if (isExpand(n)) {
+			const { prompt, allow } = n.expand;
+			at = n.next;
+			// Not asked here (Probar, a simulation): what comes after does not depend on it.
+			if (!w.expandAi) {
+				c.expanding ??= prompt;
+				continue;
+			}
+			const got = await w.expandAi(r, n.expand, { because, why: [...c.why] });
+			if (!Array.isArray(got)) {
+				c.why.push(got.problem);
+				return { error: 'ia_falla' };
+			}
+			if (!got.length) {
+				c.why.push(`la IA no ve nada que hacer para «${prompt}»`);
+				continue;
+			}
+			// Its steps walked as the rule's own, without asking again; what the rule did not allow
+			// when it was saved, offered (#711).
+			const sub = await walk(
+				{ ...w, askAi: undefined, expandAi: undefined },
+				{ ...r, spec: { ...r.spec, nodes: got } },
+				because
+			);
+			const decided = `la IA lo decide para «${prompt}»`;
+			c.path.push(...sub.path);
+			if (sub.unknown) {
+				c.why.push(decided, ...sub.why);
+				return { error: sub.error ?? 'sin_saber' };
+			}
+			c.why.push(decided);
+			for (const s of sub.steps)
+				push(granted(s.act, allow) ? s.act : { ...s.act, supervised: true }, [...c.why, ...s.why]);
+			continue;
+		}
+		if (isAsk(n)) {
+			// Not asked here (Probar, a simulation): what comes after depends on its answer.
+			if (!w.askAi) return { asking: n.ask.question };
+			const got = await w.askAi(r, n.ask, { because, why: [...c.why] });
+			if (typeof got === 'object') {
+				c.why.push(got.problem);
+				return { error: 'ia_falla' };
+			}
+			c.answers.set(n.ask.into, got);
+			c.why.push(`la IA contesta «${answerSaid(got)}» a «${n.ask.question}»`);
+			at = n.next;
+			continue;
+		}
+		const held = await conditionsHold(w, r, n.if, c.answers);
+		c.why.push(...held.why);
+		if (held.unknown) return { error: 'sin_saber' };
+		c.path.push({ conditions: n.if, ok: held.ok });
+		at = held.ok ? n.then : n.else;
+	}
+	return null;
+}
+
+/**
+ * A `begin` (#711, phase 4): its steps; if one fails with what it attends to, walked again (only
+ * when really doing it: walking does nothing yet, so it only plans again), up to `retry` more
+ * times; then its rescue. What it does not attend to, or its rescue failing (unless it goes on),
+ * stops the rule there.
+ */
+async function attempt(w: World, r: Rule, because: string, c: Walking, n: RuleTry) {
+	const t = n.try;
+	const caught = (e: RuleError) => !t.errors.length || t.errors.includes(e);
+	const mark = { steps: c.steps.length, why: c.why.length, path: c.path.length };
+	const guard: Guard = {
+		tryId: n.id,
+		errors: t.errors,
+		retry: t.retry,
+		waitS: t.waitS,
+		onFailure: t.onFailure,
+		// Its rescue, for what fails when it is done, walked then: what it asks, only if needed.
+		rescue: async () => {
+			const rc: Walking = { ...c, steps: [], why: [...c.why], path: [], budget: 4 * 8 };
+			const stop = await walkFrom(w, r, because, rc, t.rescue);
+			return { steps: rc.steps, why: rc.why, failed: !!stop && 'error' in stop };
+		}
+	};
+	let stop: Stop | null;
+	for (let tries = 0; ; tries++) {
+		stop = await walkFrom(w, r, because, c, t.body, guard);
+		if (!stop || 'asking' in stop || !caught(stop.error)) break;
+		if (tries >= t.retry || !w.askAi) break;
+		c.steps.length = mark.steps;
+		c.why.length = mark.why;
+		c.path.length = mark.path;
+		await w.wait?.(t.waitS);
+	}
+	if (!stop || 'asking' in stop || !caught(stop.error)) return stop;
+	c.why.push('así que hago lo previsto si falla');
+	const failed = await walkFrom(w, r, because, c, t.rescue);
+	if (!failed || 'asking' in failed || t.onFailure !== 'seguir') return failed;
+	c.why.push('también ha fallado, y sigo');
+	return null;
+}
+
+/**
+ * A step within a `begin` (#711, phase 4): what it attends to if it fails when done, how many
+ * more times, how far apart, and its rescue, walked then.
+ */
+export interface Guard {
+	tryId: string;
+	errors: RuleError[];
+	retry: number;
+	waitS: number;
+	onFailure: RuleTry['try']['onFailure'];
+	rescue: () => Promise<{ steps: Step[]; why: string[]; failed: boolean }>;
 }
 
 const degreesSaid = (c: number) => `${c.toLocaleString('es-ES', { maximumFractionDigits: 1 })} °C`;

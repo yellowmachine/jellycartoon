@@ -27,7 +27,8 @@ import {
 	type AgendaPerson,
 	type AgendaToday,
 	type EventInput,
-	type Occurrence
+	type Occurrence,
+	type Remind
 } from 'comun/agenda.ts';
 import { nextStartDay, startDays } from './repeat.ts';
 
@@ -367,6 +368,27 @@ export async function updateEvent(k: Kitchen, id: number, input: EventInput) {
 	});
 	if (done) changed(k.familyId);
 	return done;
+}
+
+/**
+ * Only its reminder changed (#711, an order: «aviso una hora antes a las citas de médicos»): told
+ * afresh. False if it is gone; an hour before is only for one with a time.
+ */
+export async function setEventRemind(k: Kitchen, id: number, remind: Remind) {
+	const rows = await k.run((tx) =>
+		tx
+			.update(calendarEvent)
+			.set({ remind, remindedDay: null })
+			.where(
+				and(
+					eq(calendarEvent.id, id),
+					remind === 'hora' ? isNotNull(calendarEvent.startTime) : undefined
+				)
+			)
+			.returning({ id: calendarEvent.id })
+	);
+	if (rows.length) changed(k.familyId);
+	return rows.length > 0;
 }
 
 export async function deleteEvent(k: Kitchen, id: number) {

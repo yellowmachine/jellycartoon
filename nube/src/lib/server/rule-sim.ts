@@ -1,7 +1,7 @@
 import {
 	boughtWhy,
-	conditionsHold,
 	fittingAll,
+	walk,
 	dueIn,
 	fits,
 	MAX_CHAIN,
@@ -29,6 +29,10 @@ import {
 	ruleSaid,
 	sunsetSaid,
 	timerSaid,
+	actsOf,
+	actsSaid,
+	conditionsIn,
+	type RuleAct,
 	type RuleSpec
 } from '#lib/rules.ts';
 
@@ -184,7 +188,16 @@ export interface Outcome {
 	/** `HH:MM` it would do it, or holds at; null, it does not wait for the clock. */
 	at: string | null;
 	/** What it would do: tell, keep a fact; null, nothing. */
-	does: 'avisa' | 'deduce' | 'temporizador' | 'enchufe' | 'gasto' | 'musica' | null;
+	does:
+		| 'avisa'
+		| 'deduce'
+		| 'temporizador'
+		| 'enchufe'
+		| 'gasto'
+		| 'musica'
+		| 'propone'
+		| 'decide'
+		| null;
 	said: string;
 }
 
@@ -250,18 +263,7 @@ export const boughtItems = (text: string) =>
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What a rule would do, in words: «deduciría «Hay ropa tendida»», «avisaría». */
-const doesSaid = (r: Rule) =>
-	r.spec.then === 'deducir' && r.spec.deduce
-		? `deduciría «${r.spec.deduce.text}»`
-		: r.spec.then === 'temporizador' && r.spec.timer
-			? timerSaid(r.spec.timer, 'pondría')
-			: r.spec.then === 'enchufe' && r.spec.plug
-				? plugSaid(r.spec.plug, 'haria')
-				: r.spec.then === 'gasto' && r.spec.expense
-					? expenseSaid(r.spec.expense, 'propondría')
-					: r.spec.then === 'musica'
-						? musicSaid('seguiría')
-						: 'avisaría';
+const doesSaid = (r: Rule) => actsSaid(actsOf(r.spec), true);
 
 /**
  * The rules, in the span `from`…`to` (minutes, as `minutesOf`, the same day). `world`, the world
@@ -282,7 +284,7 @@ export async function simulate({
 	/** Something that happens at `from` («y si…»), and whose it is (null: the house's). */
 	happens?: (WhatIf['happens'] & { ownerId: string | null }) | null;
 	world: (minute: number, deduced: readonly Deduced[]) => World;
-	tells: (r: Rule, w: World) => Promise<{ how: string; after?: string }>;
+	tells: (r: Rule, act: RuleAct, w: World) => Promise<{ how: string; after?: string }>;
 }): Promise<Outcome[]> {
 	const deduced: Deduced[] = [];
 	const at = (minute: number) => ({ ...world(minute, deduced), from, to });
@@ -299,10 +301,61 @@ export async function simulate({
 			minute: minute ?? Number.MAX_SAFE_INTEGER
 		});
 
-	async function act(r: Rule, w: World, minute: number, why: string, chain: number[]) {
+	/**
+	 * Its tree walked at `minute` (#710): each step it comes to, done; none, why not kept.
+	 * `because`, what happened.
+	 */
+	async function attempt(r: Rule, w: World, minute: number, because: string, chain: number[]) {
+		const out = await walk(w, r);
+		// Not asked in a simulation (#711): what the AI would think about there, said.
+		if (out.expanding && !out.unknown) {
+			done.add(r.id);
+			said(
+				r,
+				minute,
+				'decide',
+				`La IA pensaría «${out.expanding}» y decidiría qué hacer (lo que la regla no le deja hacer sola, te lo propondría). Porque ${[because, ...out.why].join(' y ')}.`
+			);
+		}
+		if (!out.steps.length) {
+			if (out.expanding && !out.unknown) return;
+			// A question to the AI (#710) is not asked in a simulation: what follows depends on it.
+			const why = out.asking
+				? `${[because, ...out.why].join(' y ')}; entonces preguntaría a la IA «${out.asking}» y lo demás depende de lo que conteste`
+				: [because, ...out.why].join(' pero ');
+			missed.set(r.id, { minute, why });
+			return;
+		}
+		const offered = out.steps.filter((s) => s.act.supervised);
+		for (const step of out.steps)
+			if (!step.act.supervised)
+				await doStep(r, step.act, w, minute, [because, ...step.why].join(' y '), chain);
+		// Those that need a yes (#711): offered, not done, so nothing follows from them.
+		if (offered.length) {
+			done.add(r.id);
+			said(
+				r,
+				minute,
+				'propone',
+				`Te propondría ${actsSaid(
+					offered.map((s) => ({ ...s.act, supervised: false })),
+					true
+				)}, y lo haría si lo apruebas. Porque ${[because, ...offered[0]!.why].join(' y ')}.`
+			);
+		}
+	}
+
+	async function doStep(
+		r: Rule,
+		a: RuleAct,
+		w: World,
+		minute: number,
+		why: string,
+		chain: number[]
+	) {
 		done.add(r.id);
-		const { deduce } = r.spec;
-		if (r.spec.then === 'deducir' && deduce) {
+		const { deduce } = a;
+		if (a.then === 'deducir' && deduce) {
 			deduced.push({ userId: r.userId, text: deduce.text, because: `porque ${why}` });
 			said(
 				r,
@@ -319,44 +372,32 @@ export async function simulate({
 				const fit = await fits(w, q, q.spec.when.words, 'recuerdo', deduce.text);
 				if (!fit.ok) continue;
 				const because = `se deduce «${deduce.text}»${fit.why}`;
-				const holds = await conditionsHold(w, q);
-				if (holds.ok) await act(q, w, minute, [because, ...holds.why].join(' y '), through);
-				else missed.set(q.id, { minute, why: [because, ...holds.why].join(' pero ') });
+				await attempt(q, w, minute, because, through);
 			}
 			return;
 		}
-		if (r.spec.then === 'temporizador' && r.spec.timer) {
-			said(
-				r,
-				minute,
-				'temporizador',
-				`${capital(timerSaid(r.spec.timer, 'pondría'))}. Porque ${why}.`
-			);
+		if (a.then === 'temporizador' && a.timer) {
+			said(r, minute, 'temporizador', `${capital(timerSaid(a.timer, 'pondría'))}. Porque ${why}.`);
 			return;
 		}
-		if (r.spec.then === 'enchufe' && r.spec.plug) {
-			said(r, minute, 'enchufe', `${capital(plugSaid(r.spec.plug, 'haria'))}. Porque ${why}.`);
+		if (a.then === 'enchufe' && a.plug) {
+			said(r, minute, 'enchufe', `${capital(plugSaid(a.plug, 'haria'))}. Porque ${why}.`);
 			return;
 		}
-		if (r.spec.then === 'musica') {
+		if (a.then === 'musica') {
 			said(r, minute, 'musica', `${capital(musicSaid('seguiría'))}, si sonaba. Porque ${why}.`);
 			return;
 		}
-		if (r.spec.then === 'gasto' && r.spec.expense) {
-			said(
-				r,
-				minute,
-				'gasto',
-				`${capital(expenseSaid(r.spec.expense, 'propondría'))}. Porque ${why}.`
-			);
+		if (a.then === 'gasto' && a.expense) {
+			said(r, minute, 'gasto', `${capital(expenseSaid(a.expense, 'propondría'))}. Porque ${why}.`);
 			return;
 		}
-		const { how, after } = await tells(r, w);
+		const { how, after } = await tells(r, a, w);
 		said(
 			r,
 			minute,
 			'avisa',
-			`${capital(how)}: «${r.spec.notice.text}». Porque ${why}.${after ? ` ${after}` : ''}`
+			`${capital(how)}: «${a.notice.text}». Porque ${why}.${after ? ` ${after}` : ''}`
 		);
 	}
 
@@ -387,9 +428,7 @@ export async function simulate({
 					continue;
 				}
 				const because = plugWhy(p, time);
-				const holds = await conditionsHold(start, r);
-				if (holds.ok) await act(r, start, from, [because, ...holds.why].join(' y '), []);
-				else missed.set(r.id, { minute: from, why: [because, ...holds.why].join(' pero ') });
+				await attempt(r, start, from, because, []);
 				continue;
 			}
 			if (kind === 'lugar_llega' || kind === 'lugar_sale') {
@@ -410,9 +449,7 @@ export async function simulate({
 					continue;
 				}
 				const because = placeWhy(p, time);
-				const holds = await conditionsHold(start, r);
-				if (holds.ok) await act(r, start, from, [because, ...holds.why].join(' y '), []);
-				else missed.set(r.id, { minute: from, why: [because, ...holds.why].join(' pero ') });
+				await attempt(r, start, from, because, []);
 				continue;
 			}
 			if (r.spec.when.kind !== kind || !waitsFor(r, kind, ownerId)) continue;
@@ -426,9 +463,7 @@ export async function simulate({
 					continue;
 				}
 				const because = boughtWhy('', found);
-				const holds = await conditionsHold(start, r);
-				if (holds.ok) await act(r, start, from, [because, ...holds.why].join(' y '), []);
-				else missed.set(r.id, { minute: from, why: [because, ...holds.why].join(' pero ') });
+				await attempt(r, start, from, because, []);
 				continue;
 			}
 			const fit =
@@ -447,9 +482,7 @@ export async function simulate({
 						: kind === 'cita_hecha'
 							? `está hecho «${text}»`
 							: `piden recordar «${text}»`) + fit.why;
-			const holds = await conditionsHold(start, r);
-			if (holds.ok) await act(r, start, from, [because, ...holds.why].join(' y '), []);
-			else missed.set(r.id, { minute: from, why: [because, ...holds.why].join(' pero ') });
+			await attempt(r, start, from, because, []);
 		}
 	}
 
@@ -470,9 +503,7 @@ export async function simulate({
 		// Once a day, as the server: the weather's, its once-only ones; the rest, each time it is due.
 		if (done.has(r.id) && (r.spec.once || r.spec.when.kind === 'tiempo')) continue;
 		const w = at(minute);
-		const holds = await conditionsHold(w, r);
-		if (holds.ok) await act(r, w, minute, [why, ...holds.why].join(' y '), []);
-		else missed.set(r.id, { minute, why: [why, ...holds.why].join(' pero ') });
+		await attempt(r, w, minute, why, []);
 	}
 
 	// And the rest: why not, or what they wait for.
@@ -489,17 +520,21 @@ export async function simulate({
 		}
 		const { when } = r.spec;
 		if (EVENT_KINDS.has(when.kind)) {
-			const holds = await conditionsHold(start, r);
+			const out = await walk(start, r);
+			const doing = actsSaid(
+				out.steps.map((s) => s.act),
+				true
+			);
 			said(
 				r,
 				null,
 				null,
 				`Se mira ${whenSaid(when)}. ${
-					!r.spec.conditions.length
+					!conditionsIn(r.spec).length
 						? `Si pasara entonces, ${doesSaid(r)}.`
-						: holds.ok
-							? `Si pasara entonces, ${doesSaid(r)}: ${holds.why.join(' y ')}.`
-							: `Si pasara entonces, no ${doesSaid(r)}: ${holds.why.join(' y ')}.`
+						: out.steps.length
+							? `Si pasara entonces, ${doing}: ${out.why.join(' y ')}.`
+							: `Si pasara entonces, no ${doesSaid(r)}: ${out.why.join(' y ')}.`
 				}`
 			);
 			continue;

@@ -101,6 +101,49 @@ export async function completeJson<T>(request: {
 }
 
 /**
+ * A conversation's next answer as plain text: Pizca (#711), which needs no schema (Anthropic's
+ * models refuse one as large as the rules', «The compiled grammar is too large»), and can be asked
+ * again with what was wrong. As `completeJson`: the family's key, its lane and its cost.
+ */
+export async function completeText(request: {
+	apiKey: string;
+	label: string;
+	messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
+	model?: string;
+	timeoutMs?: number;
+	maxTokens?: number;
+}): Promise<string> {
+	const res = await send(request.apiKey, () =>
+		fetch('https://openrouter.ai/api/v1/chat/completions', {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${request.apiKey}`,
+				'Content-Type': 'application/json',
+				'X-OpenRouter-Title': 'Seilide'
+			},
+			body: JSON.stringify({
+				model: request.model ?? DEFAULT_MODEL,
+				messages: request.messages,
+				max_tokens: request.maxTokens ?? 4_096
+			}),
+			signal: AbortSignal.timeout(request.timeoutMs ?? 60_000)
+		})
+	);
+	const body = await res.json().catch(() => null);
+	if (!res.ok) throw refused(res.status, body);
+	noteCost(request.apiKey, request.label, body);
+	const choice = body?.choices?.[0];
+	const content = choice?.message?.content;
+	if (typeof content !== 'string' || !content.trim())
+		throw new Error(
+			`OpenRouter: respuesta vacía${choice?.error?.message ? `: ${choice.error.message}` : ''}`
+		);
+	if (choice.finish_reason === 'length')
+		throw new Error('OpenRouter: la respuesta se cortó por larga');
+	return content;
+}
+
+/**
  * Our words for OpenRouter's no. A refused key or a 402, said in ours (ai-block.ts tells the 402s
  * apart, and logs theirs): the rest, theirs.
  */
