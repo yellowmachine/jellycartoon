@@ -265,6 +265,19 @@ describe('arrivals (phase 4)', () => {
 		]);
 	});
 
+	test("where they are now (#708): the places last arrived at; only one's own", async () => {
+		expect(await ot.placesInside('ana')).toBeNull();
+		await ot.connect('ana');
+		expect(await ot.placesInside('ana')).toEqual(['Casa']);
+		await ot.saveTransition('ana', arrive('2026-11-22T21:00:00Z', 'Casa', 'sale'));
+		await ot.saveTransition('ana', arrive('2026-11-22T21:30:00Z', 'Bar'));
+		expect(await ot.placesInside('ana')).toEqual(['Bar']);
+		await ot.disconnect('luis');
+		expect(await ot.placesInside('luis')).toBeNull();
+		await ot.connect('luis');
+		expect(await ot.placesInside('luis')).toEqual(['Trabajo']);
+	});
+
 	test('forgotten with the old days, and with «Borrar todo»', async () => {
 		await ot.saveTransition('ana', arrive('2026-08-01T19:00:00Z'));
 		await ot.summarizeOld('ana', '2026-08-25', {
@@ -281,6 +294,8 @@ describe('arrivals (phase 4)', () => {
 				new Date('2027-01-01T00:00:00Z')
 			);
 		expect((await all('ana')).map((a) => a.at.toISOString().slice(0, 10))).toEqual([
+			'2026-11-22',
+			'2026-11-22',
 			'2026-11-22',
 			'2026-11-22'
 		]);

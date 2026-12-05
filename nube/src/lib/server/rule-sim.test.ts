@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HourAhead } from 'comun/weather.ts';
 import { localTime } from 'comun/agenda.ts';
-import { sunsetOf } from 'comun/sun.ts';
+import { sunriseOf, sunsetOf } from 'comun/sun.ts';
 import { RULE_TEMPLATES } from '#lib/rule-templates.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import {
@@ -11,6 +11,7 @@ import {
 	minutesOf,
 	momentOf,
 	conditionsHold,
+	inWindow,
 	type Rule,
 	type SensorNow,
 	type World
@@ -254,6 +255,143 @@ describe('¿Qué pasaría…?', () => {
 		const both = cold(25, true, 's2');
 		both.spec.conditions.push({ kind: 'nevera', words: ['pan'], negate: false });
 		expect((await conditionsHold(w, both)).unknown).toBe(false);
+	});
+
+	test('something sounding at home (#708): music, the TV or anything; not known, not done', async () => {
+		const unless = (sounding: 'cualquiera' | 'musica' | 'tele') =>
+			ruleOf({
+				when: when({ kind: 'lugar', words: ['casa'], place: 'llega' }),
+				then: 'musica',
+				conditions: [{ kind: 'casa_suena', words: [], negate: true, sounding }]
+			});
+		const at = worldAt(minutesOf(DAY, '19:00'), []);
+		const tv = {
+			...at,
+			soundingAtHome: async () => [
+				{ what: 'tele' as const, said: 'se está viendo «Friends» en el salón' }
+			]
+		};
+		expect(await conditionsHold(tv, unless('cualquiera'))).toEqual({
+			ok: false,
+			why: ['en casa se está viendo «Friends» en el salón'],
+			unknown: false
+		});
+		expect(await conditionsHold(tv, unless('tele'))).toMatchObject({ ok: false });
+		expect(await conditionsHold(tv, unless('musica'))).toEqual({
+			ok: true,
+			why: ['en casa no suena música'],
+			unknown: false
+		});
+		const quiet = { ...at, soundingAtHome: async () => [] };
+		expect(await conditionsHold(quiet, unless('cualquiera'))).toEqual({
+			ok: true,
+			why: ['en casa no suena nada'],
+			unknown: false
+		});
+		// The house not answering: not known, not done.
+		const asleep = { ...at, soundingAtHome: async () => 'la casa no contestaba' };
+		expect(await conditionsHold(asleep, unless('cualquiera'))).toEqual({
+			ok: false,
+			why: ['la casa no contestaba'],
+			unknown: true
+		});
+		// A moment to come (a simulation): it does not stop it.
+		expect(await conditionsHold(at, unless('cualquiera'))).toEqual({
+			ok: true,
+			why: ['lo que suene en casa no se sabe de antemano'],
+			unknown: false
+		});
+	});
+
+	test('being at one of my places (#708): mine only; not connected, not known', async () => {
+		const atHome = (negate: boolean, userId: string | null = 'yo') =>
+			ruleOf(
+				{
+					when: when({ kind: 'cada_dia', time: '19:00' }),
+					conditions: [{ kind: 'en_lugar', words: ['casa'], negate }]
+				},
+				{ userId }
+			);
+		const at = worldAt(minutesOf(DAY, '19:00'), []);
+		const home = { ...at, placesNow: async () => ['Casa'] };
+		expect(await conditionsHold(home, atHome(false))).toEqual({
+			ok: true,
+			why: ['estás en «Casa»'],
+			unknown: false
+		});
+		expect(await conditionsHold(home, atHome(true))).toMatchObject({ ok: false });
+		const out = { ...at, placesNow: async () => ['Trabajo'] };
+		expect(await conditionsHold(out, atHome(true))).toEqual({
+			ok: true,
+			why: ['no estás en «casa»'],
+			unknown: false
+		});
+		// A house's rule never knows where anyone is.
+		expect(await conditionsHold(home, atHome(false, null))).toEqual({
+			ok: false,
+			why: ['una regla de la casa no sabe dónde está nadie'],
+			unknown: false
+		});
+		const unlinked = { ...at, placesNow: async () => 'no tienes OwnTracks conectado' };
+		expect(await conditionsHold(unlinked, atHome(true))).toMatchObject({
+			ok: false,
+			unknown: true
+		});
+		// A moment to come: it does not stop it.
+		expect((await conditionsHold(at, atHome(false))).ok).toBe(true);
+	});
+
+	test('a span of time (#708): its days, across midnight from the day it starts', () => {
+		// 2026-11-06 is a Friday, the 7th a Saturday.
+		const weekdays = {
+			from: null,
+			to: null,
+			days: ['lunes', 'martes', 'miercoles', 'jueves', 'viernes']
+		} as const;
+		expect(inWindow({ ...weekdays, days: [...weekdays.days] }, '2026-11-06', '12:00')).toBe(true);
+		expect(inWindow({ ...weekdays, days: [...weekdays.days] }, '2026-11-07', '12:00')).toBe(false);
+		const night = { from: '22:00', to: '07:00', days: ['viernes' as const] };
+		expect(inWindow(night, '2026-11-06', '23:30')).toBe(true);
+		expect(inWindow(night, '2026-11-07', '03:00')).toBe(true);
+		expect(inWindow(night, '2026-11-07', '23:30')).toBe(false);
+		expect(inWindow(night, '2026-11-06', '03:00')).toBe(false);
+		const after = { from: '22:00', to: null, days: [] };
+		expect(inWindow(after, DAY, '22:00')).toBe(true);
+		expect(inWindow(after, DAY, '21:59')).toBe(false);
+		const before = { from: null, to: '08:00', days: [] };
+		expect(inWindow(before, DAY, '07:59')).toBe(true);
+		expect(inWindow(before, DAY, '08:00')).toBe(false);
+	});
+
+	test('night where the family lives (#708): from sunset to sunrise', async () => {
+		const dark = (negate = false) =>
+			ruleOf({
+				when: when({ kind: 'cada_dia', time: '09:00' }),
+				conditions: [{ kind: 'de_noche', words: [], negate }]
+			});
+		const where: [number, number] = [-2.1, 37.6];
+		const set = localTime(sunsetOf(where, DAY)!);
+		const rise = localTime(sunriseOf(where, DAY)!);
+		const at = (time: string) => worldAt(minutesOf(DAY, time), []);
+		expect(await conditionsHold({ ...at(set), time: set }, dark())).toEqual({
+			ok: true,
+			why: [`ya es de noche (anocheció a las ${set})`],
+			unknown: false
+		});
+		expect(await conditionsHold({ ...at('12:00'), time: '12:00' }, dark())).toEqual({
+			ok: false,
+			why: [`todavía es de día (anochece a las ${set})`],
+			unknown: false
+		});
+		expect((await conditionsHold({ ...at('12:00'), time: '12:00' }, dark(true))).ok).toBe(true);
+		expect(await conditionsHold({ ...at('03:00'), time: '03:00' }, dark())).toMatchObject({
+			ok: true,
+			why: [`todavía es de noche (amanece a las ${rise})`]
+		});
+		expect(await conditionsHold({ ...at('03:00'), home: async () => null }, dark())).toMatchObject({
+			ok: false,
+			unknown: true
+		});
 	});
 
 	test('the weather: the first half hour it comes, once', async () => {

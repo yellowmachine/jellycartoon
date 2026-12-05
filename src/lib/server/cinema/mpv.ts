@@ -534,6 +534,23 @@ function stopSaving() {
 	saveTimer = null;
 }
 
+/**
+ * What is on in the living room now (#708), for a rule: connected first if it was not (its
+ * observed properties arrive at once); null, no mpv or not running (nothing on).
+ */
+export async function remoteNow(): Promise<RemoteState | null> {
+	if (!mpvEnabled) return null;
+	if (!mpv.connected) {
+		try {
+			await mpv.connect();
+		} catch {
+			return null;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 300));
+	}
+	return structuredClone(state);
+}
+
 /** Calls `listener` with the current state and on every change; returns the unsubscribe. */
 export function watchRemote(listener: (state: RemoteState) => void) {
 	const unwatch = remotes.watch(listener);

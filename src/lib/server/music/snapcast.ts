@@ -251,6 +251,23 @@ const mpv = new MpvClient(
  */
 export const snapcastNow = (): SnapcastState => structuredClone(state);
 
+/**
+ * The same, for a rule (#708) with no page watching: connected first if it was not; null, no
+ * Snapcast or its mpv not running (nothing on).
+ */
+export async function snapcastNowLive(): Promise<SnapcastState | null> {
+	if (!snapcastReady()) return null;
+	if (!mpv.connected) {
+		try {
+			await mpv.connect();
+		} catch {
+			return null;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 300));
+	}
+	return structuredClone(state);
+}
+
 /** Calls `listener` with the current state and on every change; returns the unsubscribe. */
 export function watchSnapcast(listener: (state: SnapcastState) => void) {
 	const unwatch = pages.watch(listener);

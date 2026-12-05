@@ -7,6 +7,6 @@ Version=1.0
 Name=JellyCartoon (tele)
 Comment=La vista TV, para el mando del salón
 Categories=AudioVideo;Video;
-Exec=@CHROMIUM@ --enable-spatial-navigation --no-first-run --start-maximized --app=@URL@/tv
+Exec=@CHROMIUM@ --enable-spatial-navigation --no-first-run --start-fullscreen --app=@URL@/tv
 Icon=video-television
 Terminal=false
