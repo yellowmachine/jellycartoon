@@ -1,7 +1,7 @@
 <script lang="ts">
 	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { onMount, tick, untrack } from 'svelte';
-	import { applyAction, deserialize, enhance } from '$app/forms';
+	import { applyAction, deserialize, enhance, type SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -100,6 +100,11 @@
 		receiptOf?: string | null;
 		/** Read as money that came in (a pension's transfer): offered to take it to Ingresos. */
 		income?: boolean;
+		/**
+		 * A favourite put in with a touch: a short card (what it is, «Guardar» with the amount), not
+		 * the whole form; `askAmount`, a favourite without one, its only box. «Cambiar algo» clears it.
+		 */
+		quick?: { askAmount: boolean };
 		date: string;
 		store: string;
 		category: ExpenseCategory;
@@ -189,7 +194,7 @@
 		};
 	}
 
-	/** A favourite, as a new expense of today: the amount, if it had one, to change if need be. */
+	/** A favourite, as a new expense of today: on the short card, the whole form a touch away. */
 	function fromFavorite(f: ExpenseFavorite) {
 		byHand();
 		editing = {
@@ -197,9 +202,18 @@
 			store: f.store,
 			category: f.category,
 			total: f.total === null ? '' : typed(f.total),
-			lines: f.lines.map((l) => ({ ...l, amount: typed(l.amount) }))
+			lines: f.lines.map((l) => ({ ...l, amount: typed(l.amount) })),
+			// With lines, the total is their sum; without lines nor amount, the one box to fill.
+			quick: { askAmount: f.total === null && !f.lines.some((l) => l.text.trim()) }
 		};
 	}
+
+	/** A favourite's lines in one line: «2 × durum, bebida». */
+	const linesText = (lines: Editing['lines']) =>
+		lines
+			.filter((l) => l.text.trim())
+			.map((l) => `${l.quantity === null ? '' : `${quantityText(l.quantity)} × `}${l.text.trim()}`)
+			.join(', ');
 
 	/** The form as a favourite: no day; no amount if the box is empty. */
 	const asFavorite = $derived(
@@ -264,6 +278,37 @@
 	}
 
 	/** Cancelled: back to the one it was correcting, if it was one. */
+	/** «Guardar», of the whole form and of a favourite's card alike. */
+	const submitSave: SubmitFunction = ({ cancel, formData }) => {
+		if (!asInput || 'error' in asInput) {
+			problem = asInput?.error ?? null;
+			return cancel();
+		}
+		if (editing?.receipt) formData.set('fichero', editing.receipt, 'ticket');
+		saving = true;
+		return async ({ result, update }) => {
+			saving = false;
+			if (result.type === 'success') {
+				open = Number(result.data?.saved) || null;
+				ticked = (result.data?.ticked as typeof ticked | undefined) ?? [];
+				close();
+				if (result.data?.gathered === false)
+					notice = 'Guardado, sin juntar: esos gastos han cambiado. Mira que no cuente dos veces.';
+			} else if (result.type === 'failure' && result.data?.repeated && editing) {
+				// Put in before (#440): asked, nothing saved.
+				editing.repeated = result.data.repeated as LooksSame;
+				problem = null;
+			} else if (result.type === 'failure')
+				problem = String(result.data?.message ?? 'No se pudo guardar');
+			await update({ reset: false });
+			// Saved: shown where it is now (a changed day moves it, or to another month).
+			if (result.type === 'success' && open) {
+				await tick();
+				showExpense(open);
+			}
+		};
+	};
+
 	function cancel() {
 		const id = editing?.id;
 		close();
@@ -750,7 +795,70 @@
 		</form>
 	{/if}
 
-	{#if editing}
+	{#if editing?.quick}
+		{@const e = editing}
+		<section
+			class="mb-8 rounded-lg border border-amber-500/40 bg-zinc-900 p-4"
+			aria-label="Favorito"
+		>
+			<p class="font-semibold"><span class="text-amber-400">★</span> {e.store}</p>
+			<p class="text-sm text-zinc-400">
+				{e.category} · {e.date === data.today ? 'hoy' : e.date}{linesText(e.lines)
+					? ` · ${linesText(e.lines)}`
+					: ''}
+			</p>
+			{#if e.repeated}
+				<div class="mt-3 rounded-md border border-amber-500/40 bg-amber-950/40 p-3 text-sm">
+					<p class="text-amber-200">{sameText(e.repeated, data.today)} ¿Lo guardo igual?</p>
+					<a
+						href="/gastos?mes={monthOf(e.repeated.date)}&gasto={e.repeated.id}"
+						target="_blank"
+						class="mt-1 inline-block text-amber-400 hover:underline">Ver el otro</a
+					>
+				</div>
+			{/if}
+			<form
+				method="post"
+				action="?mes={data.month}&/save"
+				enctype="multipart/form-data"
+				class="mt-3 flex flex-wrap items-center gap-2"
+				use:enhance={submitSave}
+			>
+				{#if e.repeated}<input type="hidden" name="igual" value="on" />{/if}
+				<input
+					type="hidden"
+					name="expense"
+					value={asInput && 'expense' in asInput ? JSON.stringify(asInput.expense) : ''}
+				/>
+				{#if e.quick?.askAmount}
+					<label class="flex items-center gap-1">
+						<span class="sr-only">Importe</span>
+						<input
+							bind:value={e.total}
+							inputmode="decimal"
+							placeholder="0,00"
+							class="w-24 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-right"
+							{@attach (el) => el.focus()}
+						/> €
+					</label>
+				{/if}
+				<button
+					class="{button} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400"
+					disabled={saving || !asInput || 'error' in asInput}
+					>{saving
+						? 'Guardando…'
+						: `${e.repeated ? 'Guardar igual' : 'Guardar'}${totalOnButton(e.total)}`}</button
+				>
+				<button type="button" class="{button} hover:bg-zinc-800" onclick={cancel}>Cancelar</button>
+				<button
+					type="button"
+					class="text-sm text-zinc-400 underline hover:text-white"
+					onclick={() => (e.quick = undefined)}>Cambiar algo</button
+				>
+				{#if problem}<span class="text-sm text-red-400">{problem}</span>{/if}
+			</form>
+		</section>
+	{:else if editing}
 		{@const e = editing}
 		<section
 			bind:this={editForm}
@@ -1073,36 +1181,7 @@
 						action="?mes={data.month}&/save"
 						enctype="multipart/form-data"
 						class="mt-4 flex flex-wrap items-center gap-2"
-						use:enhance={({ cancel, formData }) => {
-							if (!asInput || 'error' in asInput) {
-								problem = asInput?.error ?? null;
-								return cancel();
-							}
-							if (e.receipt) formData.set('fichero', e.receipt, 'ticket');
-							saving = true;
-							return async ({ result, update }) => {
-								saving = false;
-								if (result.type === 'success') {
-									open = Number(result.data?.saved) || null;
-									ticked = (result.data?.ticked as typeof ticked | undefined) ?? [];
-									close();
-									if (result.data?.gathered === false)
-										notice =
-											'Guardado, sin juntar: esos gastos han cambiado. Mira que no cuente dos veces.';
-								} else if (result.type === 'failure' && result.data?.repeated && editing) {
-									// Put in before (#440): asked, nothing saved.
-									editing.repeated = result.data.repeated as LooksSame;
-									problem = null;
-								} else if (result.type === 'failure')
-									problem = String(result.data?.message ?? 'No se pudo guardar');
-								await update({ reset: false });
-								// Saved: shown where it is now (a changed day moves it, or to another month).
-								if (result.type === 'success' && open) {
-									await tick();
-									showExpense(open);
-								}
-							};
-						}}
+						use:enhance={submitSave}
 					>
 						{#if e.id}<input type="hidden" name="id" value={e.id} />{/if}
 						{#if e.fileHash && e.receipt}<input
