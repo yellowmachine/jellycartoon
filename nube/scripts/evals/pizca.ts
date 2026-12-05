@@ -17,7 +17,7 @@ import {
 	type RuleSpec
 } from '../../src/lib/rules.ts';
 import { PIZCA_SYSTEM, SYSTEM } from '../../src/lib/server/rule-prompt.ts';
-import { PizcaError, readRule } from '../../src/lib/pizca/parse.ts';
+import { askPizca, codeOf } from '../../src/lib/pizca/ask.ts';
 import { translatedOf } from '../../src/lib/pizca/translated.ts';
 import { RULE_CASES } from './pizca-casos.ts';
 
@@ -157,45 +157,31 @@ async function byJson(said: string): Promise<Outcome> {
 	return o;
 }
 
-/** Its code, without ``` around it if the AI put them. */
-const codeOf = (text: string) =>
-	text
-		.trim()
-		.replace(/^```[a-z]*\n?/i, '')
-		.replace(/\n?```$/, '')
-		.trim();
-
 async function byPizca(said: string): Promise<Outcome> {
 	const o = blank();
 	const t0 = performance.now();
-	const messages: Message[] = [
-		{ role: 'system', content: PIZCA_SYSTEM(...context) },
-		{ role: 'user', content: said }
-	];
 	try {
-		for (let i = 0; i <= RETRIES; i++) {
-			const { text, usage } = await ask(messages, false);
-			o.attempts++;
-			add(o, usage);
-			o.text = codeOf(text);
-			try {
-				const made = check(translatedOf(readRule(o.text)));
-				if ('problem' in made) o.problem = made.problem;
-				else o.spec = made.spec;
-				break;
-			} catch (e) {
-				if (!(e instanceof PizcaError)) throw e;
-				o.errors.push(`${e.message}\n       ${o.text.split('\n')[e.line - 1] ?? ''}`);
-				messages.push(
-					{ role: 'assistant', content: text },
-					{
-						role: 'user',
-						content: `Eso no es Pizca válido: ${e.message}. Escribe la regla entera otra vez, solo el código.`
-					}
-				);
-			}
+		// The very loop `translateRule` uses (pizca/ask.ts).
+		const got = await askPizca(
+			async (messages) => {
+				const { text, usage } = await ask(messages, false);
+				add(o, usage);
+				o.text = codeOf(text);
+				return text;
+			},
+			PIZCA_SYSTEM(...context),
+			said,
+			RETRIES
+		);
+		o.attempts = got.attempts;
+		if ('problem' in got) {
+			o.problem = got.problem;
+			o.errors.push(got.why);
+		} else {
+			const made = check(translatedOf(got.read));
+			if ('problem' in made) o.problem = made.problem;
+			else o.spec = made.spec;
 		}
-		if (!o.spec && !o.problem) o.problem = `Pizca sin leer tras ${o.attempts} intentos`;
 	} catch (e) {
 		o.problem = `error: ${e instanceof Error ? e.message : e}`;
 	}

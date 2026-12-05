@@ -403,3 +403,26 @@ test("the prompt's own examples (#711, phase 1) are Pizca, and rules", async () 
 		expect(made).toHaveProperty('spec');
 	}
 });
+
+test('asked of the AI (#711): what is not Pizca, asked again with where and why; at most twice', async () => {
+	const { askPizca } = await import('./ask.ts');
+	const answers = ['```ruby\nrule do\n  notify("x")\nend\n```', HOME_TEXT];
+	const seen: number[] = [];
+	const got = await askPizca(
+		async (messages) => {
+			seen.push(messages.length);
+			return answers.shift()!;
+		},
+		'sistema',
+		'cuando llegue a casa…'
+	);
+	expect(got).toMatchObject({ attempts: 2, read: { when: home.when } });
+	// The second time, its first answer and what was wrong.
+	expect(seen).toEqual([2, 4]);
+	const never = await askPizca(async () => 'nada de Pizca', 'sistema', 'x');
+	expect(never).toEqual({
+		problem: 'No la he entendido bien: prueba a decirla de otra forma.',
+		why: 'line 1, column 9: unexpected character `P`',
+		attempts: 3
+	});
+});

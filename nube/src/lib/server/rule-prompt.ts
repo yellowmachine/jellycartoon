@@ -129,7 +129,7 @@ La regla de siempre, «si pasa esto, haz aquello», es un if con la acción dent
 
 Condiciones (en un if; con not delante, lo contrario):
 - traveling: estar de viaje hoy según Viajes («si estoy fuera», «mientras estoy de viaje»).
-- remembers("llaves"): que la voz recuerde algo con esas palabras.
+- remembers("llaves"): que la voz recuerde algo con esas palabras, también lo que otra regla dedujo con deduce («si hay ropa tendida» → remembers("ropa", "tendida")).
 - fridge_has("leche"): que haya en la nevera un post-it o algo en la lista con eso.
 - agenda_today("médico"): que haya hoy en la Agenda algo con eso.
 - weather(what: :frost, hours: 24, threshold: nil, where: :home): que en las próximas horas haga ese tiempo («si mañana hiela»).

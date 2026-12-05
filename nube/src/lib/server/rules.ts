@@ -1,7 +1,9 @@
 import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { addDays, dayName, localDay, localTime } from 'comun/agenda.ts';
 import { OWN_WORDS } from 'comun/own-words.ts';
-import { SYSTEM } from '#lib/server/rule-prompt.ts';
+import { PIZCA_SYSTEM } from '#lib/server/rule-prompt.ts';
+import { askPizca } from '#lib/pizca/ask.ts';
+import { translatedOf } from '#lib/pizca/translated.ts';
 import { rule } from '#lib/server/db/schema.ts';
 import {
 	agendaBetween,
@@ -27,7 +29,7 @@ import { bySatellite, heldRuleIds } from '#lib/server/plugs/held-rules.ts';
 import type { RuleDone } from 'comun/plug-rules.ts';
 import { startTimerAt } from '#lib/server/alarms/alarms.ts';
 import { listMemories, remember } from '#lib/server/memory.ts';
-import { completeJson, DEFAULT_MODEL, guessCost } from '#lib/server/openrouter.ts';
+import { completeJson, completeText, DEFAULT_MODEL, guessCost } from '#lib/server/openrouter.ts';
 import { inBackground } from '#lib/server/ai-lane.ts';
 import { listenRules, type Bought, type EventKind } from '#lib/server/rule-events.ts';
 import { familySatellites, sayOnSatellites } from '#lib/server/satellites.ts';
@@ -89,7 +91,6 @@ import {
 	plugSaid,
 	plugVerb,
 	ruleSaid,
-	RULE_SCHEMA,
 	specOf,
 	type RulePlug,
 	type RuleSpec,
@@ -337,12 +338,22 @@ export async function translateRule(
 	if (!apiKey)
 		return { problem: 'Sin la clave de OpenRouter de la familia no sé entender reglas.' };
 	const accounts = people.filter((p) => p.userId);
+	// In Pizca (#711): no schema (Anthropic's models refuse the rules' as too large), and asked
+	// again with what was wrong; then the very same checks as the JSON had.
 	let t: TranslatedRule;
 	try {
-		t = await completeJson<TranslatedRule>({
-			apiKey,
-			label: 'Entender una regla',
-			system: SYSTEM(
+		const got = await askPizca(
+			(messages) =>
+				completeText({
+					apiKey,
+					label: 'Entender una regla',
+					messages,
+					model: settings.model,
+					// Room for a model that thinks first.
+					maxTokens: 4_000,
+					timeoutMs: 45_000
+				}),
+			PIZCA_SYSTEM(
 				localDay(),
 				localTime(),
 				people.map((p) => p.name),
@@ -351,13 +362,13 @@ export async function translateRule(
 				sensors.map((s) => (s.home && sensors.length > 1 ? `${s.name} (el de casa)` : s.name)),
 				places
 			),
-			prompt: text,
-			name: 'rule',
-			schema: RULE_SCHEMA,
-			model: settings.model,
-			maxTokens: 1_500,
-			timeoutMs: 30_000
-		});
+			text
+		);
+		if ('problem' in got) {
+			console.warn('[reglas] Pizca sin leer', { said: text, why: got.why });
+			return { problem: got.problem };
+		}
+		t = translatedOf(got.read);
 	} catch (error) {
 		return {
 			problem: `No he podido entenderla: ${error instanceof Error ? error.message : error}`
@@ -398,7 +409,7 @@ export async function translateRule(
  */
 export async function translateCost(k: Kitchen, chars = 150) {
 	const [settings, people] = await Promise.all([voiceSettings(k), familyPeople(k)]);
-	const system = SYSTEM(
+	const system = PIZCA_SYSTEM(
 		localDay(),
 		localTime(),
 		people.map((p) => p.name),
@@ -407,7 +418,7 @@ export async function translateCost(k: Kitchen, chars = 150) {
 		[],
 		[]
 	);
-	return guessCost(settings.model, system.length + chars, 450);
+	return guessCost(settings.model, system.length + chars, 350);
 }
 
 // ——— Checking it, in the real world ———
