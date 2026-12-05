@@ -40,6 +40,8 @@ or in order), the DJ's language and how often it speaks; then it starts where th
 	let lang = $state<DjOptions['lang']>('es');
 	let every = $state(DJ_EVERY.default);
 	let voice = $state(DJ_DEFAULT_VOICE);
+	/** Over the songs, as on the radio, or between them (`DjOptions.mix`). */
+	let mix = $state(false);
 	/** Its songs from a playlist instead of the library; null, the library. */
 	let playlist = $state<DjPlaylist | null>(null);
 	let inOrder = $state(false);
@@ -59,7 +61,8 @@ or in order), the DJ's language and how often it speaks; then it starts where th
 		every,
 		voice,
 		playlist,
-		inOrder: playlist ? inOrder : false
+		inOrder: playlist ? inOrder : false,
+		...(mix ? { mix } : {})
 	});
 	const saved = $derived(savedAs === JSON.stringify({ name: name.trim(), options }));
 
@@ -85,6 +88,7 @@ or in order), the DJ's language and how often it speaks; then it starts where th
 			every = from.every;
 			// Saved before there was a choice.
 			voice = from.voice ?? DJ_DEFAULT_VOICE;
+			mix = from.mix === true;
 		}
 		playlist = list ?? preset?.options.playlist ?? null;
 		inOrder = list ? false : (preset?.options.inOrder ?? false);
@@ -245,6 +249,14 @@ or in order), the DJ's language and how often it speaks; then it starts where th
 				</select>
 			</label>
 		{/if}
+		<!-- As on the radio: in the browser; on the house's speakers it speaks between them. -->
+		<label class="flex items-center gap-2">
+			Habla
+			<select bind:value={mix} class="rounded-md border-zinc-700 bg-zinc-950 py-1 text-sm">
+				<option value={false}>entre canciones</option>
+				<option value={true}>mezclado con ellas</option>
+			</select>
+		</label>
 	</div>
 
 	{#if library}

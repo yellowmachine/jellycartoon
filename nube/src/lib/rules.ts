@@ -262,7 +262,13 @@ const MAX_TIMER_MIN = 24 * 60;
 /** A deduction lasts at most this long. */
 const MAX_DEDUCED_DAYS = 30;
 
-export const ACTIONS = ['avisar', 'deducir', 'temporizador', 'enchufe', 'gasto'] as const;
+export const ACTIONS = ['avisar', 'deducir', 'temporizador', 'enchufe', 'gasto', 'musica'] as const;
+
+/**
+ * What a rule that takes its person's music home does (#700): what their phone plays, if it was
+ * sounding, goes on in the whole house (Snapcast), where it was; the phone stops.
+ */
+export const musicSaid = (verb: string) => `${verb} con tu música en toda la casa`;
 export type RuleAction = (typeof ACTIONS)[number];
 
 export interface RuleSpec {
@@ -271,7 +277,7 @@ export interface RuleSpec {
 	/**
 	 * What it does: tell (`notice`), deduce (`deduce`), start a timer in the house (`timer`) or
 	 * switch a plug (`plug`, #557; its notice, only if it cannot) or propose an expense (`expense`,
-	 * #600); unset (older ones), tell.
+	 * #600) or take its person's music home (`musica`, #700); unset (older ones), tell.
 	 */
 	then?: RuleAction;
 	deduce?: Deduction | null;
@@ -585,7 +591,9 @@ export function specOf(
 			once: t.once === true || t.when.kind === 'en_fecha',
 			// A timer rings in the whole house by itself; a plug only tells if it cannot.
 			say:
-				then === 'temporizador' || then === 'enchufe' || then === 'gasto' ? false : t.say === true
+				then === 'temporizador' || then === 'enchufe' || then === 'gasto' || then === 'musica'
+					? false
+					: t.say === true
 		}
 	};
 }

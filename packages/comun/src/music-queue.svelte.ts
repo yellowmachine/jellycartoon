@@ -2,6 +2,7 @@ import { onMount, untrack } from 'svelte';
 import { page } from '$app/state';
 import { shownDeviceName } from './device-name.svelte.ts';
 import type { MusicTrack, QueueSave, SavedQueue } from './music.ts';
+import { dj } from './dj.svelte.ts';
 import { music } from './music-player.svelte.ts';
 import type { PodcastPlaying } from './podcasts.ts';
 import type { RadioStream } from './radio.ts';
@@ -46,6 +47,7 @@ async function restore() {
 	}
 	if (music.current || music.radio || music.podcast || music.listening) return null;
 	music.restore(saved, radio, podcast);
+	if (saved.dj && saved.tracks.length && !radio && !podcast) dj.resume(saved.dj);
 	return saved.updatedAt;
 }
 
@@ -64,6 +66,9 @@ export function keepQueue() {
 		// is Modo DJ.
 		const isSong = (t: MusicTrack) => !t.clip && !t.src;
 		const songs = music.queue.filter(isSong);
+		// Seilide's «Tu música» too, apart (#700): by its id there, for the house to look for it.
+		const isEntry = (t: MusicTrack) => isSong(t) || (t.own === true && !t.clip);
+		const hasOwn = music.queue.some((t) => t.own === true);
 		return {
 			trackIds: songs.map((t) => t.id),
 			index: music.queue.slice(0, music.index).filter(isSong).length,
@@ -73,7 +78,15 @@ export function keepQueue() {
 			single: music.single,
 			radio: music.radio?.uuid ?? null,
 			podcast: music.podcast?.id ?? null,
-			changedBy: untrack(deviceName)
+			changedBy: untrack(deviceName),
+			playing: music.playing,
+			dj: dj.on ? $state.snapshot(dj.options) : null,
+			...(hasOwn
+				? {
+						entries: music.queue.filter(isEntry).map((t) => (t.own ? { own: t.id } : t.id)),
+						entryIndex: music.queue.slice(0, music.index).filter(isEntry).length
+					}
+				: {})
 		};
 	}
 
@@ -99,7 +112,10 @@ export function keepQueue() {
 		}).catch(() => null);
 		// An older one answering late would leave a savedAt that is no longer the server's: closing
 		// the player would then not clear the queue, and it would come back (#45).
-		if (res?.ok && mine === sent) savedAt = (await res.json()).savedAt;
+		const answer = res?.ok ? await res.json().catch(() => ({})) : null;
+		if (answer && mine === sent) savedAt = answer.savedAt;
+		// Seilide's (#700): a rule put it on in the whole house, where it goes on; here it stops.
+		if (answer?.enCasa) music.pause();
 	}
 
 	/**
@@ -138,7 +154,7 @@ export function keepQueue() {
 		const queue = snapshot();
 		const playing = music.playing;
 		if (playing) owner = true;
-		if (!queue.trackIds.length && !queue.radio && !queue.podcast) {
+		if (!queue.trackIds.length && !queue.entries?.length && !queue.radio && !queue.podcast) {
 			// Closed, or at the end of the queue.
 			owner = false;
 			clear();

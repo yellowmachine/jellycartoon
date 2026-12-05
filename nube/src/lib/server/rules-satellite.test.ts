@@ -106,7 +106,12 @@ mock.module('#lib/server/house.ts', () => ({
 	familyHasHouse: async () => false,
 	sendHouse: async () => {
 		throw new Error('sin casa');
-	}
+	},
+	// A rule's music home (#700).
+	askHouse: async () => {
+		throw new Error('sin casa');
+	},
+	HouseProblem: class extends Error {}
 }));
 mock.module('#lib/server/satellites.ts', () => ({
 	familySatellites: async () => [],

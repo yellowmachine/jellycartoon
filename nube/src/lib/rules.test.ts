@@ -89,6 +89,23 @@ describe('specOf', () => {
 		expect(made({ when: answer().when })).toHaveProperty('problem');
 	});
 
+	test('music home (#700): arriving home, without a notice nor a voice', () => {
+		const when = { ...answer().when, kind: 'lugar', words: ['casa'], place: 'llega' };
+		const made = specOf(
+			answer({
+				when,
+				conditions: [],
+				then: 'musica',
+				notice: { to: 'yo', people: [], text: '', level: 'normal' },
+				say: true
+			}),
+			resolve
+		);
+		expect(made).toMatchObject({
+			spec: { when: { kind: 'lugar', place: 'llega' }, then: 'musica', say: false }
+		});
+	});
+
 	test('people become their accounts; one not in the family, said', () => {
 		const to = (people: string[]) =>
 			specOf(

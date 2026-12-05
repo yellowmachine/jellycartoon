@@ -302,7 +302,7 @@ export async function radioOnSnapcast(stream: RadioStream, who?: string) {
  */
 export async function queueOnSnapcast(
 	tracks: { track: MusicTrack; path: string }[],
-	options: { replace: boolean; start?: number; who?: string }
+	options: { replace: boolean; start?: number; startSec?: number; who?: string }
 ) {
 	if (!tracks.length) return;
 	if (options.replace) owner = options.who ?? null;
@@ -314,7 +314,14 @@ export async function queueOnSnapcast(
 		const start = Math.min(Math.max(options.start ?? 0, 0), tracks.length - 1);
 		entries.clear();
 		// The chosen one first, so that nothing else sounds even for a moment.
-		await load(tracks[start].track, tracks[start].path, { flags: 'replace' });
+		// `startSec` (#700): where the phone was in it.
+		const at = options.startSec && options.startSec > 0 ? Math.floor(options.startSec) : null;
+		await loadEntry(
+			{ track: tracks[start].track },
+			tracks[start].path,
+			{ flags: 'replace' },
+			at === null ? undefined : { start: String(at) }
+		);
 		for (const t of tracks.slice(start + 1)) await load(t.track, t.path, { flags: 'append-play' });
 		for (const [i, t] of tracks.slice(0, start).entries())
 			await load(t.track, t.path, { flags: 'insert-at', index: i });

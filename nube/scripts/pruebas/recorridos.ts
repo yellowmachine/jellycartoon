@@ -39,6 +39,19 @@ const FLOWS: {
 		reads: 'Frutería Paqui'
 	},
 	{
+		// A favourite without an amount: its card asks only for it, and «Guardar» saves it.
+		name: 'favorito',
+		path: '/gastos',
+		steps: `await tap('+ A mano');
+			await type('input[placeholder="Mercadona"]', 'Churrería Paco');
+			await tap('Guardar como favorito');
+			await tap('Cancelar');
+			await tap('Churrería Paco');
+			await type('section[aria-label="Favorito"] input[inputmode="decimal"]', '4,75');
+			await tap('Guardar', 'section[aria-label="Favorito"] form button');`,
+		reads: '4,75'
+	},
+	{
 		name: 'cita',
 		path: '/agenda',
 		steps: `await tap('+ Apuntar');

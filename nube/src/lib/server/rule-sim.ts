@@ -24,6 +24,7 @@ import { hasWords } from '#lib/server/voice/learned.ts';
 import type { HourAhead } from 'comun/weather.ts';
 import {
 	expenseSaid,
+	musicSaid,
 	plugSaid,
 	ruleSaid,
 	sunsetSaid,
@@ -183,7 +184,7 @@ export interface Outcome {
 	/** `HH:MM` it would do it, or holds at; null, it does not wait for the clock. */
 	at: string | null;
 	/** What it would do: tell, keep a fact; null, nothing. */
-	does: 'avisa' | 'deduce' | 'temporizador' | 'enchufe' | 'gasto' | null;
+	does: 'avisa' | 'deduce' | 'temporizador' | 'enchufe' | 'gasto' | 'musica' | null;
 	said: string;
 }
 
@@ -258,7 +259,9 @@ const doesSaid = (r: Rule) =>
 				? plugSaid(r.spec.plug, 'haria')
 				: r.spec.then === 'gasto' && r.spec.expense
 					? expenseSaid(r.spec.expense, 'propondría')
-					: 'avisaría';
+					: r.spec.then === 'musica'
+						? musicSaid('seguiría')
+						: 'avisaría';
 
 /**
  * The rules, in the span `from`…`to` (minutes, as `minutesOf`, the same day). `world`, the world
@@ -333,6 +336,10 @@ export async function simulate({
 		}
 		if (r.spec.then === 'enchufe' && r.spec.plug) {
 			said(r, minute, 'enchufe', `${capital(plugSaid(r.spec.plug, 'haria'))}. Porque ${why}.`);
+			return;
+		}
+		if (r.spec.then === 'musica') {
+			said(r, minute, 'musica', `${capital(musicSaid('seguiría'))}, si sonaba. Porque ${why}.`);
 			return;
 		}
 		if (r.spec.then === 'gasto' && r.spec.expense) {

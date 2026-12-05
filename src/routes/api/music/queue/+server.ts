@@ -28,6 +28,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		radio: queue.radioUuid,
 		podcast: queue.podcastEpisodeId,
 		changedBy: queue.changedBy,
+		dj: queue.dj,
 		updatedAt: queue.updatedAt.toISOString()
 	} satisfies SavedQueue);
 };

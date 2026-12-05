@@ -98,6 +98,18 @@ class Dj {
 		showQueue();
 	}
 
+	/**
+	 * A queue brought back that was Modo DJ's (music-queue.svelte.ts): it goes on so, filling itself
+	 * and with the DJ, from the song it was on.
+	 */
+	resume(options: DjOptions) {
+		this.options = options;
+		this.#offset = music.queue.filter((t) => !t.clip).length;
+		this.#played = [];
+		this.#seen = music.current;
+		music.dj = true;
+	}
+
 	/** What is queued goes on, without the DJ. */
 	stop() {
 		music.dj = false;

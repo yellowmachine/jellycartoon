@@ -22,6 +22,7 @@ export async function saveQueue(userId: string, queue: QueueSave) {
 		radioUuid: queue.radio,
 		podcastEpisodeId: queue.podcast,
 		changedBy: queue.changedBy,
+		dj: queue.dj ?? null,
 		updatedAt: new Date()
 	};
 	await db

@@ -115,6 +115,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				r.spec.then !== 'temporizador' &&
 				r.spec.then !== 'enchufe' &&
 				r.spec.then !== 'gasto' &&
+				r.spec.then !== 'musica' &&
 				(r.spec.say ?? !r.userId),
 			timer: r.spec.then === 'temporizador' && r.spec.timer ? r.spec.timer : null,
 			/** The plug it switches (#557). */

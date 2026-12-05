@@ -92,9 +92,14 @@ import {
 	timerSaid,
 	type RulePlug,
 	expenseSaid,
+	musicSaid,
 	type RuleSpec,
 	type TranslatedRule
 } from '#lib/rules.ts';
+import { askHouse, HouseProblem } from '#lib/server/house.ts';
+import { handOver, soundingQueue } from '#lib/server/music-now.ts';
+import { ownSongNames } from '#lib/server/own-music-names.ts';
+import type { HouseSong, QueueSave } from 'comun/music.ts';
 
 export { sameName, type Rule };
 
@@ -346,6 +351,7 @@ Qué tiene que cumplirse además («conditions», puede estar vacío), cada una 
 Qué hace («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
 «temporizador»: pone un temporizador de la casa que suena en toda la casa al acabar, cuando la regla pide esperar un rato después de lo que pasa («una hora después», «a los 20 minutos», «ponme un temporizador»): «timer.minutes», cuántos minutos; «timer.label», para qué, corto y como se diría al sonar («Sacar las bebidas del congelador»). «notice.text» vacío y «say» false: el temporizador ya suena. Sin temporizador, «timer» {"minutes": 0, "label": ""}.
 «enchufe»: enciende o apaga uno de los enchufes de la familia (arriba) cuando llega su momento: «a las 9 pon el termo una hora», «mañana a las 7 apaga la tele». «plug_switch.plug», su nombre exactamente como está en la lista (el que se entiende: «el termo» → el del termo); «on», true para encender y false para apagar; «minutes», cuánto rato y luego vuelve como estaba («una hora», 60; «media hora», 30), como mucho ${MAX_PLUG_MIN}, o 0 si no lo dice (se queda así). «pause» es «ninguno» al encender o apagar; «poner» o «quitar» para poner o quitar su pausa («el lunes a las 8 pon el termo en pausa», «el viernes quita la pausa del termo»: en pausa se apaga y no siguen sus horarios), y entonces «on» false y «minutes» 0. Si no hay un enchufe que encaje, «possible» false. «notice.to» como al avisar (a quién decirle si no se puede), «notice.text» vacío y «say» false. Sin enchufe, «plug_switch» {"plug": "", "on": false, "minutes": 0, "pause": "ninguno"}.
+«musica»: lo que quien habla está escuchando en Seilide en su móvil sigue en toda la casa, por los altavoces (Snapcast), por donde iba, y el móvil se calla; solo si estaba sonando: «cuando llegue a casa, sigue con mi música en toda la casa», «al llegar a casa pon en casa lo que estoy escuchando». Solo en las reglas de cada uno, no en las de la casa; entonces «possible» false. «notice.to» «yo», «notice.text» vacío y «say» false.
 «gasto»: propone un gasto para Dinero a quien marca la cita, que lo confirma con un toque; nunca se apunta solo. Solo con «cita_hecha» («cuando marque como hecha una cita de peluquería, mete 10 euros en gastos»); con otro «when», «possible» false. «expense.amount», los euros (10); «expense.store», dónde o en qué, corto («Peluquería»); «expense.category», la que más se acerque de ${EXPENSE_CATEGORIES.join(', ')} («Otros» si ninguna). «notice.to» «yo», «notice.text» vacío y «say» false. En «understood», que lo propondrás («Cuando marquéis como hecha una cita con «peluquería», propondré un gasto de 10 € en Peluquería»). Sin gasto, «expense» {"amount": 0, "store": "", "category": "Otros"}.
 A quién y qué («notice», al avisar; al deducir, «text» vacío): «to» es «yo» (quien habla; en la casa, toda la familia), «casa» (toda la familia) o «personas» con sus nombres en «people», de los de la familia. «text» es el aviso tal como lo leerá quien lo recibe, corto y en segunda persona («Recuérdales a tus padres que rieguen las plantas»). «level» es «urgente» solo si lo pide o es un peligro.
 «once»: true si es para una sola vez («la próxima vez que…», «este viernes»; «en_fecha», siempre).
@@ -417,6 +423,12 @@ export async function translateRule(
 		return {
 			problem:
 				'Para saber cuándo anochece hace falta dónde vivís: ponlo en Ajustes → «Dónde vivís».'
+		};
+	// Their music (#700): a house's rule has no phone playing.
+	if (made.spec.then === 'musica' && !who)
+		return {
+			problem:
+				'Seguir con la música en casa solo vale en las reglas de cada uno, no en las de la casa.'
 		};
 	// A place is the person's own (#593): a house's rule never learns where one is.
 	if (made.spec.when.kind === 'lugar' && !who)
@@ -800,6 +812,10 @@ async function fire(
 		if (r.spec.expense && done) await proposeExpense(k, r.id, r.spec.expense, done);
 		return true;
 	}
+	if (r.spec.then === 'musica') {
+		if (r.userId) musicHome(k, r, r.userId, why);
+		return true;
+	}
 	const { notice } = r.spec;
 	const to = await recipients(k, r);
 	await tell(k.familyId, to, {
@@ -814,6 +830,89 @@ async function fire(
 	await sayAtHome(k, r, to);
 	console.info(`[reglas] «${r.understood}»: ${why}`, { id: r.id });
 	return true;
+}
+
+/**
+ * What the house is asked to put on: a station, or the songs from the one on, where it is now (it
+ * went on playing since its last save); with «Tu música», the house's by id and Seilide's by their
+ * title and artist, for the house to find them in its folder. Null, nothing it can (a podcast).
+ */
+async function houseBody(k: Kitchen, queue: QueueSave, savedAt: number) {
+	const startSec = queue.positionSec + (Date.now() - savedAt) / 1000;
+	if (queue.radio) return { action: 'radio', uuid: queue.radio };
+	if (queue.entries?.length) {
+		const ownIds = queue.entries.flatMap((e) => (typeof e === 'number' ? [] : [e.own]));
+		const names = await ownSongNames(k, ownIds);
+		const songs: HouseSong[] = queue.entries.map((e) =>
+			typeof e === 'number' ? e : (names.get(e.own) ?? { title: '', artist: '', durationSec: null })
+		);
+		return { action: 'play', songs, start: queue.entryIndex ?? 0, startSec, dj: queue.dj };
+	}
+	if (queue.trackIds.length)
+		return { action: 'play', trackIds: queue.trackIds, start: queue.index, startSec, dj: queue.dj };
+	return null;
+}
+
+/** Tries for the phone's save to come, if it has none recent: on a walk without coverage, it saves when it reaches the house's wifi. */
+const MUSIC_TRIES_MS = [0, 20_000, 45_000];
+
+/**
+ * A rule's music home (#700): what its person's phone was playing a moment ago goes on in the whole
+ * house, where it was, and the phone stops at its next save. Nothing sounding, nothing done; the
+ * house not answering, they are told. Not awaited: it may wait for the phone's save.
+ */
+function musicHome(k: Kitchen, r: Rule, userId: string, why: string, attempt = 0) {
+	const left = soundingQueue(userId);
+	if (!left) {
+		const next = MUSIC_TRIES_MS[attempt + 1];
+		if (next !== undefined)
+			setTimeout(() => musicHome(k, r, userId, why, attempt + 1), next - MUSIC_TRIES_MS[attempt]);
+		else console.info(`[reglas] «${r.understood}»: no sonaba nada en su móvil`, { id: r.id });
+		return;
+	}
+	void houseBody(k, left.queue, left.at)
+		.then(async (body) => {
+			if (!body) {
+				console.info(`[reglas] «${r.understood}»: un podcast no se pone en casa`, { id: r.id });
+				return;
+			}
+			const answer = await askHouse<{ missing?: number }>(userId, left.email, '/musica/snapcast', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			});
+			handOver(userId, left.session);
+			console.info(`[reglas] «${r.understood}»: su música sigue en casa: ${why}`, { id: r.id });
+			// Songs of «Tu música» the house does not have: said, only then.
+			const missing = answer?.missing ?? 0;
+			if (missing > 0)
+				await tell(k.familyId, [userId], {
+					kind: 'regla',
+					level: 'normal',
+					title: `🎵 ${missing === 1 ? 'Una canción' : `${missing} canciones`} de tu música no ${missing === 1 ? 'está' : 'están'} en casa`,
+					body: 'Sigue con las demás, las que también hay en la carpeta de música de casa.',
+					tag: `regla-${r.id}-musica`,
+					url: '/reglas',
+					ttl: 3600
+				}).catch(() => {});
+		})
+		.catch(async (err) => {
+			const problem =
+				err instanceof HouseProblem
+					? err.status === 404
+						? 'actualiza la casa para seguir con la música en ella'
+						: err.message
+					: String(err);
+			console.warn(`[reglas] «${r.understood}»: no se pudo poner su música en casa`, problem);
+			await tell(k.familyId, [userId], {
+				kind: 'regla',
+				level: 'normal',
+				title: '🎵 Tu música no ha podido seguir en casa',
+				body: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}.`,
+				tag: `regla-${r.id}-musica`,
+				url: '/reglas',
+				ttl: 3600
+			}).catch(() => {});
+		});
 }
 
 /**
@@ -1290,7 +1389,9 @@ export async function tryRule(k: Kitchen, userId: string | null, id: number) {
 					? [plugSaid(r.spec.plug, 'haria'), plugSaid(r.spec.plug, 'hara')]
 					: r.spec.then === 'gasto' && r.spec.expense
 						? [expenseSaid(r.spec.expense, 'propondría'), expenseSaid(r.spec.expense, 'propondrá')]
-						: ['avisaría', 'avisará'];
+						: r.spec.then === 'musica'
+							? [musicSaid('seguiría'), musicSaid('seguirá')]
+							: ['avisaría', 'avisará'];
 	if (!r.spec.conditions.length)
 		return `No tiene condiciones: ${will} siempre que llegue su momento.`;
 	return ok

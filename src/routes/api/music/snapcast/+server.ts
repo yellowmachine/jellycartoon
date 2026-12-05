@@ -22,7 +22,12 @@ function parse(body: Record<string, unknown>): SnapcastAction | null {
 	switch (action) {
 		case 'play':
 			return isIds(trackIds) && Number.isInteger(start)
-				? { action, trackIds, start: start as number }
+				? {
+						action,
+						trackIds,
+						start: start as number,
+						...(typeof startSec === 'number' && startSec > 0 ? { startSec } : {})
+					}
 				: null;
 		case 'append':
 			return isIds(trackIds) ? { action, trackIds } : null;
@@ -118,6 +123,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			await queueOnSnapcast(tracks, {
 				replace: remote.action === 'play',
 				start: remote.action === 'play' ? remote.start : undefined,
+				startSec: remote.action === 'play' ? remote.startSec : undefined,
 				who: locals.user!.id
 			});
 		} else {

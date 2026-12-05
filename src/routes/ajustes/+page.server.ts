@@ -268,7 +268,6 @@ export const load: PageServerLoad = async ({ locals, cookies, url, request }) =>
 		languages: KNOWN_LANGUAGES,
 		/** The title card when the app opens, as Frasier's. */
 		openingQuoteOn: settings.openingQuote,
-		djMix: settings.djMix,
 		/** The month's AI spending under the header (#193): an adult's, with a key to ask; null, not shown. */
 		spendLine: !isKid(locals.user) && (await openRouterConfig()).apiKey ? settings.spendLine : null,
 		/** «¿Sigues ahí?» (#77): adults only; a child's is chosen in /infantil. */
@@ -673,15 +672,6 @@ export const actions: Actions = {
 			.values({ userId: locals.user!.id, ...values })
 			.onConflictDoUpdate({ target: userSettings.userId, set: values });
 		return { saved: 'openingQuote' };
-	},
-	/** Modo DJ: the DJ's words between the songs, or over them (in the browser). */
-	djMix: async ({ request, locals }) => {
-		const values = { djMix: (await request.formData()).get('djMix') === 'mix' };
-		await db
-			.insert(userSettings)
-			.values({ userId: locals.user!.id, ...values })
-			.onConflictDoUpdate({ target: userSettings.userId, set: values });
-		return { saved: 'djMix' };
 	},
 	/** The month's AI spending under the header (#193): an adult's choice. */
 	spendLine: async ({ request, locals }) => {

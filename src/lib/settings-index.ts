@@ -137,13 +137,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
 		shown: (d) => d.music
 	},
 	{
-		id: 'modo-dj',
-		tab: 'mi',
-		title: 'Modo DJ',
-		words: 'locutor dj radio voz mezclada entre canciones música',
-		shown: (d) => d.music
-	},
-	{
 		id: 'fondo-musica',
 		tab: 'aparato',
 		title: 'Fondo de Música',

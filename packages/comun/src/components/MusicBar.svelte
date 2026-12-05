@@ -4,7 +4,6 @@ The bar at the bottom that plays what `music` has on in this browser: songs, rad
 podcast episodes and episodes only listened to, with their controls, lyrics and the DJ's words.
 -->
 <script lang="ts">
-	import { page } from '$app/state';
 	import MediaIcon from './MediaIcon.svelte';
 	import LyricsView from './Lyrics.svelte';
 	import { loadLyrics } from '../lyrics-store.svelte.ts';
@@ -251,7 +250,7 @@ podcast episodes and episodes only listened to, with their controls, lyrics and 
 	 * their own `<audio>` over its end. The next to load, then, is the song after them.
 	 */
 	const mixClip = $derived.by(() => {
-		if (!page.data.djMix || !music.dj || radio || podcast || listening || music.single) return null;
+		if (!dj.options?.mix || !music.dj || radio || podcast || listening || music.single) return null;
 		const clip = music.queue[music.index + 1];
 		const after = music.queue[music.index + 2];
 		return clip?.clip && after && !after.clip ? clip : null;

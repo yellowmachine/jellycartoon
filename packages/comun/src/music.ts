@@ -18,6 +18,8 @@ export interface MusicTrack {
 	folder?: string;
 	/** Not a song: what the DJ says between them (Modo DJ), in the queue as one more. */
 	clip?: { id: string; text: string };
+	/** One of Seilide's «Tu música» (#534): `id` is Seilide's, not the house's. */
+	own?: boolean;
 	/** Not the library's: its own address (Seilide's Oración, #339), with no album to go to. */
 	src?: string;
 	/** With `src`, its own cover (Seilide's «Tu música», #534), instead of the library's. */
@@ -156,6 +158,12 @@ export interface DjOptions {
 	 */
 	playlist?: DjPlaylist | null;
 	inOrder?: boolean;
+	/**
+	 * The DJ over the end of a song and the start of the next, as on the radio, instead of between
+	 * them; chosen when it is started, as its voice (it used to be a setting). Only in the browser:
+	 * on Snapcast it speaks between them.
+	 */
+	mix?: boolean;
 }
 
 /** A playlist as Modo DJ keeps it: its id, and its name for the DJ to say. */
@@ -229,10 +237,18 @@ export function parseDjOptions(body: unknown): DjOptions | null {
 	)
 		return null;
 	if (!isDjVoice(voice)) return null;
-	const { playlist = null, inOrder = false } = body as Record<string, unknown>;
+	const { playlist = null, inOrder = false, mix = false } = body as Record<string, unknown>;
 	if (playlist !== null && !isDjPlaylist(playlist)) return null;
-	if (typeof inOrder !== 'boolean') return null;
-	return { artists: artists as string[], lang, every: every as number, voice, playlist, inOrder };
+	if (typeof inOrder !== 'boolean' || typeof mix !== 'boolean') return null;
+	return {
+		artists: artists as string[],
+		lang,
+		every: every as number,
+		voice,
+		playlist,
+		inOrder,
+		...(mix ? { mix } : {})
+	};
 }
 
 /** A Snapcast client: a speaker somewhere in the house. */
@@ -341,7 +357,8 @@ export interface SnapcastState {
 }
 
 export type SnapcastAction =
-	| { action: 'play'; trackIds: number[]; start: number }
+	/** `startSec`: that far into the first one (#700, the phone's queue going on at home). */
+	| { action: 'play'; trackIds: number[]; start: number; startSec?: number }
 	| { action: 'append'; trackIds: number[] }
 	| { action: 'radio'; uuid: string }
 	| { action: 'episode'; episodeId: number; startSec: number | null; where: SnapcastWhere }
@@ -394,7 +411,30 @@ export interface QueueSave {
 	podcast: number | null;
 	/** Where it was saved from, as it is shown: «la TV», «el móvil». */
 	changedBy: string;
+	/** Sounding when saved, not paused (#700); unset from players before it. */
+	playing?: boolean;
+	/** The queue is Modo DJ's, as it was started: it goes on so when brought back or taken home. */
+	dj?: DjOptions | null;
+	/**
+	 * With songs of Seilide's «Tu música» in it (#700): every song in order, the house's by its id
+	 * and Seilide's as `{ own: id }`, and the one on among them. Only then: `trackIds` has the
+	 * house's alone, as always.
+	 */
+	entries?: QueueEntry[];
+	entryIndex?: number;
 }
+
+export type QueueEntry = number | { own: number };
+
+const isEntry = (e: unknown): e is QueueEntry =>
+	Number.isInteger(e) ||
+	(typeof e === 'object' && e !== null && Number.isInteger((e as { own?: unknown }).own));
+
+/**
+ * A song for the house to put on (#700): its own by id, or one of Seilide's by its title and artist,
+ * if it has it too (the same song in the family's bucket and in its folder).
+ */
+export type HouseSong = number | { title: string; artist: string; durationSec: number | null };
 
 /** The saved queue, as the page gets it back: the tracks that are still there. */
 export interface SavedQueue extends Omit<QueueSave, 'trackIds'> {
@@ -414,8 +454,14 @@ export function parseQueueSave(body: unknown): QueueSave | null {
 		return null;
 	if (radio !== null && typeof radio !== 'string') return null;
 	if (podcast !== null && !Number.isInteger(podcast)) return null;
-	if (!trackIds.length && radio === null && podcast === null) return null;
+	const entries =
+		Array.isArray(b.entries) && b.entries.length <= 5000 && b.entries.every(isEntry)
+			? (b.entries as QueueEntry[])
+			: null;
+	if (!trackIds.length && !entries?.length && radio === null && podcast === null) return null;
 	if (typeof changedBy !== 'string' || !changedBy.trim()) return null;
+	// One not well formed is left out: the songs go on, without the DJ.
+	const dj = b.dj == null ? null : parseDjOptions(b.dj);
 	return {
 		trackIds,
 		index: trackIds.length ? Math.min(Math.max(index as number, 0), trackIds.length - 1) : 0,
@@ -425,7 +471,17 @@ export function parseQueueSave(body: unknown): QueueSave | null {
 		single: b.single === true,
 		radio,
 		podcast: podcast as number | null,
-		changedBy: changedBy.trim().slice(0, 50)
+		changedBy: changedBy.trim().slice(0, 50),
+		...(typeof b.playing === 'boolean' ? { playing: b.playing } : {}),
+		...(dj ? { dj } : {}),
+		...(entries?.length
+			? {
+					entries,
+					entryIndex: Number.isInteger(b.entryIndex)
+						? Math.min(Math.max(b.entryIndex as number, 0), entries.length - 1)
+						: 0
+				}
+			: {})
 	};
 }
 
