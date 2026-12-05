@@ -44,7 +44,25 @@ export type Proposal =
 	| { type: 'regla'; said: string; because: string }
 	| ExpenseProposal
 	| { type: 'cita'; title: string; day: string; time: string | null; because: string }
-	| PlanProposal;
+	| PlanProposal
+	| OrderProposal;
+
+/**
+ * What an order said by voice would do (#711, phase 5: Pizca's `now`), offered for a yes: its
+ * effects, each on its records (their ids, and how they read), all done or none, until `until`.
+ */
+export interface OrderProposal {
+	type: 'orden';
+	said: string;
+	effects: {
+		effect: string;
+		targets: { id: string; label: string }[];
+		args: Record<string, unknown>;
+	}[];
+	until: string;
+	/** The order as the AI wrote it in Pizca, to see on the card while Pizca is young. */
+	code?: string;
+}
 
 /**
  * What a rule wants to do only with a yes (#711, Pizca's `supervised`): its steps of that time,
@@ -58,6 +76,8 @@ export interface PlanProposal {
 	path: PathCheck[];
 	because: string;
 	until: string;
+	/** The rule in Pizca, to see on the card while Pizca is young (#711). */
+	code?: string;
 }
 
 /** An expense a rule proposes (#600), by an event of the Agenda marked as done. */
@@ -238,7 +258,7 @@ export async function answerProposal(k: Kitchen, userId: string, id: number, kep
 							? '✓ Añadido a la Agenda'
 							: row.proposal.type === 'gasto'
 								? '✓ Añadido a Dinero'
-								: row.proposal.type === 'plan'
+								: row.proposal.type === 'plan' || row.proposal.type === 'orden'
 									? '✓ Hecho'
 									: '✓ Guardado en lo que la voz recuerda'
 					: '✗ No'

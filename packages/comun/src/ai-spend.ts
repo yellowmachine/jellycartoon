@@ -109,7 +109,7 @@ const KINDS: [RegExp, string][] = [
 	[/^Preguntar/, 'Preguntar'],
 	[/^Mensajes/, 'Mensajes: asistente'],
 	[
-		/^(Entender una regla|Encajar una regla|Proponer reglas|Regla: pregunta|Regla: decidir)/,
+		/^(Entender una regla|Encajar una regla|Proponer reglas|Regla: pregunta|Regla: decidir|Entender una orden|Orden: pregunta)/,
 		'Reglas y encargos'
 	],
 	[/^Compañía/, 'Compañía'],

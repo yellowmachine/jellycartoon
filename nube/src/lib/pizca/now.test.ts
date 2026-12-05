@@ -1,0 +1,239 @@
+import { expect, test } from 'bun:test';
+import type { Manifest } from './manifest.ts';
+import { checkOrder, readOrder } from './now.ts';
+import { runOrder, type AskAs, type Host, type Rec } from './run.ts';
+
+/** A host as Seilide's, made up: a family's events, a notice and a reminder. */
+const M: Manifest = {
+	records: {
+		event: {
+			about: 'an event of the Agenda',
+			fields: {
+				title: { type: { k: 'text' }, about: 'its title', toAi: true },
+				day: { type: { k: 'day' }, about: 'its day', toAi: true },
+				time: { type: { k: 'time' }, about: 'its time', nullable: true, toAi: true },
+				notes: { type: { k: 'text' }, about: 'its notes', nullable: true },
+				reminder: {
+					type: { k: 'symbol', oneOf: ['hour_before', 'day_before', 'none'] },
+					about: 'its reminder',
+					writable: 'remind'
+				}
+			}
+		}
+	},
+	collections: {
+		events: {
+			of: 'event',
+			about: 'the events to come',
+			args: {
+				days: { type: { k: 'number' }, about: 'how many days ahead', optional: true },
+				words: { type: { k: 'texts' }, about: 'words in the title', optional: true }
+			},
+			max: 50
+		}
+	},
+	effects: {
+		notify: {
+			about: 'tells',
+			positional: 'text',
+			args: { text: { type: { k: 'text' }, about: 'what' } },
+			autonomous: true
+		},
+		remind: {
+			about: 'sets reminders',
+			target: { record: 'event', many: true },
+			args: {
+				value: {
+					type: { k: 'symbol', oneOf: ['hour_before', 'day_before', 'none'] },
+					about: 'when'
+				}
+			},
+			autonomous: true
+		}
+	}
+};
+
+const ev = (id: string, title: string, time: string | null = '10:00'): Rec => ({
+	record: 'event',
+	id,
+	fields: { title, day: '2026-12-10', time, notes: null, reminder: 'none' }
+});
+const EVENTS = [
+	ev('1', 'Dentista'),
+	ev('2', 'Pediatra de Luis'),
+	ev('3', 'Cumpleaños de María', null),
+	ev('4', 'Oculista'),
+	ev('5', 'Médico de cabecera'),
+	ev('6', 'Traumatólogo')
+];
+const MEDICAL = new Set(['1', '2', '4', '5', '6']);
+
+function host(answer = (r: Rec | null) => (r ? MEDICAL.has(r.id) : null)) {
+	const calls: { questions: number; as: AskAs }[] = [];
+	const reads: Record<string, unknown>[] = [];
+	const h: Host = {
+		read: async (_c, args) => {
+			reads.push(args);
+			const words = (args.words as string[] | undefined) ?? [];
+			return EVENTS.filter((e) =>
+				words.every((w) => String(e.fields.title).toLowerCase().includes(w.toLowerCase()))
+			);
+		},
+		askMany: async (qs, as) => {
+			calls.push({ questions: qs.length, as });
+			return qs.map((q) => answer(q.about));
+		}
+	};
+	return { h, calls, reads };
+}
+
+const order = (body: string) => {
+	const o = readOrder(`now do\n${body}\nend`);
+	checkOrder(o, M);
+	return o;
+};
+const fails = (body: string) => {
+	try {
+		order(body);
+	} catch (e) {
+		return (e as Error).message;
+	}
+	return 'no error';
+};
+
+test('the example of #711: medical events, their reminder set, offered together, and a notice', async () => {
+	const o = order(`citas = events(days: 30)
+medicas = citas.select { |c| ask("¿Es una cita médica?", about: c, as: :yes_no) }
+supervised do
+  medicas.each { it.reminder = :hour_before }
+end
+notify("Aviso una hora antes en #{medicas.count} citas médicas")`);
+	const { h, calls } = host();
+	const plan = await runOrder(o, M, h);
+	// One question for all six.
+	expect(calls).toEqual([{ questions: 6, as: 'yes_no' }]);
+	expect(plan.effects).toEqual([
+		{
+			effect: 'remind',
+			targets: EVENTS.filter((e) => MEDICAL.has(e.id)),
+			args: { value: 'hour_before' },
+			supervised: true
+		},
+		{
+			effect: 'notify',
+			targets: [],
+			args: { text: 'Aviso una hora antes en 5 citas médicas' },
+			supervised: false
+		}
+	]);
+});
+
+test('a list to an effect that takes one (#711): many at once offered; a few, done alone', async () => {
+	const { h } = host();
+	const many = await runOrder(order('remind(events(), value: :day_before)'), M, h);
+	expect(many.effects[0]).toMatchObject({ supervised: true });
+	expect(many.effects[0]!.targets).toHaveLength(6);
+	const few = await runOrder(
+		order('remind(events(words: ["dentista"]), value: :day_before)'),
+		M,
+		h
+	);
+	expect(few.effects).toEqual([
+		{ effect: 'remind', targets: [EVENTS[0]], args: { value: 'day_before' }, supervised: false }
+	]);
+	// A loop over more than a few: offered, even each one alone.
+	const loop = await runOrder(order('events().each do |c|\n  c.reminder = :none\nend'), M, h);
+	expect(loop.effects).toHaveLength(1);
+	expect(loop.effects[0]).toMatchObject({ supervised: true });
+	// `for … in`, as Ruby has it: the same.
+	const loop2 = await runOrder(order('for c in events() do\n  c.reminder = :none\nend'), M, h);
+	expect(loop2.effects).toEqual(loop.effects);
+	// Nothing to act on: nothing.
+	const none = await runOrder(order('remind(events(words: ["zzz"]), value: :none)'), M, h);
+	expect(none.effects).toEqual([]);
+});
+
+test('values (#711): map, join, first, ifs, nil as not known, interpolation', async () => {
+	const { h } = host();
+	const plan = await runOrder(
+		order(`citas = events(days: 7)
+titulos = citas.map { |c| c.title }
+primera = citas.first
+if citas.count > 3 and primera.title == "Dentista"
+  notify("Muchas: #{titulos.join(" · ")}")
+else
+  notify("Pocas")
+end
+sin_hora = citas.select { |c| c.time == nil }
+notify("Sin hora: #{sin_hora.map { |c| c.title }.join(", ")}")`),
+		M,
+		h
+	);
+	expect(plan.effects.map((e) => e.args.text)).toEqual([
+		'Muchas: Dentista · Pediatra de Luis · Cumpleaños de María · Oculista · Médico de cabecera · Traumatólogo',
+		'Sin hora: Cumpleaños de María'
+	]);
+	// Each item its own, also through an awaited read inside the block (was all the last one).
+	const days = await runOrder(
+		order('x = events(words: ["de"])\nnotify(x.map { |c| "#{c.title} (#{c.time})" }.join(", "))'),
+		M,
+		h
+	);
+	expect(days.effects[0]!.args.text).toBe(
+		'Dentista (10:00), Pediatra de Luis (10:00), Cumpleaños de María (), Médico de cabecera (10:00)'
+	);
+	// An `if` on what is not known: stops, said so.
+	await expect(
+		runOrder(
+			order('c = events(words: ["cumple"]).first\nif c.time > "09:00"\n  notify("x")\nend'),
+			M,
+			h
+		)
+	).rejects.toThrow('is not known');
+});
+
+test('checked against the manifest (#711): what does not exist, where, and why', () => {
+	expect(fails('x = events()\nx = events()')).toContain('`x` already has a value');
+	expect(fails('if true\n  x = 1\nend\nnotify("#{x}")')).toContain('`x` has no value here');
+	expect(fails('c = events().first\nnotify(c.colour)')).toContain(
+		'an event has no `colour`; it has `title`, `day`, `time`, `notes`, `reminder`'
+	);
+	expect(fails('x = events().title')).toContain('a list has no `title`: each of its items has');
+	expect(fails('events().reminder = :none')).toContain('a list has no `reminder` to set');
+	expect(fails('c = events().first\nc.title = "x"')).toContain('`title` of an event cannot be set');
+	expect(fails('c = events().first\nc.reminder = :tomorrow')).toContain(
+		'is one of :hour_before, :day_before, :none, not :tomorrow'
+	);
+	expect(fails('delete(events())')).toContain('unknown `delete`; what can be done: notify, remind');
+	expect(fails('x = events(when: 3)')).toContain('`events` does not take `when`');
+	expect(fails('supervised do\n  x = events()\nend')).toContain(
+		'`supervised` holds only what is done'
+	);
+	expect(fails('x = events().map { |c| ask("¿?", about: c, as: :maybe) }')).toContain(
+		'`ask` needs `as:`'
+	);
+	expect(fails('x = events().map { |c| ask("¿?", about: c.notes, as: :yes_no) }')).toContain(
+		'`about:` is one record'
+	);
+	expect(fails('notify(events())')).toContain('`notify`’s text is text, not a list of events');
+	expect(fails('events()')).toContain('reads, it does nothing');
+	expect(fails('begin\nend')).toContain('`begin` is not available in an order');
+});
+
+test('a question about what may not go to the AI (#711): only the fields marked so', async () => {
+	const seen: Rec[] = [];
+	const h: Host = {
+		read: async () => EVENTS,
+		askMany: async (qs) => {
+			for (const q of qs) if (q.about) seen.push(q.about);
+			return qs.map(() => true);
+		}
+	};
+	await runOrder(
+		order('x = events().select { |c| ask("¿?", about: c, as: :yes_no) }\nnotify("#{x.count}")'),
+		M,
+		h
+	);
+	// The host gets the record; it is the one that sends only `toAi` fields (pizca-seilide.ts).
+	expect(seen).toHaveLength(6);
+});

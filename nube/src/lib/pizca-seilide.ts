@@ -1,0 +1,121 @@
+import { dayName, type Remind } from 'comun/agenda.ts';
+import { manifestSaid, MAX_ALONE, type Manifest } from '#lib/pizca/manifest.ts';
+
+/**
+ * Seilide as Pizca's host (#711, phase 5), what it offers: its manifest (the Agenda's events to
+ * read; telling and setting reminders to do) and the prompt for an order, made from it. Pure: the
+ * server does it (server/pizca-seilide.ts); the experiment reads it too.
+ */
+
+export const REMINDERS = ['hour_before', 'day_before', 'none'] as const;
+export const REMIND: Record<(typeof REMINDERS)[number], Remind> = {
+	hour_before: 'hora',
+	day_before: 'dia',
+	none: null
+};
+export const REMINDER_OF = (r: Remind) =>
+	r === 'hora' ? 'hour_before' : r === 'dia' ? 'day_before' : 'none';
+
+/** At most this far ahead: an order is about what is coming, not a year. */
+export const MAX_DAYS = 90;
+
+export const SEILIDE_MANIFEST: Manifest = {
+	records: {
+		event: {
+			about: 'an event of the family’s Agenda, its next time from today (one that repeats, once)',
+			fields: {
+				title: { type: { k: 'text' }, about: 'its title, as written', toAi: true },
+				day: { type: { k: 'day' }, about: 'the day it is', toAi: true },
+				time: {
+					type: { k: 'time' },
+					about: 'when it starts; nil for a whole day',
+					nullable: true,
+					toAi: true
+				},
+				when: {
+					type: { k: 'text' },
+					about:
+						'its day and time as said aloud («el lunes 7, a las 10:00»): use it in a notice, not `day`',
+					toAi: true
+				},
+				people: { type: { k: 'texts' }, about: 'the names of whom it is for', toAi: true },
+				repeats: { type: { k: 'bool' }, about: 'whether it repeats' },
+				reminder: {
+					type: { k: 'symbol', oneOf: REMINDERS },
+					about:
+						'its notice: :hour_before (only with a time), :day_before (the evening before, at 20:00) or :none',
+					writable: 'remind'
+				}
+			}
+		}
+	},
+	collections: {
+		events: {
+			of: 'event',
+			about: 'the family’s events to come, not done yet, the soonest first',
+			args: {
+				days: {
+					type: { k: 'number' },
+					about: `how many days ahead to look, from today (30 if not said, at most ${MAX_DAYS})`,
+					optional: true
+				},
+				words: {
+					type: { k: 'texts' },
+					about: 'only those whose title has all these words (none: any)',
+					optional: true
+				},
+				people: {
+					type: { k: 'texts' },
+					about: 'only those for one of these people, by their names',
+					optional: true
+				}
+			},
+			max: 50
+		}
+	},
+	effects: {
+		notify: {
+			about: 'tells it: to whom asked (:me, as usual) or to the whole family (:home)',
+			positional: 'text',
+			args: {
+				text: { type: { k: 'text' }, about: 'what to tell, short' },
+				to: { type: { k: 'symbol', oneOf: ['me', 'home'] }, about: 'to whom', optional: true }
+			},
+			autonomous: true
+		},
+		remind: {
+			about:
+				'sets the events’ notice (as `x.reminder = …` does, one by one): :hour_before, :day_before or :none',
+			target: { record: 'event', many: true },
+			args: { value: { type: { k: 'symbol', oneOf: REMINDERS }, about: 'which notice' } },
+			autonomous: true
+		}
+	}
+};
+
+/** The prompt for an order: Pizca's `now`, and what Seilide offers, from its manifest. */
+export const PIZCA_NOW_SYSTEM = (today: string, now: string, people: string[], who: string) =>
+	`Conviertes lo que pide una familia, dicho en español, en una orden en código Pizca que un programa hace una vez, ahora. Hoy es ${dayName(today, true)} (${today}), son las ${now}. La familia: ${people.join(', ') || 'nadie más'}. ${who}
+
+Contesta solo con el código, sin explicaciones ni \`\`\`. Pizca se parece a Ruby: variables (\`citas = …\`, cada nombre una sola vez), campos (\`c.title\`), métodos de listas (\`count\`, \`first\`, \`empty?\`, \`any? { |c| … }\`, \`map { |c| … }\`, \`select { |c| … }\`, \`join(", ")\`), bloques con \`{ |c| … }\` o \`do |c| … end\` (sin \`|c|\`, \`it\`), \`each\` para hacer algo con cada una, \`if … elsif … else … end\`, \`and\`, \`or\`, \`not\`, \`==\`, \`!=\`, \`<\`, \`>\`, textos con \`#{…}\`, símbolos (\`:hour_before\`), \`true\`, \`false\`, \`nil\` (no se sabe, o no hay: una cita de todo el día tiene \`time\` nil). La indentación da igual.
+
+Forma de una orden:
+now understood: "lo que harás, en una frase, hablándole a quien lo pide" do
+  <pasos>
+end
+Si no se puede con lo de abajo, contesta solo \`now why_not: "por qué, corto" do end\`.
+
+Lo que hay (nada más):
+${manifestSaid(SEILIDE_MANIFEST)}
+- x = ask("pregunta", about: c, as: :yes_no): pregunta a la IA algo que no se puede mirar de otra forma (si una cita es de médicos, de trabajo…), con lo que se ve de c; as: :yes_no, :number o :choice (con choices: ["…", "…"]). Dentro de un select o un map se hace una sola consulta para todas. Para lo que se ve en el título, mejor words: en events.
+- supervised do … end: lo de dentro no se hace solo: se le propone a quien lo pide, todo junto, y se hace si dice que sí. Úsalo si lo pide («propónmelo», «pregúntame antes»). Lo que toca a más de ${MAX_ALONE} cosas se propone siempre, aunque no lo pongas.
+
+Termina con un notify que diga en pocas palabras lo que has hecho o propuesto, con cuántas.
+
+Ejemplo: «pon un aviso de una hora antes a todas las citas de médicos de toda la familia de este mes» →
+now understood: "Pondré un aviso una hora antes a las citas médicas de los próximos 30 días." do
+  citas = events(days: 30)
+  medicas = citas.select { |c| ask("¿Es una cita médica (médico, dentista, pediatra, análisis…)?", about: c, as: :yes_no) }
+  medicas.each { it.reminder = :hour_before }
+  notify("Aviso una hora antes en #{medicas.count} citas médicas: #{medicas.map { |c| "#{c.title} (#{c.when})" }.join(", ")}")
+end`;

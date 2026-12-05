@@ -4,6 +4,8 @@
 	import GastoPropuesto from '#lib/components/GastoPropuesto.svelte';
 	import { field, primary, secondary, section } from '#lib/styles.ts';
 	import { actSaid } from '#lib/rules.ts';
+	import { effectSaid } from '#lib/order-said.ts';
+	import { highlightPizca } from '#lib/pizca/highlight.ts';
 
 	const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 	import type { PageProps } from './$types';
@@ -51,6 +53,19 @@
 		resumen: 'Resumen'
 	};
 </script>
+
+<!-- A proposal's Pizca code (#711), coloured as Ruby: to see what the AI understood, while Pizca is young. -->
+{#snippet pizca(code: string)}
+	<details class="mt-1 text-xs">
+		<summary class="cursor-pointer text-zinc-500">Código Pizca</summary>
+		<div
+			class="mt-1 overflow-x-auto rounded bg-zinc-950 p-2 font-mono leading-snug whitespace-pre text-zinc-200"
+		>
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -- every piece escaped by highlightPizca. -->
+			{@html highlightPizca(code.trim())}
+		</div>
+	</details>
+{/snippet}
 
 <svelte:head>
 	<title>Buzón · Seilide</title>
@@ -109,6 +124,39 @@
 							{#if n.proposal?.type === 'gasto'}
 								{@const waiting = data.expenses.find((x) => x.id === n.id)}
 								{#if waiting}<GastoPropuesto {waiting} today={data.today} />{/if}
+							{:else if n.proposal?.type === 'orden'}
+								<!-- What an order said by voice would do (#711, phase 5): all or none. -->
+								{@const p = n.proposal}
+								{@const late = Date.parse(p.until) < Date.now()}
+								<ul class="mt-1 list-disc pl-5 text-sm text-zinc-300">
+									{#each p.effects as e, i (i)}
+										<li>
+											{capital(effectSaid(e))}
+											{#if e.targets.length > 3}
+												<details class="text-xs text-zinc-400">
+													<summary>Ver las {e.targets.length}</summary>
+													<ul class="pl-4">
+														{#each e.targets as t (t.id)}<li>{t.label}</li>{/each}
+													</ul>
+												</details>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+								<p class="text-xs text-zinc-500">
+									Lo pediste: «{p.said}». {late ? 'Ha caducado.' : ''}
+								</p>
+								{#if p.code}{@render pizca(p.code)}{/if}
+								{#if !late}
+									<form method="post" action="?/orden" use:enhance class="mt-1 flex gap-2">
+										<input type="hidden" name="id" value={n.id} />
+										<button name="yes" value="true" class={primary}>Hazlo todo</button>
+										<button name="yes" value="false" class={secondary}>No</button>
+									</form>
+								{/if}
+								{#if form && 'proposalId' in form && form.proposalId === n.id}
+									<p class="text-sm text-red-400">{form.proposalProblem}</p>
+								{/if}
 							{:else if n.proposal?.type === 'plan'}
 								<!-- What a rule wants to do only with a yes (#711): all or none, while in time. -->
 								{@const p = n.proposal}
@@ -118,6 +166,7 @@
 										<li>{capital(actSaid(step.act, true))}</li>
 									{/each}
 								</ul>
+								{#if p.code}{@render pizca(p.code)}{/if}
 								<p class="text-xs text-zinc-500">
 									{capital(p.because)}.
 									{late

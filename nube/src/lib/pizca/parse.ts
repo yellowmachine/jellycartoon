@@ -46,8 +46,10 @@ export class PizcaError extends Error {
 	}
 }
 
-type Tok =
-	| { t: 'ident' | 'label' | 'symbol' | 'string'; v: string; line: number; col: number }
+export type Tok =
+	| { t: 'ident' | 'label' | 'symbol'; v: string; line: number; col: number }
+	/** `dq`, between double quotes: where `#{…}` puts a value in (#711, phase 5). */
+	| { t: 'string'; v: string; line: number; col: number; dq?: boolean }
 	| { t: 'number'; v: number; line: number; col: number }
 	| { t: 'punct'; v: string; line: number; col: number }
 	| { t: 'nl' | 'eof'; v: ''; line: number; col: number };
@@ -77,6 +79,23 @@ export function lex(text: string): Tok[] {
 			i++;
 			while (i < text.length && text[i] !== c) {
 				if (text[i] === '\n') throw new PizcaError(pos.line, pos.col, 'unterminated string');
+				// `#{…}` (#711, phase 5), kept as written: it may hold quotes of its own.
+				if (c === '"' && text[i] === '#' && text[i + 1] === '{') {
+					let depth = 0;
+					let quote: string | null = null;
+					const from = i;
+					for (; i < text.length && text[i] !== '\n'; i++) {
+						const x = text[i]!;
+						if (quote) {
+							if (x === quote) quote = null;
+						} else if (x === '"' || x === "'") quote = x;
+						else if (x === '{') depth++;
+						else if (x === '}' && --depth === 0) break;
+					}
+					if (depth) throw new PizcaError(pos.line, pos.col, 'missing `}` of `#{…}`');
+					s += text.slice(from, ++i);
+					continue;
+				}
 				if (text[i] === '\\') {
 					const e = text[++i];
 					s += e === 'n' ? '\n' : (e ?? '');
@@ -85,7 +104,7 @@ export function lex(text: string): Tok[] {
 			}
 			if (i >= text.length) throw new PizcaError(pos.line, pos.col, 'unterminated string');
 			i++;
-			out.push({ t: 'string', v: s, ...pos });
+			out.push({ t: 'string', v: s, ...pos, ...(c === '"' ? { dq: true } : {}) });
 		} else if (/[0-9]/.test(c) || (c === '-' && /[0-9]/.test(text[i + 1] ?? ''))) {
 			const pos = at();
 			const m = /^-?[0-9]+(\.[0-9]+)?/.exec(text.slice(i))!;
@@ -93,7 +112,8 @@ export function lex(text: string): Tok[] {
 			out.push({ t: 'number', v: Number(m[0]), ...pos });
 		} else if (/[a-z_]/.test(c)) {
 			const pos = at();
-			const m = /^[a-z_][a-z0-9_]*/.exec(text.slice(i))!;
+			// `empty?`, as Ruby names what asks yes or no.
+			const m = /^[a-z_][a-z0-9_]*\??/.exec(text.slice(i))!;
 			i += m[0].length;
 			// `key:` (not `key ::x`): a label.
 			if (text[i] === ':' && text[i + 1] !== ':') {
@@ -105,10 +125,10 @@ export function lex(text: string): Tok[] {
 			const m = /^[a-z_][a-z0-9_]*/.exec(text.slice(i + 1))!;
 			i += m[0].length + 1;
 			out.push({ t: 'symbol', v: m[0], ...pos });
-		} else if (c === '=' && text[i + 1] === '=') {
-			out.push({ t: 'punct', v: '==', ...at() });
+		} else if ('=!<>'.includes(c) && text[i + 1] === '=') {
+			out.push({ t: 'punct', v: `${c}=`, ...at() });
 			i += 2;
-		} else if ('()[]{},=<>;'.includes(c)) {
+		} else if ('()[]{},=<>;.|'.includes(c)) {
 			out.push({ t: 'punct', v: c, ...at() });
 			i++;
 		} else {

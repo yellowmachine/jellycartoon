@@ -5,6 +5,7 @@ import { PIZCA_EXPAND_SYSTEM, PIZCA_SYSTEM } from '#lib/server/rule-prompt.ts';
 import { askPizca } from '#lib/pizca/ask.ts';
 import { translatedOf } from '#lib/pizca/translated.ts';
 import { readBlock } from '#lib/pizca/parse.ts';
+import { printRule } from '#lib/pizca/print.ts';
 import { ACTION_NAMES } from '#lib/pizca/shape.ts';
 import { inbox, rule } from '#lib/server/db/schema.ts';
 import { answerProposal, listInbox } from '#lib/server/inbox-store.ts';
@@ -1070,7 +1071,8 @@ async function proposePlan(k: Kitchen, r: Rule, steps: Step[], path: PathCheck[]
 			steps: steps.map((s) => ({ act: s.act, why: [because, ...s.why].join(' y ') })),
 			path,
 			because,
-			until: until.toISOString()
+			until: until.toISOString(),
+			code: printRule(r.spec)
 		}
 	});
 	console.info(`[reglas] «${r.understood}»: propuesto, a la espera: ${because}`, { id: r.id });
