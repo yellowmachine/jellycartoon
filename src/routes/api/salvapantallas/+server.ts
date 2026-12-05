@@ -1,10 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { homeSeries } from '#lib/server/watching.ts';
+import { shownSet } from '#lib/server/screensaver/sets.ts';
 
-/**
- * The TV view's screensaver (TvScreensaver): the series whose backdrops pass on it, as in Inicio's
- * row: a child's only, and none tagged «+18».
- */
-export const GET: RequestHandler = async () =>
-	json((await homeSeries(30)).map((s) => ({ id: s.id, title: s.title })));
+/** The TV view's screensaver (TvScreensaver, #706): whether it comes on, with a set active. */
+export const GET: RequestHandler = async () => json({ on: (await shownSet()) !== null });

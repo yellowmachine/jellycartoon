@@ -147,11 +147,12 @@ export async function setAlarmByVoice(
 		label: typeof args.label === 'string' && args.label.trim() ? args.label : (music?.title ?? ''),
 		people,
 		place: place ?? (withHouse ? 'casa' : 'movil'),
-		music
+		music,
+		briefing: args.briefing === true
 	});
 	if (!input || input.kind !== 'alarma') return 'Alarma no válida.';
 	const id = await addAlarm(k, input);
-	return `Alarma ${id} «${input.label}» puesta: a las ${input.time}, ${days.length ? daysName(days).toLowerCase() : `el ${dayName(day)}`}; ${people.length ? 'de una persona' : 'de la casa'}${music ? `; despertará con «${music.title}» y su disco, subiendo poco a poco` : ''}.`;
+	return `Alarma ${id} «${input.label}» puesta: a las ${input.time}, ${days.length ? daysName(days).toLowerCase() : `el ${dayName(day)}`}; ${people.length ? 'de una persona' : 'de la casa'}${music ? `; despertará con «${music.title}» y su disco, subiendo poco a poco` : ''}${input.briefing ? (music ? '; al pararla, los buenos días' : '; a esa hora dirá los buenos días, sin sonar') : ''}.`;
 }
 
 /** «Quítala», «mañana no», «cámbiala a las 6:30», «pospón»…, by its number. */

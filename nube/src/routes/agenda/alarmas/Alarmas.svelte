@@ -109,6 +109,8 @@
 		/** Wakes with a song of the house's (#703), or rings: «Canción» chosen, until one is picked. */
 		withSong: boolean;
 		music: AlarmMusic | null;
+		/** «Buenos días» (#705): when stopped, or at its time instead of ringing. */
+		briefing: boolean;
 	}
 
 	let editing = $state<Editing | null>(null);
@@ -126,7 +128,8 @@
 			people: [],
 			place: 'casa',
 			withSong: false,
-			music: null
+			music: null,
+			briefing: false
 		};
 	}
 
@@ -159,7 +162,8 @@
 			label: e.label,
 			people: e.people,
 			place: e.place,
-			music: e.withSong ? e.music : null
+			music: e.withSong ? e.music : null,
+			briefing: e.briefing
 		};
 	}
 
@@ -261,6 +265,9 @@
 								<!-- Wakes with a song and its album (#703), set by voice. -->
 								{#if a.music}
 									<span class="block truncate">🎵 Con «{a.music.title}»</span>
+								{/if}
+								{#if a.briefing}
+									<span class="block">☀️ Con los buenos días</span>
 								{/if}
 							</span>
 						</span>
@@ -376,6 +383,21 @@
 						{/if}
 					</div>
 				{/if}
+
+				<label class="flex items-start gap-2 text-sm">
+					<input
+						type="checkbox"
+						bind:checked={e.briefing}
+						class="mt-0.5 rounded border-zinc-600 bg-zinc-950 text-amber-500"
+					/>
+					<span>
+						Y los buenos días
+						<span class="block text-xs text-zinc-400">
+							{e.withSong ? 'Al pararla, ' : 'A su hora, sin din-don, '}dice la hora, el tiempo, la
+							agenda de hoy y unos titulares.
+						</span>
+					</span>
+				</label>
 
 				{#if satellites.length}
 					<div>

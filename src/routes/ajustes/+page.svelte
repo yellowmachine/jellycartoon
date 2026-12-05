@@ -25,6 +25,7 @@
 	import Etiquetas from './Etiquetas.svelte';
 	import Nube from './Nube.svelte';
 	import AccesosDirectos from './AccesosDirectos.svelte';
+	import Salvapantallas from './Salvapantallas.svelte';
 	import VozCasa from './VozCasa.svelte';
 	import Personas from './Personas.svelte';
 	import Version from './Version.svelte';
@@ -60,6 +61,7 @@
 		labels: data.labels,
 		cloudKeys: data.cloudKeys,
 		shortcuts: data.shortcuts,
+		screensaver: data.screensaver,
 		houseVoice: data.houseVoice,
 		kids: data.kids,
 		twoFactor: data.twoFactor
@@ -165,9 +167,11 @@
 
 		<Personas {data} {form} {tab} />
 
-		{#if any('accesos-directos', 'etiquetas')}<h2 class={group}>La tele</h2>{/if}
+		{#if any('accesos-directos', 'salvapantallas', 'etiquetas')}<h2 class={group}>La tele</h2>{/if}
 
 		<AccesosDirectos {data} {form} {tab} />
+
+		<Salvapantallas {data} {form} {tab} />
 
 		<Etiquetas {data} {form} {tab} />
 

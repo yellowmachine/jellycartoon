@@ -110,6 +110,7 @@ const KINDS: [RegExp, string][] = [
 	[/^Mensajes/, 'Mensajes: asistente'],
 	[/^(Entender una regla|Encajar una regla|Proponer reglas)/, 'Reglas y encargos'],
 	[/^Compañía/, 'Compañía'],
+	[/^Buenos días/, 'Alarmas: buenos días'],
 	[/^Deberes/, 'Deberes'],
 	[/^Aprender de/, 'Memoria: aprender'],
 	[/^(Compra de|Tachar de la lista)/, 'Lista de la compra'],

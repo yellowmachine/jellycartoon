@@ -19,16 +19,66 @@ const EVERY_MS = 15_000;
 /** Once per page load: going between the TV view and the rest does not bring it back again. */
 let restoredOnce = false;
 
+/**
+ * A copy on this device too, for each person: Seilide keeps no queue, and the house may not be
+ * reached. A page reloaded (Android discards a silent tab: on a walk without coverage) brings it
+ * back from here, with no network.
+ */
+const localKey = () => {
+	const id = (page.data as { user?: { id?: string } | null }).user?.id;
+	return id ? `cola-musica:${id}` : null;
+};
+
+/** What plays now, as the house would give it back: its tracks themselves, not their ids. */
+function keepHere(queue: QueueSave) {
+	const key = localKey();
+	if (!key) return;
+	// The DJ's words are not kept: they are made again.
+	const tracks = music.queue.filter((t) => !t.clip);
+	const saved: SavedQueue = {
+		...queue,
+		tracks,
+		index: music.queue.slice(0, music.index).filter((t) => !t.clip).length,
+		updatedAt: new Date().toISOString()
+	};
+	try {
+		localStorage.setItem(key, JSON.stringify(saved));
+	} catch {
+		// Full, or not allowed: the server's, if any.
+	}
+}
+
+function forgetHere() {
+	const key = localKey();
+	if (key) localStorage.removeItem(key);
+}
+
+function savedHere(): SavedQueue | null {
+	const key = localKey();
+	if (!key) return null;
+	try {
+		const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as SavedQueue | null;
+		return saved && Array.isArray(saved.tracks) && Number.isInteger(saved.index) ? saved : null;
+	} catch {
+		return null;
+	}
+}
+
 /** As the queue says where it was saved from: «Sonaba en la TV», or the name given in Ajustes. */
 function deviceName() {
 	return shownDeviceName(page.url.pathname === '/tv' || page.url.pathname.startsWith('/tv/'));
 }
 
-/** The saved queue, paused, if nothing is on; when it was saved, if it was brought back. */
+/**
+ * The saved queue, paused, if nothing is on; when the server saved it, if it was brought back from
+ * there.
+ */
 async function restore() {
-	const saved: SavedQueue | null = await fetch('/api/music/queue')
+	// The server's (the house's: maybe from another device); without one, or no network, this one's.
+	const fromServer: SavedQueue | null = await fetch('/api/music/queue')
 		.then((res) => (res.ok ? res.json() : null))
 		.catch(() => null);
+	const saved = fromServer ?? savedHere();
 	// Something started while it was being asked for: that one.
 	if (!saved || music.current || music.radio || music.podcast || music.listening) return null;
 	let radio: RadioStream | null = null;
@@ -48,13 +98,20 @@ async function restore() {
 	if (music.current || music.radio || music.podcast || music.listening) return null;
 	music.restore(saved, radio, podcast);
 	if (saved.dj && saved.tracks.length && !radio && !podcast) dj.resume(saved.dj);
-	return saved.updatedAt;
+	// Only the server's is cleared there when the player closes.
+	return fromServer ? saved.updatedAt : null;
 }
 
 /** Call it while the component with the `<audio>` (MusicBar) is being created. */
 export function keepQueue() {
 	/** This browser has played since it was opened: what it has is what to save. */
 	let owner = false;
+	/**
+	 * It has had a queue since it was opened (played, or brought back): one emptied then was closed
+	 * or ended, and this device's copy goes too. Not before: the page opens empty, and its copy is
+	 * still to be brought back.
+	 */
+	let hadQueue = false;
 	/**
 	 * When its last save was made, or the one it brought back: closing the player clears only that
 	 * one, so that it does not come back the next time.
@@ -97,6 +154,7 @@ export function keepQueue() {
 	let saving: Promise<void> = Promise.resolve();
 
 	function save(queue: QueueSave) {
+		keepHere(queue);
 		saving = send(queue);
 		return saving;
 	}
@@ -155,9 +213,12 @@ export function keepQueue() {
 		if (!queue.trackIds.length && !queue.entries?.length && !queue.radio && !queue.podcast) {
 			// Closed, or at the end of the queue.
 			owner = false;
+			if (hadQueue) forgetHere();
+			hadQueue = false;
 			clear();
 			return;
 		}
+		hadQueue = true;
 		if (!owner) return;
 		void save(queue);
 		if (!playing) return;

@@ -449,7 +449,7 @@ const startsAt = (e: { startTime: string | null }, day: string) =>
 	`${day}T${e.startTime ?? '00:00'}`;
 
 /** The accounts of these people of the family (to their phones). */
-async function accountsOf(k: Kitchen, personIds: string[]) {
+export async function accountsOf(k: Kitchen, personIds: string[]) {
 	const ids = personIds.map(Number).filter(Number.isInteger);
 	if (!ids.length) return [];
 	const rows = await k.run((tx) =>

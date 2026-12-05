@@ -51,7 +51,9 @@ type Key =
 	| 'openrouter_own'
 	/** Gestión → Entrada: paused by hand, and the files that failed (cinema/inbox.ts). */
 	| 'cinema_inbox_paused'
-	| 'cinema_inbox_failed';
+	| 'cinema_inbox_failed'
+	/** The TV view's screensaver on (#706): '1'. */
+	| 'screensaver';
 
 export async function getAppSetting(key: Key) {
 	return get(key);
