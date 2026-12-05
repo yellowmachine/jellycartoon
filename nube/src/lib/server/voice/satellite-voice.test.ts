@@ -49,6 +49,8 @@ mock.module('#lib/server/openrouter.ts', () => ({
 let inUse: VoiceLanguage[] = ['es'];
 // Its satellites told when the voice changes: none here.
 mock.module('#lib/server/satellites.ts', () => ({
+	// A rule's or an alarm's music, on its snapclient (#703).
+	snapclientIdOf: (id: string) => `satelite-${id.slice(0, 8)}`,
 	satellitesChanged: async () => {},
 	languagesInUse: async () => inUse,
 	familySatellites: async () => [],

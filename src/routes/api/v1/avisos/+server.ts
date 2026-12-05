@@ -14,7 +14,22 @@ export const POST: RequestHandler = async ({ request }) => {
 	const body = await request.json().catch(() => null);
 	const id = Number(body?.id);
 	const label = typeof body?.label === 'string' ? body.label.trim().slice(0, 120) : '';
-	const action = body?.action === 'parar_musica' ? 'parar_musica' : 'sonar';
+	const action =
+		body?.action === 'parar_musica' || body?.action === 'musica' ? body.action : 'sonar';
 	if (!Number.isInteger(id) || !label || !isAlarmPlace(body.place)) error(400, 'Aviso no válido');
-	return json({ where: await ringFromCloud({ id, label, place: body.place, action }) });
+	// Its music (#703): the songs, and the one speaker it plays on (none, the whole house).
+	const trackIds = Array.isArray(body?.trackIds)
+		? body.trackIds.filter((t: unknown) => Number.isInteger(t)).slice(0, 500)
+		: [];
+	const speakerId = typeof body?.speakerId === 'string' ? body.speakerId : null;
+	if (action === 'musica' && !trackIds.length) error(400, 'Aviso sin canciones');
+	return json({
+		where: await ringFromCloud({
+			id,
+			label,
+			place: body.place,
+			action,
+			...(action === 'musica' ? { music: { trackIds, speakerId } } : {})
+		})
+	});
 };

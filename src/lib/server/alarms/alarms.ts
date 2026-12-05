@@ -10,8 +10,11 @@ import {
 	controlSnapcast,
 	sayOnSnapcast,
 	snapcastVoiceReady,
+	snapcastEnabled,
 	stopAfterTrackOnSnapcast
 } from '#lib/server/music/snapcast.ts';
+import { tracksById } from '#lib/server/music/albums.ts';
+import { endWakeUp, wakeUpWith, wakingWith } from '#lib/server/music/wake-up.ts';
 import { houseSpeech } from '#lib/server/voice/house-speech.ts';
 
 /**
@@ -146,9 +149,30 @@ export async function ringFromCloud(ring: {
 	id: number;
 	label: string;
 	place: AlarmPlace;
-	action: 'sonar' | 'parar_musica';
+	action: 'sonar' | 'parar_musica' | 'musica';
+	/** With `musica` (#703): its songs, and the one speaker (null, the whole house). */
+	music?: { trackIds: number[]; speakerId: string | null };
 }) {
 	const where = placeName(ring.place);
+	if (ring.action === 'musica' && ring.music) {
+		const tracks = await tracksById(ring.music.trackIds);
+		// The songs gone from the folder, or no Snapcast: it rings as any other.
+		if (tracks.length && snapcastEnabled)
+			try {
+				await wakeUpWith(
+					ring.id,
+					tracks,
+					ring.music.speakerId ? { speakerId: ring.music.speakerId } : 'house'
+				);
+				log.info('avisos', `Suena con música: «${ring.label}»`, { cloudId: ring.id });
+				return where;
+			} catch (error) {
+				log.warn('avisos', 'Sin música para la alarma: suena', {
+					cloudId: ring.id,
+					error: String(error)
+				});
+			}
+	}
 	if (ring.action === 'parar_musica') {
 		log.info('avisos', `Para la música: «${ring.label}»`);
 		if (!(await stopAfterTrackOnSnapcast().catch(() => false)))
@@ -172,6 +196,7 @@ export async function ringFromCloud(ring: {
 
 /** Stopped in the cloud (its Agenda, a phone, put off), or gone there: quiet here too. */
 export async function quietFromCloud(cloudId: number) {
+	if (wakingWith(cloudId)) await endWakeUp();
 	await db.update(alarm).set(over()).where(eq(alarm.cloudId, cloudId));
 	changed();
 }

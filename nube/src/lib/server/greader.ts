@@ -23,6 +23,8 @@ export const MAX_IDS = 150;
 const CHUNK = 50;
 /** Kept this long, for each person: unread entries change every few minutes, the card need not. */
 const KEEP_MS = 15 * 60_000;
+/** What the voice counts as news (#702): the last two days. */
+export const RECENT_MS = 48 * 3_600_000;
 /** A failed one, asked again after this. */
 const FAILED_MS = 2 * 60_000;
 const MAX_BYTES = 8_000_000;
@@ -125,6 +127,31 @@ export function parseItems(body: string): NewsItem[] {
 			}
 		];
 	});
+}
+
+/** A news item for the voice (#702): the start of its text too, to answer from it. */
+export interface VoiceNewsItem extends NewsItem {
+	text: string;
+}
+
+/** The start of an article kept for the voice: enough to answer, not the whole of it. */
+export const VOICE_TEXT = 300;
+
+/** As `parseItems`, with the start of each one's text (its summary, or its content). */
+export function parseVoiceItems(body: string): VoiceNewsItem[] {
+	const items = (JSON.parse(body) as { items?: unknown }).items;
+	const byId = new Map<string, string>();
+	for (const e of Array.isArray(items) ? (items as Record<string, unknown>[]) : []) {
+		const html = [e.summary, e.content]
+			.map((c) => (c as { content?: unknown } | null | undefined)?.content)
+			.find((c): c is string => typeof c === 'string' && c.trim() !== '');
+		const text =
+			plainText(html ?? null)
+				?.replace(/\s+/g, ' ')
+				.trim() ?? '';
+		if (isItemId(e.id)) byId.set(e.id, text.slice(0, VOICE_TEXT));
+	}
+	return parseItems(body).map((i) => ({ ...i, text: byId.get(i.id) ?? '' }));
 }
 
 /** Newest first; those with no date, last. */
@@ -302,9 +329,69 @@ export function readerNews({ asUser, secrets }: ReaderDeps) {
 		}
 	}
 
+	const keptRecent = new Map<string, { items: VoiceNewsItem[]; until: number }>();
+
+	/**
+	 * For the voice (#702): the newest entries, read or not (what was read on the card is still
+	 * news), of the last `RECENT_MS`, with the start of their text. Nothing is marked as read.
+	 */
+	async function readRecent(userId: string, url: string): Promise<VoiceNewsItem[]> {
+		const auth = await secrets.get(userId, KEY_NAME);
+		if (!auth) return [];
+		const [ids, token] = await Promise.all([
+			ask(
+				url,
+				auth,
+				`/reader/api/0/stream/items/ids?${new URLSearchParams({
+					output: 'json',
+					s: READING_LIST,
+					n: String(MAX_IDS)
+				})}`
+			).then((r) => parseIds(r.body)),
+			tokenOf(url, auth)
+		]);
+		const chunks = Array.from({ length: Math.ceil(ids.length / CHUNK) }, (_, n) =>
+			ids.slice(n * CHUNK, (n + 1) * CHUNK)
+		);
+		const since = Date.now() - RECENT_MS;
+		return (
+			await Promise.all(
+				chunks.map(async (chunk) =>
+					parseVoiceItems(
+						(
+							await ask(url, auth, '/reader/api/0/stream/items/contents?output=json', [
+								['T', token],
+								...chunk.map((i): [string, string] => ['i', i])
+							])
+						).body
+					)
+				)
+			)
+		)
+			.flat()
+			.filter((i) => !i.at || Date.parse(i.at) >= since)
+			.sort(newest);
+	}
+
 	return {
 		/** Their address and user, for Ajustes. */
 		linkOf,
+
+		/** Their recent news for the voice (#702); null if they have no reader. Kept a while. */
+		async recentOf(userId: string, now = Date.now()): Promise<VoiceNewsItem[] | null> {
+			const hit = keptRecent.get(userId);
+			if (hit && hit.until > now) return hit.items;
+			const link = await linkOf(userId);
+			if (!link) return null;
+			try {
+				const items = await readRecent(userId, link.url);
+				keptRecent.set(userId, { items, until: Date.now() + KEEP_MS });
+				return items;
+			} catch (err) {
+				console.warn('[noticias] Sin noticias para la voz', String(err));
+				return hit?.items ?? [];
+			}
+		},
 
 		/** Their card; null if they have no reader. */
 		async newsOf(userId: string, now = Date.now()): Promise<NewsCard | null> {

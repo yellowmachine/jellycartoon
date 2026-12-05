@@ -74,6 +74,8 @@ mock.module('#lib/server/fridge.ts', () => ({
 }));
 // As other tests fake it (a mock is the process's): Carmen's one satellite.
 mock.module('#lib/server/satellites.ts', () => ({
+	// A rule's or an alarm's music, on its snapclient (#703).
+	snapclientIdOf: (id: string) => `satelite-${id.slice(0, 8)}`,
 	familySatellites: async (familyId: string) =>
 		familyId === 'E' ? [{ id: SAT, name: 'Salón' }] : [],
 	servedSatellites: async () => [],

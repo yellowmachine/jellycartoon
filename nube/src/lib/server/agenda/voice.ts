@@ -14,8 +14,10 @@ import {
 	MAX_SNOOZE_MIN,
 	parseAlarmInput,
 	SNOOZE_MIN,
-	type AlarmPlace
+	type AlarmPlace,
+	type AlarmMusic
 } from 'comun/alarms.ts';
+import { HouseProblem, tellHouse } from '#lib/server/house.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import {
 	addAlarm,
@@ -118,18 +120,38 @@ export async function setAlarmByVoice(
 		const me = place || !k.userId ? null : await personOf(k, k.userId);
 		people = me ? [me] : [];
 	}
+	// With a song (#703): looked for now in the house's music, not when it rings.
+	const song = typeof args.song === 'string' ? args.song.trim() : '';
+	let music: AlarmMusic | null = null;
+	if (song) {
+		if (!withHouse) return 'Para despertar con una canción hace falta la casa, con su música.';
+		try {
+			music = await tellHouse<AlarmMusic>(k.familyId, '/musica/cancion', {
+				song,
+				artist: typeof args.artist === 'string' ? args.artist : ''
+			});
+		} catch (err) {
+			// A 404 of its own says it is not there; any other, a house from before (#703).
+			if (err instanceof HouseProblem && err.status === 404)
+				return /música de casa/.test(err.message)
+					? `No encuentro «${song}» en la música de casa: no he puesto la alarma.`
+					: 'Actualiza la casa para despertar con una canción: no he puesto la alarma.';
+			return `No he podido buscar la canción en casa (${err instanceof Error ? err.message : String(err)}): no he puesto la alarma.`;
+		}
+	}
 	const input = parseAlarmInput({
 		kind: 'alarma',
 		time: args.time,
 		day,
 		days,
-		label: typeof args.label === 'string' ? args.label : '',
+		label: typeof args.label === 'string' && args.label.trim() ? args.label : (music?.title ?? ''),
 		people,
-		place: place ?? (withHouse ? 'casa' : 'movil')
+		place: place ?? (withHouse ? 'casa' : 'movil'),
+		music
 	});
 	if (!input || input.kind !== 'alarma') return 'Alarma no válida.';
 	const id = await addAlarm(k, input);
-	return `Alarma ${id} «${input.label}» puesta: a las ${input.time}, ${days.length ? daysName(days).toLowerCase() : `el ${dayName(day)}`}; ${people.length ? 'de una persona' : 'de la casa'}.`;
+	return `Alarma ${id} «${input.label}» puesta: a las ${input.time}, ${days.length ? daysName(days).toLowerCase() : `el ${dayName(day)}`}; ${people.length ? 'de una persona' : 'de la casa'}${music ? `; despertará con «${music.title}» y su disco, subiendo poco a poco` : ''}.`;
 }
 
 /** «Quítala», «mañana no», «cámbiala a las 6:30», «pospón»…, by its number. */

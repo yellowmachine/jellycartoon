@@ -27,10 +27,48 @@ export const isAlarmPlace = (value: unknown): value is AlarmPlace =>
 	value === 'movil' ||
 	(typeof value === 'string' && /^satelite:[\w-]{1,100}$/.test(value));
 
+/**
+ * An alarm that wakes with music (#703): a song of the house's and the rest of its album after it,
+ * found by its name when it was set; `title`, to say it («Titles, de Vangelis»).
+ */
+export interface AlarmMusic {
+	trackIds: number[];
+	title: string;
+}
+
+/** One of the house's songs to pick for it in Agenda (#703); `then`, the rest of its album. */
+export interface AlarmSong {
+	id: number;
+	title: string;
+	artist: string;
+	album: string;
+	then: number[];
+}
+
+/** What an alarm keeps of a song picked: it and its album after it, and how it is called. */
+export const songMusic = (s: AlarmSong): AlarmMusic => ({
+	trackIds: [s.id, ...s.then].slice(0, 500),
+	title: `${s.title}${s.artist ? `, de ${s.artist}` : ''}`
+});
+
+export const isAlarmMusic = (v: unknown): v is AlarmMusic => {
+	const m = v as AlarmMusic | null;
+	return (
+		typeof m === 'object' &&
+		m !== null &&
+		Array.isArray(m.trackIds) &&
+		m.trackIds.length > 0 &&
+		m.trackIds.length <= 500 &&
+		m.trackIds.every((t) => Number.isInteger(t)) &&
+		typeof m.title === 'string' &&
+		m.title.length <= 300
+	);
+};
+
 /** What a page sends: a timer of some minutes, or an alarm at a time on some weekdays (none, once). */
 export type AlarmInput = { label: string; people: string[]; place: AlarmPlace } & (
 	| { kind: 'temporizador'; minutes: number }
-	| { kind: 'alarma'; time: string; day: string; days: number[] }
+	| { kind: 'alarma'; time: string; day: string; days: number[]; music?: AlarmMusic | null }
 );
 
 /** As the Agenda shows it. */
@@ -55,6 +93,8 @@ export interface Alarm {
 	doneAt: number | null;
 	people: string[];
 	by: string | null;
+	/** Wakes with this music (#703); none, it rings. */
+	music?: AlarmMusic | null;
 }
 
 const text = (value: unknown, max: number) =>
@@ -92,9 +132,14 @@ export function parseAlarmInput(value: unknown): AlarmInput | null {
 			time: v.time,
 			day: v.day,
 			days,
-			label: label || `Alarma de las ${v.time}`,
+			label:
+				label ||
+				(isAlarmMusic(v.music)
+					? v.music.title.slice(0, MAX_ALARM_LABEL)
+					: `Alarma de las ${v.time}`),
 			people,
-			place
+			place,
+			...(isAlarmMusic(v.music) ? { music: v.music } : {})
 		};
 	}
 	return null;

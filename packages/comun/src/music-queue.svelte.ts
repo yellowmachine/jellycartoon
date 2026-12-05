@@ -114,8 +114,6 @@ export function keepQueue() {
 		// the player would then not clear the queue, and it would come back (#45).
 		const answer = res?.ok ? await res.json().catch(() => ({})) : null;
 		if (answer && mine === sent) savedAt = answer.savedAt;
-		// Seilide's (#700): a rule put it on in the whole house, where it goes on; here it stops.
-		if (answer?.enCasa) music.pause();
 	}
 
 	/**

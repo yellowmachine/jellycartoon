@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+	jsonb,
 	boolean,
 	date,
 	foreignKey,
@@ -15,6 +16,7 @@ import {
 	timestamp,
 	unique
 } from 'drizzle-orm/pg-core';
+import type { AlarmMusic } from 'comun/alarms.ts';
 import { user } from './auth.schema.ts';
 import { family, familyRows } from './family.schema.ts';
 
@@ -121,8 +123,11 @@ export const calendarEventPerson = pgTable(
 	]
 ).enableRLS();
 
-/** What one does when it is time: ring, saying its name; or stop the house's music. */
-export const alarmAction = pgEnum('alarm_action', ['sonar', 'parar_musica']);
+/**
+ * What one does when it is time: ring, saying its name; stop the house's music; or wake with a song
+ * and its album (#703, `music`).
+ */
+export const alarmAction = pgEnum('alarm_action', ['sonar', 'parar_musica', 'musica']);
 /** An alarm at a time, or a timer said to the cloud: once, at its end (`nextAt`). */
 export const alarmKind = pgEnum('alarm_kind', ['alarma', 'temporizador']);
 
@@ -150,6 +155,8 @@ export const alarm = pgTable(
 		/** When it is due next; null, never again. */
 		nextAt: timestamp('next_at'),
 		action: alarmAction('action').notNull().default('sonar'),
+		/** With `musica` (#703): the house's songs, found when it was set, and how they are called. */
+		music: jsonb('music').$type<AlarmMusic>(),
 		kind: alarmKind('kind').notNull().default('alarma'),
 		/** Where it sounds: `casa` (all of it), `satelite:<id>`, or `movil` (only a notice). */
 		place: text('place').notNull().default('casa'),

@@ -20,6 +20,8 @@ mock.module('#lib/server/house.ts', () => ({
 	HouseProblem: class extends Error {}
 }));
 mock.module('#lib/server/satellites.ts', () => ({
+	// A rule's or an alarm's music, on its snapclient (#703).
+	snapclientIdOf: (id: string) => `satelite-${id.slice(0, 8)}`,
 	familySatellites: async () => [],
 	servedSatellites: async () => [],
 	satellitesChanged: async () => {},

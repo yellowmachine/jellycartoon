@@ -11,6 +11,7 @@
 		type AgendaPerson
 	} from 'comun/agenda.ts';
 	import AlarmIcon from '#lib/components/AlarmIcon.svelte';
+	import SongPicker from './SongPicker.svelte';
 	import { timeLabel } from 'comun/timer-names.ts';
 	import {
 		daysName,
@@ -18,6 +19,7 @@
 		TIMER_MINUTES,
 		type Alarm,
 		type AlarmInput,
+		type AlarmMusic,
 		type AlarmPlace
 	} from 'comun/alarms.ts';
 
@@ -104,6 +106,9 @@
 		days: number[];
 		people: string[];
 		place: AlarmPlace;
+		/** Wakes with a song of the house's (#703), or rings: «Canción» chosen, until one is picked. */
+		withSong: boolean;
+		music: AlarmMusic | null;
 	}
 
 	let editing = $state<Editing | null>(null);
@@ -119,7 +124,9 @@
 			every: 'una',
 			days: [],
 			people: [],
-			place: 'casa'
+			place: 'casa',
+			withSong: false,
+			music: null
 		};
 	}
 
@@ -151,7 +158,8 @@
 			days,
 			label: e.label,
 			people: e.people,
-			place: e.place
+			place: e.place,
+			music: e.withSong ? e.music : null
 		};
 	}
 
@@ -250,6 +258,10 @@
 								{#if a.place !== 'casa'}
 									· en {placeName(a.place)}
 								{/if}
+								<!-- Wakes with a song and its album (#703), set by voice. -->
+								{#if a.music}
+									<span class="block truncate">🎵 Con «{a.music.title}»</span>
+								{/if}
 							</span>
 						</span>
 					</span>
@@ -344,6 +356,27 @@
 					{/if}
 				</div>
 
+				<!-- With a house, its music to wake with (#703). -->
+				{#if house}
+					<div>
+						<p class="mb-1 text-xs text-zinc-400">Despierta con</p>
+						<div class="mb-2 flex flex-wrap gap-2">
+							<button type="button" class={chip(!e.withSong)} onclick={() => (e.withSong = false)}
+								>Sonido</button
+							>
+							<button type="button" class={chip(e.withSong)} onclick={() => (e.withSong = true)}
+								>Canción</button
+							>
+						</div>
+						{#if e.withSong}
+							<SongPicker bind:music={e.music} class={field} />
+							<p class="mt-1 text-xs text-zinc-400">
+								Empieza bajo y sube poco a poco. En un satélite sin Snapcast suena el din-don.
+							</p>
+						{/if}
+					</div>
+				{/if}
+
 				{#if satellites.length}
 					<div>
 						<p class="mb-1 text-xs text-zinc-400">Suena en</p>
@@ -382,7 +415,8 @@
 				<div class="flex gap-2">
 					<button
 						class="{button} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400"
-						disabled={e.every === 'dias' && !e.days.length}>Poner</button
+						disabled={(e.every === 'dias' && !e.days.length) || (e.withSong && !e.music)}
+						>Poner</button
 					>
 					<button
 						type="button"
