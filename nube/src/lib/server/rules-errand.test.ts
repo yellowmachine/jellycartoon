@@ -26,6 +26,9 @@ const { kitchen, wholeFamily } = testKitchens(db);
 class PlugOffline extends Error {}
 const switched: { id: string; on: boolean; backAfterS?: number }[] = [];
 let plugAnswer: 'ok' | 'locked' | 'offline' = 'ok';
+/** Answers in turn, before `plugAnswer` (#711: a plug that comes back on a retry). */
+const plugAnswers: ('ok' | 'locked' | 'offline')[] = [];
+let switchTries = 0;
 const told: { to: string[]; title: string; body: string; url: string }[] = [];
 const memories: string[] = [];
 
@@ -46,8 +49,10 @@ mock.module('#lib/server/plugs/plugs.ts', () => ({
 	},
 	plugsOf: async () => plugsList,
 	switchIn: async (_k: Kitchen, id: string, on: boolean, backAfterS?: number) => {
-		if (plugAnswer === 'offline') throw new PlugOffline('sin conexión');
-		if (plugAnswer === 'locked') return 'locked';
+		switchTries++;
+		const answer = plugAnswers.shift() ?? plugAnswer;
+		if (answer === 'offline') throw new PlugOffline('sin conexión');
+		if (answer === 'locked') return 'locked';
 		switched.push({ id, on, ...(backAfterS ? { backAfterS } : {}) });
 		return true;
 	}
@@ -198,6 +203,8 @@ beforeEach(async () => {
 	kept.length = 0;
 	memories.length = 0;
 	plugAnswer = 'ok';
+	plugAnswers.length = 0;
+	switchTries = 0;
 	sensorsNow = [];
 	aiAnswer = null;
 	prompts.length = 0;
@@ -536,6 +543,112 @@ test('`expand` (#711): the AI writes its steps when reached; what it was not all
 		expect(told).toEqual([]);
 		expect(offered).toEqual([]);
 	}
+});
+
+test('`begin` (#711, phase 4): a plug not connected tried again, only it; then its rescue; without one, the rest stops', async () => {
+	const base = errand(fromNow(-2));
+	const notice = (text: string) => ({
+		to: 'yo' as const,
+		userIds: [],
+		names: [],
+		text,
+		level: 'normal' as const
+	});
+	const trying = (
+		errors: ('desconectado' | 'no_deja')[],
+		onFailure: 'parar' | 'seguir' = 'parar'
+	) => ({
+		...base,
+		said: `enciende el termo; si no, avísame (${errors.join(', ')} ${onFailure})`,
+		spec: {
+			when: base.spec.when,
+			once: true,
+			nodes: [
+				{
+					id: 't',
+					said: '',
+					try: { body: 'a', rescue: 'r', errors, retry: 2, waitS: 0, onFailure },
+					next: 'z'
+				},
+				{ id: 'a', said: '', do: { then: 'avisar' as const, notice: notice('Voy') }, next: 'b' },
+				{
+					id: 'b',
+					said: '',
+					do: { then: 'enchufe' as const, plug: base.spec.plug, notice: notice('') },
+					next: null
+				},
+				{
+					id: 'r',
+					said: '',
+					do: { then: 'avisar' as const, notice: notice('No he podido') },
+					next: null
+				},
+				{
+					id: 'z',
+					said: '',
+					do: { then: 'avisar' as const, notice: notice('Después') },
+					next: null
+				}
+			]
+		} satisfies RuleSpec
+	});
+	const titles = () => told.map((t) => t.title);
+	const fire = async (r: ReturnType<typeof trying>) => {
+		await db.delete(rule);
+		told.length = 0;
+		switched.length = 0;
+		switchTries = 0;
+		const [{ id }] = await db.insert(rule).values(r).returning({ id: rule.id });
+		await checkTimedRules('A');
+		return id;
+	};
+
+	// Back on the second try: switched; «Voy» told once, not again.
+	plugAnswers.push('offline');
+	await fire(trying(['desconectado']));
+	expect(switchTries).toBe(2);
+	expect(switched).toEqual([{ id: 'p1', on: true, backAfterS: 3600 }]);
+	expect(titles()).toEqual(['🔔 Voy', '🔔 Después']);
+
+	// Never: 1 + 2 tries, not told of the plug, its rescue instead, and on.
+	plugAnswer = 'offline';
+	const id = await fire(trying(['desconectado']));
+	expect(switchTries).toBe(3);
+	expect(titles()).toEqual(['🔔 Voy', '🔔 No he podido', '🔔 Después']);
+	expect((await ruleRow(id)).lastWhy).toContain('no he podido: «Termo» no está conectado');
+
+	// What it does not attend to (a padlock): told as always, and the rule stops there.
+	plugAnswer = 'locked';
+	const locked = await fire(trying(['desconectado']));
+	expect(switchTries).toBe(1);
+	expect(titles()).toEqual(['🔔 Voy', '🔌 No he podido encender «Termo»']);
+	expect((await ruleRow(locked)).lastWhy).toContain('ha fallado y no sigo');
+
+	// Without a `begin`, a plug that fails stops what comes after it.
+	plugAnswer = 'offline';
+	await fire({
+		...base,
+		said: 'enciende el termo y luego avísame',
+		spec: {
+			when: base.spec.when,
+			once: true,
+			nodes: [
+				{
+					id: 'b',
+					said: '',
+					do: { then: 'enchufe' as const, plug: base.spec.plug, notice: notice('') },
+					next: 'z'
+				},
+				{
+					id: 'z',
+					said: '',
+					do: { then: 'avisar' as const, notice: notice('Después') },
+					next: null
+				}
+			]
+		} satisfies RuleSpec
+	} as ReturnType<typeof trying>);
+	expect(titles()).toEqual(['🔌 No he podido encender «Termo»']);
 });
 
 test('a plug that cannot: whom it is for told why, and kept so', async () => {

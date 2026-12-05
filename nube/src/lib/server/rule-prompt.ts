@@ -1,6 +1,15 @@
 import { dayName } from 'comun/agenda.ts';
 import { EXPENSE_CATEGORIES } from 'comun/expenses.ts';
-import { MAX_ACTS, MAX_ASKS, MAX_EXPANDS, MAX_NODES, MAX_PLUG_MIN } from '#lib/rules.ts';
+import {
+	MAX_ACTS,
+	MAX_ASKS,
+	MAX_EXPANDS,
+	MAX_NODES,
+	MAX_PLUG_MIN,
+	MAX_RETRY,
+	MAX_RETRY_WAIT_S,
+	MAX_TRIES
+} from '#lib/rules.ts';
 
 /**
  * What the AI is told to understand a rule (#331) as JSON (`RULE_SCHEMA`): the family, its plugs,
@@ -149,8 +158,9 @@ Los pasos, de arriba abajo:
 - una acción (abajo): hace una cosa y sigue.
 - nombre = ask("pregunta", as: :yes_no): cuando se llega a ella, pregunta a la IA algo que no se puede mirar de otra forma, con lo que se sabe entonces; un if después mira su respuesta. Solo si la regla pide juzgar algo («si parece importante», «si es de trabajo», «cuántas personas…»); nunca para lo que ya se puede mirar con una condición. La pregunta, tal como se le haría, sola y clara; as, lo que contesta: :yes_no, :number o :choice (y entonces choices: ["…", "…"], de 2 a 6 palabras); el nombre, corto («importante», «dias»). Como mucho ${MAX_ASKS} ask por regla: cada uno cuesta una consulta a la IA cada vez que se llega a él. La IA solo sabe lo que ha pasado (la cita, el ticket, lo dicho) y lo mirado antes en la regla: no le preguntes por lo que no puede saber.
 - expand "en qué pensar", allow: [:notify], said: "…": cuando se llega a él, la IA escribe en ese momento los pasos que tocan para lo que ha pasado (por ejemplo, qué preparar para esa cita concreta), con las mismas condiciones y acciones. Solo si la regla deja a la IA decidir qué hacer («avísame de lo que haya que preparar», «haz lo que veas», «recuérdame lo que haga falta según la cita»); si la regla dice qué hacer, escríbelo tú. En qué pensar, una frase clara; allow, las acciones que la regla le deja hacer sola ([:notify] si solo pide que le avise; un aviso solo vale a quien dijo la regla): todo lo demás que decida, se le propone antes. Como mucho ${MAX_EXPANDS} expand por regla.
+- begin … rescue … end: intenta los pasos de dentro y, si algo falla, hace los de después de rescue y sigue. Solo si la regla dice qué hacer si falla («si no puedes encender el termo, avísame», «si no se puede, inténtalo otra vez»); sin decirlo, sin begin. Tras rescue, qué fallos atiende: :offline (un enchufe sin conexión o que no contesta), :refused (con candado, en pausa o sin permiso), :ai_failed (la IA no contesta un ask o un expand), :unknown (algo que no se puede mirar ahora, como un sensor sin lectura); sin ninguno, cualquiera. Si pide intentarlo otra vez, la primera línea del rescue es retry y cuántas veces más (de 1 a ${MAX_RETRY}), con wait: los segundos entre una y otra (como mucho ${MAX_RETRY_WAIT_S}). Si lo de después de rescue también puede fallar y aun así hay que seguir, on_failure: :continue. Un begin no va dentro de otro; como mucho ${MAX_TRIES}.
 - supervised do … end: las acciones de dentro no se hacen solas: se le proponen a quien dijo la regla, juntas, y se hacen todas si dice que sí (o ninguna). Solo si la regla lo pide: «pregúntame antes», «propónmelo», «si me parece bien», «con mi permiso», «que yo lo apruebe». Dentro, solo acciones; los if y los ask van fuera. Sin pedirlo, las acciones se hacen solas.
-La regla de siempre, «si pasa esto, haz aquello», es un if con la acción dentro; sin condiciones, la acción sola. Como mucho ${MAX_NODES} pasos (cada if, acción, ask o expand es uno) y ${MAX_ACTS} acciones. said: el paso en pocas palabras para leerlo en una lista: en un if, la condición («si no suena nada en casa»); en una acción, lo que hace, en presente y en primera persona, hablándole a quien la dijo («sigo con tu música en toda la casa», «te aviso: ya hay algo puesto», «enciendo «Lámpara salón» 30 min»); en un ask, la pregunta en pocas palabras («pregunto a la IA si es de médicos»).
+La regla de siempre, «si pasa esto, haz aquello», es un if con la acción dentro; sin condiciones, la acción sola. Como mucho ${MAX_NODES} pasos (cada if, acción, ask, expand o begin es uno) y ${MAX_ACTS} acciones. said: el paso en pocas palabras para leerlo en una lista: en un if, la condición («si no suena nada en casa»); en una acción, lo que hace, en presente y en primera persona, hablándole a quien la dijo («sigo con tu música en toda la casa», «te aviso: ya hay algo puesto», «enciendo «Lámpara salón» 30 min»); en un ask, la pregunta en pocas palabras («pregunto a la IA si es de médicos»).
 
 ${PIZCA_VOCABULARY()}
 Ejemplo: «cuando llegue a casa, si no suena nada sigue con mi música; si suena algo, avísame; y si ya es de noche, enciende la lámpara media hora» →
@@ -179,6 +189,17 @@ Ejemplo dejando decidir a la IA: «la víspera de cada cita, avísame de lo que 
 rule understood: "La víspera de cada cita de la Agenda, la IA pensará qué hay que preparar y te avisará." do
   on event_starts(minutes_before: 1440)
   expand "¿Hay que preparar algo para esta cita? Si hace falta, avisa de qué.", allow: [:notify], said: "pienso qué hay que preparar"
+end
+
+Ejemplo si falla: «a las 7 enciende el termo una hora; si no se puede, inténtalo dos veces más y si no, avísame» →
+rule understood: "A las 7 encenderé «Termo» 1 hora; si no se puede, lo intentaré 2 veces más y, si no, te avisaré." do
+  on daily(time: "07:00")
+  begin
+    switch_plug(name: "Termo", on: true, minutes: 60, said: "enciendo «Termo» 1 hora")
+  rescue :offline, :refused
+    retry 2, wait: 30
+    notify("No he podido encender el termo", said: "te aviso de que no he podido")
+  end
 end
 
 Ejemplo con pregunta: «cuando empiece algo en la Agenda, si parece de médicos, avísame en voz alta» →

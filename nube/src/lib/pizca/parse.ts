@@ -1,4 +1,13 @@
-import type { Condition, RuleAct, RuleNode, RuleSpec, Trigger } from '#lib/rules.ts';
+import type {
+	Condition,
+	RuleAct,
+	RuleError,
+	RuleNode,
+	RuleSpec,
+	RuleTry,
+	Trigger
+} from '#lib/rules.ts';
+import { MAX_RETRY, MAX_RETRY_WAIT_S, RULE_ERRORS } from '#lib/rules.ts';
 import {
 	ACT_FIELD,
 	ACTION_NAMES,
@@ -257,6 +266,8 @@ class Parser {
 			return null;
 		}
 		if (this.word('if')) return this.ifStmt();
+		if (this.word('begin')) return this.tryStmt();
+		if (this.word('retry')) this.fail('`retry` goes first in a `rescue`, alone on its line', t);
 		if (this.word('expand')) {
 			if (this.expanded) this.fail('what `expand` writes cannot `expand` again', t);
 			this.i++;
@@ -311,6 +322,78 @@ class Parser {
 		if (body.some((s) => s.k !== 'do'))
 			this.fail('`supervised` holds only actions: an `if` or an `ask` goes outside it', t);
 		return body.map((s) => (s.k === 'do' ? { ...s, act: { ...s.act, supervised: true } } : s));
+	}
+
+	/** Inside a `begin` (#711): another cannot go in it. */
+	private trying = false;
+
+	/**
+	 * `begin … rescue :offline, on_failure: :continue  retry 2, wait: 10 … end` (#711, phase 4):
+	 * what it tries, what it attends to (none: any), tried again up to `retry` more times, then
+	 * the rescue's steps; `on_failure: :continue`, if those fail too, go on.
+	 */
+	private tryStmt(): Stmt {
+		const t = this.eat('ident');
+		if (this.trying) this.fail('a `begin` cannot go inside another', t);
+		let saidText = '';
+		if (this.is('label')) {
+			const l = this.eat('label');
+			if (l.v !== 'said') this.fail(`\`begin\` does not take \`${snake(String(l.v))}\``, l);
+			saidText = this.eat('string', undefined, '`said` is a quoted string').v as string;
+		}
+		this.trying = true;
+		const body = this.body(['rescue', 'end'], false);
+		if (!body.length) this.fail('`begin` needs something to try', t);
+		this.eat('ident', 'rescue', 'a `begin` needs its `rescue`: what if it fails');
+		const head = this.args(true);
+		const errors = head.pos.map(({ v, tok, symbol }) => {
+			const e = typeof v === 'string' && symbol ? valueIn('errors', v) : null;
+			if (!e || !(RULE_ERRORS as readonly string[]).includes(e))
+				this.fail(`\`rescue\` attends to ${wordsOut('errors', RULE_ERRORS)}`, tok);
+			return e as RuleError;
+		});
+		let onFailure: RuleTry['try']['onFailure'] = 'parar';
+		for (const [k, { v, tok }] of head.kw) {
+			const word = typeof v === 'string' ? valueIn('onFailure', v) : null;
+			if (k !== 'onFailure' || (word !== 'parar' && word !== 'seguir'))
+				this.fail('`rescue` takes only `on_failure: :continue` (or `:stop`, as usual)', tok);
+			onFailure = word as typeof onFailure;
+		}
+		this.skipNl();
+		let retry = 0;
+		let waitS = 0;
+		if (this.word('retry')) {
+			const rt = this.eat('ident');
+			const a = this.args(true);
+			const times = a.pos[0]?.v;
+			if (
+				typeof times !== 'number' ||
+				!Number.isInteger(times) ||
+				times < 1 ||
+				times > MAX_RETRY ||
+				a.pos.length > 1
+			)
+				this.fail(`\`retry\` says how many more times, from 1 to ${MAX_RETRY}`, rt);
+			retry = times;
+			for (const [k, { v, tok }] of a.kw) {
+				if (k !== 'wait' || typeof v !== 'number' || v < 0 || v > MAX_RETRY_WAIT_S)
+					this.fail(
+						`\`retry\` takes only \`wait:\`, the seconds between, at most ${MAX_RETRY_WAIT_S}`,
+						tok
+					);
+				waitS = v;
+			}
+		}
+		const rescue = this.body(['end'], false);
+		this.trying = false;
+		this.eat('ident', 'end', 'missing `end` of the `begin`');
+		return {
+			k: 'try',
+			try: { errors: [...new Set(errors)], retry, waitS, onFailure },
+			body,
+			rescue,
+			said: saidText
+		};
 	}
 
 	private ifStmt(): Stmt {
@@ -702,6 +785,10 @@ export function lower(stmts: Stmt[]): RuleNode[] {
 				number(s.then);
 				number(s.else);
 			}
+			if (s.k === 'try') {
+				number(s.body);
+				number(s.rescue);
+			}
 		}
 	};
 	number(stmts);
@@ -713,6 +800,13 @@ export function lower(stmts: Stmt[]): RuleNode[] {
 			if (s.k === 'do') nodes.push({ id, said: s.said, do: s.act, next });
 			else if (s.k === 'ask') nodes.push({ id, said: s.said, ask: s.ask, next });
 			else if (s.k === 'expand') nodes.push({ id, said: s.said, expand: s.expand, next });
+			else if (s.k === 'try')
+				nodes.push({
+					id,
+					said: s.said,
+					try: { ...s.try, body: link(s.body, null), rescue: link(s.rescue, null) },
+					next
+				});
 			else
 				nodes.push({
 					id,

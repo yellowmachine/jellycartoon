@@ -83,6 +83,14 @@ export const RULE_CASES: { name: string; said: string; possible?: false }[] = [
 		said: 'cuando vaya a helar esta noche, piensa qué conviene hacer en casa y avísame; los enchufes, pregúntame antes'
 	},
 	{
+		name: 'si falla el enchufe',
+		said: 'cuando llegue a casa enciende la lámpara del salón media hora; si no responde, vuelve a probar un par de veces y si no, avísame'
+	},
+	{
+		name: 'si no se sabe',
+		said: 'cada día a las 6, si en casa hay menos de 15 grados enciende el termo media hora; si no se puede saber la temperatura, avísame'
+	},
+	{
 		name: 'otra persona en un sitio',
 		said: 'si María está en casa, enciende la lámpara',
 		possible: false

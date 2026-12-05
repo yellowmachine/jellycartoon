@@ -3,6 +3,8 @@ import {
 	isDo,
 	isExpand,
 	isIf,
+	isTry,
+	type RuleTry,
 	nodesOf,
 	type Condition,
 	type RuleAct,
@@ -36,7 +38,14 @@ export type Stmt =
 	| { k: 'if'; conds: Condition[]; said: string; then: Stmt[]; else: Stmt[] }
 	| { k: 'do'; act: RuleAct; said: string }
 	| { k: 'ask'; ask: Extract<RuleNode, { ask: unknown }>['ask']; said: string }
-	| { k: 'expand'; expand: Extract<RuleNode, { expand: unknown }>['expand']; said: string };
+	| { k: 'expand'; expand: Extract<RuleNode, { expand: unknown }>['expand']; said: string }
+	| {
+			k: 'try';
+			try: Omit<RuleTry['try'], 'body' | 'rescue'>;
+			body: Stmt[];
+			rescue: Stmt[];
+			said: string;
+	  };
 
 /** At most this many statements written: a tree written twice over and over. */
 const MAX_WRITTEN = 200;
@@ -79,6 +88,16 @@ export function structure(nodes: RuleNode[]): Stmt[] {
 				id = n.next;
 			} else if (isExpand(n)) {
 				out.push({ k: 'expand', expand: n.expand, said: n.said });
+				id = n.next;
+			} else if (isTry(n)) {
+				const { body, rescue, ...rest } = n.try;
+				out.push({
+					k: 'try',
+					try: rest,
+					body: seq(body, null),
+					rescue: seq(rescue, null),
+					said: n.said
+				});
 				id = n.next;
 			} else {
 				const join = joinOf(n);
@@ -191,7 +210,18 @@ function lines(stmts: Stmt[], depth: number): string[] {
 			const after = stmts[i + 1];
 			if (!(after?.k === 'do' && after.act.supervised)) out.push(`${pad}end`);
 		} else if (s.k === 'do') out.push(pad + actOf(s.act, s.said));
-		else if (s.k === 'expand') {
+		else if (s.k === 'try') {
+			const t = s.try;
+			out.push(`${pad}begin${s.said ? ` said: ${quote(s.said)}` : ''}`);
+			out.push(...lines(s.body, depth + 1));
+			const head = [
+				...t.errors.map((e) => `:${valueOut('errors', e)}`),
+				...(t.onFailure === 'seguir' ? ['on_failure: :continue'] : [])
+			];
+			out.push(`${pad}rescue${head.length ? ` ${head.join(', ')}` : ''}`);
+			if (t.retry) out.push(`${pad}  retry ${t.retry}${t.waitS ? `, wait: ${t.waitS}` : ''}`);
+			out.push(...lines(s.rescue, depth + 1), `${pad}end`);
+		} else if (s.k === 'expand') {
 			const args = [quote(s.expand.prompt)];
 			if (s.expand.allow.length)
 				args.push(`allow: [${s.expand.allow.map((a) => `:${ACTION_NAMES.out[a]}`).join(', ')}]`);

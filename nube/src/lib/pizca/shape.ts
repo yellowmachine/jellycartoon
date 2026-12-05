@@ -43,6 +43,9 @@ export const KEYWORDS = new Set([
 	'ask',
 	'supervised',
 	'expand',
+	'begin',
+	'rescue',
+	'retry',
 	'true',
 	'false',
 	'nil'
@@ -240,6 +243,14 @@ export const VALUE_NAMES: Record<string, ReturnType<typeof both>> = {
 		domingo: 'sunday'
 	}),
 	returns: both({ si_no: 'yes_no', numero: 'number', opcion: 'choice' }),
+	// What a `rescue` attends to (#711, phase 4), and what if its own steps fail.
+	errors: both({
+		ia_falla: 'ai_failed',
+		sin_saber: 'unknown',
+		desconectado: 'offline',
+		no_deja: 'refused'
+	}),
+	onFailure: both({ parar: 'stop', seguir: 'continue' }),
 	solar: both({
 		sobra_sol: 'surplus_today',
 		bateria_no_llega: 'battery_short',

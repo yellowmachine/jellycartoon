@@ -424,12 +424,49 @@ export interface RuleExpand {
 	expand: { prompt: string; allow: RuleAction[] };
 	next: string | null;
 }
-export type RuleNode = RuleIf | RuleDo | RuleAsk | RuleExpand;
+/**
+ * What can fail in a rule (#711, phase 4): the AI not answering a question or an `expand`
+ * («ia_falla»), something not known now («sin_saber»), a plug not connected or not answering
+ * («desconectado»), or one that does not let it (padlock, pause, not allowed: «no_deja»).
+ */
+export const RULE_ERRORS = ['ia_falla', 'sin_saber', 'desconectado', 'no_deja'] as const;
+export type RuleError = (typeof RULE_ERRORS)[number];
+
+/**
+ * Pizca's `begin … rescue … end` (#711, phase 4): its steps (`body`, ending in null, back here),
+ * and if one fails with one of `errors` (none: any), tried again up to `retry` times, `waitS`
+ * apart, then `rescue`'s steps; if one of those fails too, the rule stops there, unless
+ * `onFailure` is «seguir». Then on, by `next`. Never inside another.
+ */
+export interface RuleTry {
+	id: string;
+	said: string;
+	try: {
+		body: string | null;
+		rescue: string | null;
+		errors: RuleError[];
+		retry: number;
+		waitS: number;
+		onFailure: 'parar' | 'seguir';
+	};
+	next: string | null;
+}
+export type RuleNode = RuleIf | RuleDo | RuleAsk | RuleExpand | RuleTry;
 
 export const isDo = (n: RuleNode): n is RuleDo => 'do' in n;
 export const isAsk = (n: RuleNode): n is RuleAsk => 'ask' in n;
 export const isIf = (n: RuleNode): n is RuleIf => 'if' in n;
 export const isExpand = (n: RuleNode): n is RuleExpand => 'expand' in n;
+export const isTry = (n: RuleNode): n is RuleTry => 'try' in n;
+/** Where a step goes on to: an if's two sides, a `begin`'s steps, rescue and after, or its next. */
+export const nextsOf = (n: RuleNode) =>
+	isIf(n) ? [n.then, n.else] : isTry(n) ? [n.try.body, n.try.rescue, n.next] : [n.next];
+
+/** Tried again at most this many times, and waited at most this long between (#711). */
+export const MAX_RETRY = 3;
+export const MAX_RETRY_WAIT_S = 60;
+/** And at most this many `begin` in a rule. */
+export const MAX_TRIES = 2;
 
 /**
  * What an `expand` wrote may do by itself (#711): what the rule allowed when it was saved, and a
@@ -560,6 +597,20 @@ export function treeLines(spec: RuleSpec): { depth: number; text: string }[] {
 			if (isDo(n)) {
 				// One that needs a yes (#711), marked: ✋.
 				lines.push({ depth, text: `→ ${n.do.supervised ? '✋ ' : ''}${capitalized(n.said)}` });
+				id = n.next;
+				continue;
+			}
+			if (isTry(n)) {
+				// A `begin` (#711): what it tries, and what if it fails.
+				const { retry, rescue, body } = n.try;
+				lines.push({ depth, text: `🔁 ${capitalized(n.said || 'intento')}:` });
+				from(body, depth + 1, null);
+				lines.push({
+					depth,
+					text: `Si falla${retry ? `, tras intentarlo ${retry} ${retry === 1 ? 'vez' : 'veces'} más` : ''}:`
+				});
+				if (rescue) from(rescue, depth + 1, null);
+				else lines.push({ depth: depth + 1, text: '→ Sigo' });
 				id = n.next;
 				continue;
 			}
@@ -757,6 +808,13 @@ export interface TranslatedNode extends TranslatedAct {
 	/** For `expandir` (#711): what the AI thinks about when it is reached, and what it may do alone. */
 	prompt?: string;
 	allow?: string[];
+	/** For `intenta` (#711, phase 4): its steps, its rescue, what it attends to and how. */
+	body?: string | null;
+	rescue?: string | null;
+	errors?: string[];
+	retry?: number;
+	wait?: number;
+	on_failure?: string;
 }
 
 /** What the AI answered, as the AI's schema has it (`RULE_SCHEMA`). */
@@ -988,6 +1046,23 @@ function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
 			if (failed(conditions)) return conditions;
 			if (!conditions.length) return { problem: 'No he entendido qué mirar antes de hacerlo.' };
 			nodes.push({ id, said: text, if: conditions, then: ref(n.yes), else: ref(n.no) });
+		} else if (n.kind === 'intenta') {
+			const errors = [...new Set((n.errors ?? []).filter((e) => isOneOf(RULE_ERRORS, e)))];
+			if ((n.errors ?? []).length !== errors.length)
+				return { problem: 'No he entendido qué fallos atender.' };
+			nodes.push({
+				id,
+				said: text,
+				try: {
+					body: ref(n.body),
+					rescue: ref(n.rescue),
+					errors,
+					retry: within(n.retry, 0, MAX_RETRY, 0),
+					waitS: within(n.wait, 0, MAX_RETRY_WAIT_S, 0),
+					onFailure: n.on_failure === 'seguir' ? 'seguir' : 'parar'
+				},
+				next: ref(n.next)
+			});
 		} else if (n.kind === 'expandir') {
 			const prompt = String(n.prompt ?? '')
 				.trim()
@@ -1018,10 +1093,35 @@ function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
 		reached.add(id);
 		const n = byId.get(id)!;
 		const on = [...path, id];
-		return isIf(n) ? go(n.then, on) && go(n.else, on) : go(n.next, on);
+		return nextsOf(n).every((next) => go(next, on));
 	};
 	if (!go(nodes[0]!.id, [])) return { problem: 'Los pasos de la regla dan vueltas sin acabar.' };
 	const kept = nodes.filter((n) => reached.has(n.id));
+	// A `begin`'s steps and its rescue are its own (#711): they end there, never in another's,
+	// nor in what comes after, and hold no other `begin`.
+	const region = (id: string | null) => {
+		const found = new Set<string>();
+		const queue = [id];
+		while (queue.length) {
+			const at = queue.shift();
+			const n = at ? byId.get(at) : undefined;
+			if (!n || found.has(n.id)) continue;
+			found.add(n.id);
+			queue.push(...nextsOf(n));
+		}
+		return found;
+	};
+	const tries = kept.filter(isTry);
+	for (const t of tries) {
+		const [body, rescue, after] = [region(t.try.body), region(t.try.rescue), region(t.next)];
+		const meet = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x));
+		if (!body.size || meet(body, rescue) || meet(body, after) || meet(rescue, after))
+			return { problem: 'No he entendido qué intentar y qué hacer si falla.' };
+		if ([...body, ...rescue].some((id) => isTry(byId.get(id)!)))
+			return { problem: 'Un intento no puede ir dentro de otro.' };
+	}
+	if (tries.length > MAX_TRIES)
+		return { problem: `Como mucho ${MAX_TRIES} intentos en una regla.` };
 	const acts = kept.filter(isDo).length;
 	const expands = kept.filter(isExpand).length;
 	if (!acts && !expands) return { problem: 'No he entendido qué hacer.' };

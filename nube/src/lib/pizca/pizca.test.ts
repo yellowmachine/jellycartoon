@@ -4,6 +4,7 @@ import {
 	isAsk,
 	isDo,
 	isExpand,
+	isTry,
 	nodesOf,
 	type RuleNode,
 	type RuleNotice,
@@ -41,6 +42,16 @@ function unfold(nodes: RuleNode[], id: string | null = nodes[0]?.id ?? null): un
 	if (isDo(n)) return { do: done, said: n.said, next: unfold(nodes, n.next) };
 	if (isAsk(n)) return { ask: n.ask, said: n.said, next: unfold(nodes, n.next) };
 	if (isExpand(n)) return { expand: n.expand, said: n.said, next: unfold(nodes, n.next) };
+	if (isTry(n)) {
+		const { body, rescue, ...t } = n.try;
+		return {
+			try: t,
+			said: n.said,
+			body: unfold(nodes, body),
+			rescue: unfold(nodes, rescue),
+			next: unfold(nodes, n.next)
+		};
+	}
 	return { if: n.if, said: n.said, then: unfold(nodes, n.then), else: unfold(nodes, n.else) };
 }
 
@@ -404,7 +415,7 @@ test("the prompt's own examples (#711, phase 1) are Pizca, and rules", async () 
 	const { readRule } = await import('./parse.ts');
 	const prompt = PIZCA_SYSTEM('2026-12-05', '10:00', ['Ana'], 'Quien habla es Ana.', [], [], []);
 	const examples = [...prompt.matchAll(/→\n(rule[\s\S]*?\nend)/g)].map((m) => m[1]!);
-	expect(examples).toHaveLength(4);
+	expect(examples).toHaveLength(5);
 	for (const text of examples) {
 		const made = specOf(translatedOf(readRule(text)), () => null, {
 			plugs: [
@@ -519,4 +530,83 @@ test("an `expand`'s prompt (#711): its example is steps that read", async () => 
 	);
 	const example = prompt.slice(prompt.lastIndexOf('→\n') + 2);
 	expect(readBlock(example)).toMatchObject([{ do: { then: 'avisar' } }]);
+});
+
+test('`begin … rescue … end` (#711, phase 4): written and read back, and what it may not be', async () => {
+	const { specOf } = await import('#lib/rules.ts');
+	const { translatedOf } = await import('./translated.ts');
+	const text = `rule do
+  on daily(time: "07:00")
+  begin said: "intento encender el termo"
+    switch_plug(plug_id: "p1", name: "Termo", on: true, minutes: 60)
+    notify("Termo encendido")
+  rescue :offline, :refused, on_failure: :continue
+    retry 2, wait: 30
+    notify("No he podido encender el termo")
+  end
+  notify("Buenos días")
+end
+`;
+	const read = parseRule(text);
+	expect(read.nodes[0]).toEqual({
+		id: 'p1',
+		said: 'intento encender el termo',
+		try: {
+			body: 'p2',
+			rescue: 'p4',
+			errors: ['desconectado', 'no_deja'],
+			retry: 2,
+			waitS: 30,
+			onFailure: 'seguir'
+		},
+		next: 'p5'
+	});
+	// Its steps end there, back to the `begin`.
+	expect(read.nodes.map((n) => ('next' in n ? n.next : null))).toEqual([
+		'p5',
+		'p3',
+		null,
+		null,
+		null
+	]);
+	expect(printRule({ when: read.when, nodes: read.nodes, once: false })).toBe(text);
+	const made = specOf(translatedOf(read), () => null, { plugs: [{ id: 'p1', name: 'Termo' }] });
+	expect(made).toHaveProperty('spec');
+	if ('spec' in made) {
+		// The same `begin` (the actions get their unused fields as null).
+		expect(made.spec.nodes![0]).toEqual(read.nodes[0]);
+		const { treeLines } = await import('#lib/rules.ts');
+		expect(treeLines(made.spec).map((l) => `${'  '.repeat(l.depth)}${l.text}`)).toEqual([
+			'🔁 Intento encender el termo:',
+			'  → ',
+			'  → ',
+			'Si falla, tras intentarlo 2 veces más:',
+			'  → ',
+			'→ '
+		]);
+	}
+	// Plain: any failure, no retry, stops if the rescue fails.
+	const plain = parseRule(
+		'rule do\n on daily(time: "07:00")\n begin\n notify("x")\n rescue\n end\nend'
+	);
+	expect(plain.nodes[0]).toMatchObject({
+		try: { errors: [], retry: 0, waitS: 0, onFailure: 'parar', rescue: null }
+	});
+
+	const wrong = (from: string, to: string) => () => parseRule(text.replace(from, to));
+	expect(wrong(':refused', ':broken')).toThrow(
+		'`rescue` attends to :ai_failed, :unknown, :offline, :refused'
+	);
+	expect(wrong('retry 2', 'retry 9')).toThrow('`retry` says how many more times, from 1 to 3');
+	expect(wrong('wait: 30', 'wait: 600')).toThrow('`retry` takes only `wait:`');
+	expect(wrong('on_failure: :continue', 'on_failure: :maybe')).toThrow(
+		'`rescue` takes only `on_failure'
+	);
+	expect(
+		wrong('  rescue :offline, :refused, on_failure: :continue\n    retry 2, wait: 30\n', '')
+	).toThrow('a `begin` needs its `rescue`');
+	expect(wrong('notify("Buenos días")', 'retry 1')).toThrow('`retry` goes first in a `rescue`');
+	expect(wrong('notify("Termo encendido")', 'begin\n notify("x")\n rescue\n end')).toThrow(
+		'a `begin` cannot go inside another'
+	);
 });

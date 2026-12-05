@@ -102,11 +102,13 @@ import {
 	type TranslatedRule,
 	type RuleAct,
 	type RuleAsk,
+	type RuleError,
 	type RuleExpand,
 	type RuleNode,
 	type AskValue,
 	type Deduction,
 	actsOf,
+	MAX_RETRY_WAIT_S,
 	actsSaid,
 	conditionsIn,
 	simpleOf
@@ -726,6 +728,7 @@ function worldOf(
 									ask: RuleAsk['ask'],
 									known: { because: string; why: string[] }
 								) => askInRule(await kitchen(r), r, ask, known),
+								wait: (seconds: number) => sleep(Math.min(seconds, MAX_RETRY_WAIT_S)),
 								expandAi: async (
 									r: Rule,
 									expand: RuleExpand['expand'],
@@ -982,12 +985,65 @@ async function fire(
 	);
 	if (!claimed) return false;
 	const offered: Step[] = [];
-	for (const step of run.steps)
-		if (step.act.supervised) offered.push(step);
-		else await doStep(k, r, step.act, key, [because, ...step.why].join(' y '), chain, done);
+	const said = (step: Step) => [because, ...step.why].join(' y ');
+	const steps = [...run.steps];
+	for (let i = 0; i < steps.length; i++) {
+		const step = steps[i]!;
+		if (step.act.supervised) {
+			offered.push(step);
+			continue;
+		}
+		const g = step.guard;
+		const caught = (e: RuleError) => !!g && (!g.errors.length || g.errors.includes(e));
+		// Within a `begin` (#711): whom it is for not told of what it attends to; its rescue is for that.
+		let error = await doStep(k, r, step.act, key, said(step), chain, done, caught);
+		// Tried again, only it: what was done before it is not done twice.
+		for (let tries = 0; error && g && caught(error) && tries < g.retry; tries++) {
+			await sleep(g.waitS);
+			error = await doStep(k, r, step.act, key, said(step), chain, done, caught);
+		}
+		if (!error || step.goOn) continue;
+		if (!g || !caught(error)) {
+			await stopped(k, r, `«${said(step)}» ha fallado y no sigo`);
+			break;
+		}
+		// The rest of its `begin`, left; its rescue, walked and done instead.
+		let end = i + 1;
+		while (end < steps.length && steps[end]!.guard?.tryId === g.tryId) end++;
+		const rescue = await g.rescue();
+		// Its steps: if one fails too, the rule stops, unless it goes on (`on_failure: :continue`).
+		const goOn = g.onFailure === 'seguir';
+		steps.splice(
+			i + 1,
+			end - i - 1,
+			...rescue.steps.map((s) => ({
+				act: s.act,
+				why: [...s.why, 'lo de antes ha fallado'],
+				goOn
+			}))
+		);
+		if (rescue.failed && !goOn) {
+			await stopped(k, r, 'lo previsto si fallaba tampoco se ha podido hacer');
+			break;
+		}
+	}
 	// Those that need a yes (#711): offered together, all or none.
 	if (offered.length) await proposePlan(k, r, offered, run.path, because);
 	return true;
+}
+
+const sleep = (seconds: number): Promise<void> =>
+	seconds > 0 ? new Promise((done) => setTimeout(done, seconds * 1000)) : Promise.resolve();
+
+/** A rule that stopped (#711, phase 4): why, in «Última vez» and the log. */
+async function stopped(k: Kitchen, r: Rule, why: string) {
+	await k.run((tx) =>
+		tx
+			.update(rule)
+			.set({ lastWhy: sql`coalesce(${rule.lastWhy}, '') || ${`; ${why}`}` })
+			.where(eq(rule.id, r.id))
+	);
+	console.info(`[reglas] «${r.understood}»: ${why}`, { id: r.id });
 }
 
 /** An offered plan waits this long for its yes: «enciende la luz porque has llegado», 3 h later, is no longer it. */
@@ -1077,25 +1133,29 @@ async function doStep(
 	key: string,
 	why: string,
 	chain: number[],
-	done?: DoneEvent
-) {
-	if (act.then === 'deducir' && act.deduce) return deduce(k, r, act.deduce, why, chain);
+	done?: DoneEvent,
+	quiet: (e: RuleError) => boolean = () => false
+): Promise<RuleError | null> {
+	if (act.then === 'deducir' && act.deduce) {
+		await deduce(k, r, act.deduce, why, chain);
+		return null;
+	}
 	if (act.then === 'temporizador' && act.timer) {
 		const { minutes, label } = act.timer;
 		const name = await startTimerAt(k, 'casa', { label, seconds: minutes * 60 });
 		console.info(`[reglas] «${r.understood}»: temporizador «${name}», ${minutes} min: ${why}`, {
 			id: r.id
 		});
-		return;
+		return null;
 	}
-	if (act.then === 'enchufe' && act.plug) return switchFor(k, r, act, act.plug, why);
+	if (act.then === 'enchufe' && act.plug) return switchFor(k, r, act, act.plug, why, quiet);
 	if (act.then === 'gasto') {
 		if (act.expense && done) await proposeExpense(k, r.id, act.expense, done);
-		return;
+		return null;
 	}
 	if (act.then === 'musica') {
 		if (r.userId) musicHome(k, r, r.userId, why);
-		return;
+		return null;
 	}
 	const { notice } = act;
 	const to = await recipients(k, r, act);
@@ -1110,6 +1170,7 @@ async function doStep(
 	});
 	await sayAtHome(k, r, act, to);
 	console.info(`[reglas] «${r.understood}»: ${why}`, { id: r.id });
+	return null;
 }
 
 /**
@@ -1201,8 +1262,17 @@ function musicHome(k: Kitchen, r: Rule, userId: string, why: string, attempt = 0
  * with why. If it cannot (its padlock, paused, not connected, gone), whom it is for told so: they
  * counted on it.
  */
-async function switchFor(k: Kitchen, r: Rule, act: RuleAct, p: RulePlug, why: string) {
+async function switchFor(
+	k: Kitchen,
+	r: Rule,
+	act: RuleAct,
+	p: RulePlug,
+	why: string,
+	quiet: (e: RuleError) => boolean = () => false
+): Promise<RuleError | null> {
 	let failed: string | null;
+	// What failed, for a `begin` (#711): not connected or not answering, or not letting it.
+	let kind: RuleError = 'no_deja';
 	let heats = false;
 	// Kept by its satellite to be asked for (#651, phase 4): it does what was signed, now.
 	const asked = p.pause === undefined && (await heldRuleIds(k.familyId)).get(r.id)?.asked;
@@ -1220,6 +1290,7 @@ async function switchFor(k: Kitchen, r: Rule, act: RuleAct, p: RulePlug, why: st
 			const done = await setPausedIn(k, p.plugId, p.pause);
 			if (done.locked || done.gone) unexpect(p.plugId, cause);
 			heats = done.heats;
+			if (done.gone) kind = 'desconectado';
 			failed = done.locked
 				? 'tiene el candado puesto'
 				: done.gone
@@ -1234,6 +1305,7 @@ async function switchFor(k: Kitchen, r: Rule, act: RuleAct, p: RulePlug, why: st
 				undefined,
 				cause
 			);
+			if (!done) kind = 'desconectado';
 			failed =
 				done === 'locked'
 					? 'tiene el candado puesto'
@@ -1247,6 +1319,7 @@ async function switchFor(k: Kitchen, r: Rule, act: RuleAct, p: RulePlug, why: st
 		}
 	} catch (error) {
 		unexpect(p.plugId, cause);
+		if (!(error instanceof PlugRefused)) kind = 'desconectado';
 		failed =
 			error instanceof PlugOffline
 				? 'no está conectado'
@@ -1272,8 +1345,10 @@ async function switchFor(k: Kitchen, r: Rule, act: RuleAct, p: RulePlug, why: st
 			url: '/reglas?ver=encargos',
 			ttl: 6 * 3600
 		});
-		return;
+		return null;
 	}
+	// Within a `begin` (#711): its rescue is for that; kept in «Última vez» all the same.
+	if (quiet(kind)) return kind;
 	await tell(k.familyId, await recipients(k, r, act), {
 		kind: 'regla',
 		level: 'normal',
@@ -1283,6 +1358,7 @@ async function switchFor(k: Kitchen, r: Rule, act: RuleAct, p: RulePlug, why: st
 		url: '/reglas?ver=encargos',
 		ttl: 6 * 3600
 	});
+	return kind;
 }
 
 /**

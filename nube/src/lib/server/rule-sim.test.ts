@@ -638,6 +638,84 @@ describe('y si…', () => {
 		expect(sim[1]!.said).toContain('Encendería «Lámpara salón» 30 min');
 	});
 
+	test('`begin` (#711, phase 4): walked again if the AI fails, then its rescue; what it does not attend to, stops', async () => {
+		const notice = (text: string) => ({
+			to: 'yo' as const,
+			userIds: [],
+			names: [],
+			text,
+			level: 'normal' as const
+		});
+		const tryRule = (
+			errors: ('ia_falla' | 'sin_saber')[],
+			onFailure: 'parar' | 'seguir' = 'parar'
+		) =>
+			ruleOf({
+				when: when({ kind: 'lugar', words: ['casa'], place: 'llega' }),
+				nodes: [
+					{
+						id: 't',
+						said: '',
+						try: { body: 'a', rescue: 'r', errors, retry: 2, waitS: 5, onFailure },
+						next: 'z'
+					},
+					{
+						id: 'a',
+						said: '',
+						ask: { question: '¿Frío?', returns: 'si_no' as const, choices: [], into: 'frio' },
+						next: 'b'
+					},
+					{
+						id: 'b',
+						said: '',
+						if: [
+							{
+								kind: 'respuesta' as const,
+								words: [],
+								negate: false,
+								answer: { name: 'frio', compare: 'si' as const, value: null }
+							}
+						],
+						then: 'c',
+						else: null
+					},
+					{ id: 'c', said: '', do: { then: 'avisar', notice: notice('Abrígate') }, next: null },
+					{ id: 'r', said: '', do: { then: 'avisar', notice: notice('Sin IA') }, next: null },
+					{ id: 'z', said: '', do: { then: 'avisar', notice: notice('Hola') }, next: null }
+				]
+			});
+		const base = worldAt(minutesOf(DAY, '12:00'), []);
+		const waits: number[] = [];
+		const answering = (answers: (boolean | 'falla')[]) => ({
+			...base,
+			wait: async (s: number) => {
+				waits.push(s);
+			},
+			askAi: async () => {
+				const a = answers.shift();
+				return a === 'falla' || a === undefined ? { problem: 'la IA no ha contestado' } : a;
+			}
+		});
+		const texts = (o: { steps: { act: { notice: { text: string } } }[] }) =>
+			o.steps.map((s) => s.act.notice.text);
+		// Fails once, then answers: walked again, 5 s later, as if it had not failed.
+		let out = await walk(answering(['falla', true]), tryRule(['ia_falla']));
+		expect(texts(out)).toEqual(['Abrígate', 'Hola']);
+		expect(waits).toEqual([5]);
+		expect(out.why).not.toContain('la IA no ha contestado');
+		// Fails every time: 2 more, then its rescue, and on.
+		waits.length = 0;
+		out = await walk(answering(['falla', 'falla', 'falla', true]), tryRule(['ia_falla']));
+		expect(texts(out)).toEqual(['Sin IA', 'Hola']);
+		expect(waits).toEqual([5, 5]);
+		expect(out.why).toContain('así que hago lo previsto si falla');
+		// Not what it attends to: the rule stops there.
+		out = await walk(answering(['falla']), tryRule(['sin_saber']));
+		expect(out).toMatchObject({ steps: [], unknown: true, error: 'ia_falla' });
+		// Probar (no AI asked): what follows a question depends on it, as always.
+		expect(await walk(base, tryRule(['ia_falla']))).toMatchObject({ asking: '¿Frío?' });
+	});
+
 	test('`expand` (#711): written by the AI when reached; what it was not allowed, offered', async () => {
 		const notice = (text: string, to: 'yo' | 'casa' = 'yo') => ({
 			to,

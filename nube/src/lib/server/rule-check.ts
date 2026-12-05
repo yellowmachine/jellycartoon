@@ -19,6 +19,7 @@ import {
 	isDo,
 	isAsk,
 	isExpand,
+	isTry,
 	granted,
 	nodesOf,
 	conditionsIn,
@@ -26,6 +27,8 @@ import {
 	type AskValue,
 	type RuleAsk,
 	type RuleExpand,
+	type RuleError,
+	type RuleTry,
 	type RuleNode,
 	type WeatherCheck,
 	WEEKDAYS
@@ -150,6 +153,8 @@ export interface World {
 	 * and what is known then (read and checked: ifs and actions only); `{ problem }`, it could not.
 	 * Unset: not asked (Probar, a simulation).
 	 */
+	/** Waits `seconds` before trying a `begin` again (#711): only when a rule is really done. */
+	wait?(seconds: number): Promise<void>;
 	expandAi?(
 		r: Rule,
 		expand: RuleExpand['expand'],
@@ -534,6 +539,37 @@ export interface PathCheck {
 export interface Step {
 	act: RuleAct;
 	why: string[];
+	/** Within a `begin` (#711): what if it fails when done. */
+	guard?: Guard;
+	/** A rescue's, with `on_failure: :continue` (#711): if it fails, the rest goes on. */
+	goOn?: boolean;
+}
+
+/** What a rule's walk found (#710, #711). */
+export interface Walked {
+	steps: Step[];
+	why: string[];
+	unknown: boolean;
+	/** What failed, when it stopped so (#711, phase 4). */
+	error?: RuleError;
+	asking?: string;
+	/** An `expand` not asked (#711: Probar, a simulation): what the AI would think about. */
+	expanding?: string;
+	/** Each «si» it went through, with what its conditions gave: to look again later (#711). */
+	path: PathCheck[];
+}
+
+/** Where a region of steps stopped: at a question not asked, or at what failed. */
+type Stop = { asking: string } | { error: RuleError };
+
+interface Walking {
+	steps: Step[];
+	why: string[];
+	path: PathCheck[];
+	answers: Map<string, AskValue>;
+	expanding?: string;
+	/** Steps it may still go through: a guard against a tree gone wrong. */
+	budget: number;
 }
 
 /**
@@ -544,33 +580,48 @@ export interface Step {
  * asked of the AI with `because` and what is known so far, its answer kept for the conditions
  * after it; with no AI to ask (Probar, a simulation), it stops there too: `asking`, its question.
  */
-export async function walk(
+export async function walk(w: World, r: Rule, because = ''): Promise<Walked> {
+	const nodes = nodesOf(r.spec);
+	const c: Walking = {
+		steps: [],
+		why: [],
+		path: [],
+		answers: new Map(),
+		budget: 4 * nodes.length + 4
+	};
+	const stop = await walkFrom(w, r, because, c, nodes[0]?.id ?? null);
+	const out = { steps: c.steps, why: c.why, path: c.path, expanding: c.expanding };
+	if (!stop) return { ...out, unknown: false };
+	if ('asking' in stop) return { ...out, unknown: false, asking: stop.asking };
+	return { ...out, unknown: true, error: stop.error };
+}
+
+/**
+ * The steps from `at` until one ends (null: the rule's end, or a `begin`'s steps' or rescue's),
+ * into `c`; each step within a `begin`, with its `guard`, for what fails when it is done.
+ */
+async function walkFrom(
 	w: World,
 	r: Rule,
-	because = ''
-): Promise<{
-	steps: Step[];
-	why: string[];
-	unknown: boolean;
-	asking?: string;
-	/** An `expand` not asked (#711: Probar, a simulation): what the AI would think about. */
-	expanding?: string;
-	/** Each «si» it went through, with what its conditions gave: to look again later (#711). */
-	path: PathCheck[];
-}> {
-	const nodes = nodesOf(r.spec);
-	const byId = new Map(nodes.map((n) => [n.id, n]));
-	const steps: Step[] = [];
-	const why: string[] = [];
-	const answers = new Map<string, AskValue>();
-	const path: PathCheck[] = [];
-	let expanding: string | undefined;
-	let at: string | null = nodes[0]?.id ?? null;
-	for (let guard = 0; at && guard < nodes.length; guard++) {
+	because: string,
+	c: Walking,
+	at: string | null,
+	guard?: Guard
+): Promise<Stop | null> {
+	const byId = new Map(nodesOf(r.spec).map((n) => [n.id, n]));
+	const push = (act: RuleAct, why: string[]) =>
+		c.steps.push({ act, why, ...(guard ? { guard } : {}) });
+	while (at && c.budget-- > 0) {
 		const n = byId.get(at);
 		if (!n) break;
 		if (isDo(n)) {
-			steps.push({ act: n.do, why: [...why] });
+			push(n.do, [...c.why]);
+			at = n.next;
+			continue;
+		}
+		if (isTry(n)) {
+			const stop = await attempt(w, r, because, c, n);
+			if (stop) return stop;
 			at = n.next;
 			continue;
 		}
@@ -579,14 +630,16 @@ export async function walk(
 			at = n.next;
 			// Not asked here (Probar, a simulation): what comes after does not depend on it.
 			if (!w.expandAi) {
-				expanding ??= prompt;
+				c.expanding ??= prompt;
 				continue;
 			}
-			const got = await w.expandAi(r, n.expand, { because, why: [...why] });
-			if (!Array.isArray(got))
-				return { steps, why: [...why, got.problem], unknown: true, path, expanding };
+			const got = await w.expandAi(r, n.expand, { because, why: [...c.why] });
+			if (!Array.isArray(got)) {
+				c.why.push(got.problem);
+				return { error: 'ia_falla' };
+			}
 			if (!got.length) {
-				why.push(`la IA no ve nada que hacer para «${prompt}»`);
+				c.why.push(`la IA no ve nada que hacer para «${prompt}»`);
 				continue;
 			}
 			// Its steps walked as the rule's own, without asking again; what the rule did not allow
@@ -597,35 +650,90 @@ export async function walk(
 				because
 			);
 			const decided = `la IA lo decide para «${prompt}»`;
-			path.push(...sub.path);
-			if (sub.unknown)
-				return { steps, why: [...why, decided, ...sub.why], unknown: true, path, expanding };
-			why.push(decided);
+			c.path.push(...sub.path);
+			if (sub.unknown) {
+				c.why.push(decided, ...sub.why);
+				return { error: sub.error ?? 'sin_saber' };
+			}
+			c.why.push(decided);
 			for (const s of sub.steps)
-				steps.push({
-					act: granted(s.act, allow) ? s.act : { ...s.act, supervised: true },
-					why: [...why, ...s.why]
-				});
+				push(granted(s.act, allow) ? s.act : { ...s.act, supervised: true }, [...c.why, ...s.why]);
 			continue;
 		}
 		if (isAsk(n)) {
 			// Not asked here (Probar, a simulation): what comes after depends on its answer.
-			if (!w.askAi) return { steps, why, unknown: false, asking: n.ask.question, path, expanding };
-			const got = await w.askAi(r, n.ask, { because, why: [...why] });
-			if (typeof got === 'object')
-				return { steps, why: [...why, got.problem], unknown: true, path };
-			answers.set(n.ask.into, got);
-			why.push(`la IA contesta «${answerSaid(got)}» a «${n.ask.question}»`);
+			if (!w.askAi) return { asking: n.ask.question };
+			const got = await w.askAi(r, n.ask, { because, why: [...c.why] });
+			if (typeof got === 'object') {
+				c.why.push(got.problem);
+				return { error: 'ia_falla' };
+			}
+			c.answers.set(n.ask.into, got);
+			c.why.push(`la IA contesta «${answerSaid(got)}» a «${n.ask.question}»`);
 			at = n.next;
 			continue;
 		}
-		const held = await conditionsHold(w, r, n.if, answers);
-		why.push(...held.why);
-		if (held.unknown) return { steps, why, unknown: true, path, expanding };
-		path.push({ conditions: n.if, ok: held.ok });
+		const held = await conditionsHold(w, r, n.if, c.answers);
+		c.why.push(...held.why);
+		if (held.unknown) return { error: 'sin_saber' };
+		c.path.push({ conditions: n.if, ok: held.ok });
 		at = held.ok ? n.then : n.else;
 	}
-	return { steps, why, unknown: false, path, expanding };
+	return null;
+}
+
+/**
+ * A `begin` (#711, phase 4): its steps; if one fails with what it attends to, walked again (only
+ * when really doing it: walking does nothing yet, so it only plans again), up to `retry` more
+ * times; then its rescue. What it does not attend to, or its rescue failing (unless it goes on),
+ * stops the rule there.
+ */
+async function attempt(w: World, r: Rule, because: string, c: Walking, n: RuleTry) {
+	const t = n.try;
+	const caught = (e: RuleError) => !t.errors.length || t.errors.includes(e);
+	const mark = { steps: c.steps.length, why: c.why.length, path: c.path.length };
+	const guard: Guard = {
+		tryId: n.id,
+		errors: t.errors,
+		retry: t.retry,
+		waitS: t.waitS,
+		onFailure: t.onFailure,
+		// Its rescue, for what fails when it is done, walked then: what it asks, only if needed.
+		rescue: async () => {
+			const rc: Walking = { ...c, steps: [], why: [...c.why], path: [], budget: 4 * 8 };
+			const stop = await walkFrom(w, r, because, rc, t.rescue);
+			return { steps: rc.steps, why: rc.why, failed: !!stop && 'error' in stop };
+		}
+	};
+	let stop: Stop | null;
+	for (let tries = 0; ; tries++) {
+		stop = await walkFrom(w, r, because, c, t.body, guard);
+		if (!stop || 'asking' in stop || !caught(stop.error)) break;
+		if (tries >= t.retry || !w.askAi) break;
+		c.steps.length = mark.steps;
+		c.why.length = mark.why;
+		c.path.length = mark.path;
+		await w.wait?.(t.waitS);
+	}
+	if (!stop || 'asking' in stop || !caught(stop.error)) return stop;
+	c.why.push('así que hago lo previsto si falla');
+	const failed = await walkFrom(w, r, because, c, t.rescue);
+	if (!failed || 'asking' in failed || t.onFailure !== 'seguir') return failed;
+	c.why.push('también ha fallado, y sigo');
+	return null;
+}
+
+/**
+ * A step within a `begin` (#711, phase 4): what it attends to if it fails when done, how many
+ * more times, how far apart, and its rescue, walked then.
+ */
+export interface Guard {
+	tryId: string;
+	errors: RuleError[];
+	retry: number;
+	waitS: number;
+	onFailure: RuleTry['try']['onFailure'];
+	rescue: () => Promise<{ steps: Step[]; why: string[]; failed: boolean }>;
 }
 
 const degreesSaid = (c: number) => `${c.toLocaleString('es-ES', { maximumFractionDigits: 1 })} °C`;

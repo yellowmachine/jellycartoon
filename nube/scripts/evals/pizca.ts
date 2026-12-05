@@ -12,6 +12,7 @@ import {
 	isAsk,
 	isDo,
 	isExpand,
+	isTry,
 	RULE_SCHEMA,
 	specOf,
 	type RuleNode,
@@ -207,6 +208,10 @@ function shape(spec: RuleSpec) {
 		if (isAsk(n))
 			return { ask: { returns: n.ask.returns, choices: n.ask.choices }, next: unfold(n.next) };
 		if (isExpand(n)) return { expand: { allow: n.expand.allow }, next: unfold(n.next) };
+		if (isTry(n)) {
+			const { body, rescue, ...t } = n.try;
+			return { try: t, body: unfold(body), rescue: unfold(rescue), next: unfold(n.next) };
+		}
 		return { if: n.if, then: unfold(n.then), else: unfold(n.else) };
 	};
 	// An answer's own name, as either wrote it, does not matter.

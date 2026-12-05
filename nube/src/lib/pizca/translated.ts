@@ -6,7 +6,7 @@ import type {
 	TranslatedNode,
 	TranslatedRule
 } from '#lib/rules.ts';
-import { isAsk, isDo, isExpand } from '#lib/rules.ts';
+import { isAsk, isDo, isExpand, isTry } from '#lib/rules.ts';
 import type { Read } from './parse.ts';
 
 /**
@@ -83,6 +83,10 @@ function nodeOf(n: RuleNode): TranslatedNode {
 	if (isDo(n)) return { ...base, ...actOf(n.do), kind: 'haz', next: n.next };
 	if (isAsk(n)) return { ...base, kind: 'pregunta', ...n.ask, next: n.next };
 	if (isExpand(n)) return { ...base, kind: 'expandir', ...n.expand, next: n.next };
+	if (isTry(n)) {
+		const { waitS, onFailure, ...t } = n.try;
+		return { ...base, kind: 'intenta', ...t, wait: waitS, on_failure: onFailure, next: n.next };
+	}
 	return { ...base, kind: 'si', conditions: n.if.map(conditionOf), yes: n.then, no: n.else };
 }
 
