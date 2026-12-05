@@ -750,8 +750,7 @@
 			{#if reading === 'factura'}
 				Leyendo la factura… Un PDF se lee por su texto, sin tu nombre, DNI, cuenta ni CUPS.
 			{:else}
-				Leyendo el ticket… Si OpenRouter falla y lo lee Ollama en casa, la primera vez tarda más,
-				mientras carga el modelo.
+				Leyendo el ticket…
 			{/if}
 		</Espera>
 	{/if}
@@ -877,8 +876,7 @@
 			</h2>
 			{#if e.readBy}
 				<p class="mb-3 text-xs text-zinc-500">
-					Leído {e.readBy === 'ollama' ? 'en casa (Ollama)' : 'con OpenRouter'}. Corrige lo que haga
-					falta y guarda.
+					Mira que esté bien, corrige lo que haga falta y guarda.
 					{#if !e.id && !e.income && e.receipt}
 						<button type="button" class="ml-1 underline hover:text-white" onclick={toIncome}
 							>Es un ingreso</button
