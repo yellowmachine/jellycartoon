@@ -151,6 +151,8 @@ class Parser {
 	/** The answers asked so far, by name: a condition after looks at one asked before. */
 	private asked = new Set<string>();
 	private when: Trigger | null = null;
+	/** Reading what an `expand` wrote (#711): only what does or looks, nothing that asks again. */
+	private expanded = false;
 
 	constructor(private toks: Tok[]) {}
 
@@ -223,6 +225,7 @@ class Parser {
 		const out: Stmt[] = [];
 		for (;;) {
 			this.skipNl();
+			if (this.is('eof') && until.includes('eof')) return out;
 			if (this.is('eof')) this.fail(`missing \`${until[0]}\``);
 			if (until.includes(String(this.tok.v)) && (this.is('ident') || this.is('punct'))) return out;
 			if (this.word('supervised')) out.push(...this.supervisedBlock());
@@ -230,6 +233,7 @@ class Parser {
 				const s = this.stmt(top);
 				if (s) out.push(s);
 			}
+			if (this.is('eof') && until.includes('eof')) return out;
 			if (!this.is('nl') && !this.is('punct', ';') && !until.includes(String(this.tok.v)))
 				this.fail(`expected the end of the line, found ${said(this.tok)}`);
 		}
@@ -253,11 +257,17 @@ class Parser {
 			return null;
 		}
 		if (this.word('if')) return this.ifStmt();
+		if (this.word('expand')) {
+			if (this.expanded) this.fail('what `expand` writes cannot `expand` again', t);
+			this.i++;
+			return this.expandOf(this.args(true), t);
+		}
 		if (
 			this.is('ident') &&
 			this.toks[this.i + 1]?.t === 'punct' &&
 			this.toks[this.i + 1]?.v === '='
 		) {
+			if (this.expanded) this.fail('what `expand` writes cannot `ask`: it decides', t);
 			const into = this.eat('ident').v as string;
 			if (KEYWORDS.has(into)) this.fail(`\`${into}\` cannot name an answer`, t);
 			if (this.asked.has(into)) this.fail(`\`${into}\` has already been asked`, t);
@@ -480,6 +490,44 @@ class Parser {
 		return { ...TRIGGER_DEFAULT, ...rest, kind, words } as Trigger;
 	}
 
+	/** `expand "what to think about", allow: [:notify]` (#711): steps the AI writes when reached. */
+	private expandOf(a: Args, t: Tok): Stmt {
+		const p = a.pos[0];
+		if (!p || typeof p.v !== 'string' || p.symbol || a.pos.length > 1)
+			this.fail('`expand` takes what to think about, as a quoted string', t);
+		const allowed = a.kw.get('allow')?.v ?? [];
+		if (!Array.isArray(allowed) || !allowed.every((x) => typeof x === 'string'))
+			this.fail(
+				`\`allow\` is a list of actions: ${Object.keys(ACTION_NAMES.in)
+					.map((x) => `:${x}`)
+					.join(', ')}`,
+				t
+			);
+		const allow = (allowed as string[]).map((x) => {
+			const then = ACTION_NAMES.in[x];
+			if (!then)
+				this.fail(
+					`unknown action \`${x}\` in \`allow\`; the actions are ${Object.keys(ACTION_NAMES.in).join(', ')}`,
+					t
+				);
+			return then as RuleAct['then'];
+		});
+		for (const k of a.kw.keys())
+			if (!['allow', 'said'].includes(k)) this.fail(`\`expand\` does not take \`${snake(k)}\``, t);
+		return {
+			k: 'expand',
+			expand: { prompt: p.v, allow: [...new Set(allow)] },
+			said: this.saidOf(a, t)
+		};
+	}
+
+	/** What an `expand` wrote (#711): statements alone, no `rule` nor `on`. */
+	block_(): RuleNode[] {
+		this.expanded = true;
+		const body = this.body(['eof'], false);
+		return lower(body);
+	}
+
 	private askOf(into: string, a: Args, t: Tok): Stmt {
 		const q = a.pos[0];
 		if (!q || typeof q.v !== 'string' || q.symbol || a.pos.length > 1)
@@ -664,6 +712,7 @@ export function lower(stmts: Stmt[]): RuleNode[] {
 			const id = ids.get(s)!;
 			if (s.k === 'do') nodes.push({ id, said: s.said, do: s.act, next });
 			else if (s.k === 'ask') nodes.push({ id, said: s.said, ask: s.ask, next });
+			else if (s.k === 'expand') nodes.push({ id, said: s.said, expand: s.expand, next });
 			else
 				nodes.push({
 					id,
@@ -682,6 +731,14 @@ export function lower(stmts: Stmt[]): RuleNode[] {
 /** A rule in Pizca read into its spec: `{ when, nodes, once }`; or why not, where. */
 export function readRule(text: string): Read {
 	return new Parser(lex(text)).rule();
+}
+
+/**
+ * What an `expand` wrote (#711), its steps: statements only (ifs, actions, `supervised`), no
+ * `rule`, `on`, `ask` nor `expand`. Nothing written (or only comments): nothing to do.
+ */
+export function readBlock(text: string): RuleNode[] {
+	return new Parser(lex(text)).block_();
 }
 
 /** A rule in Pizca that is one: its spec; what is not one (`why_not:`), a `PizcaError`. */

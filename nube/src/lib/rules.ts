@@ -352,7 +352,11 @@ export const actWithYes = (
 export const actsSaid = (
 	acts: (Parameters<typeof actSaid>[0] & { supervised?: boolean })[],
 	would: boolean
-) => acts.map((a) => actWithYes(a, would)).join(' y ');
+) =>
+	acts.length
+		? acts.map((a) => actWithYes(a, would)).join(' y ')
+		: // Only an `expand` (#711): the AI decides what.
+			`${would ? 'dejaría' : 'dejará'} decidir a la IA qué hacer`;
 
 /**
  * What one step of a rule does (#710): what a whole rule did before, one action: tell (`notice`),
@@ -408,11 +412,31 @@ export interface RuleAsk {
 	ask: { question: string; returns: AskReturns; choices: string[]; into: string };
 	next: string | null;
 }
-export type RuleNode = RuleIf | RuleDo | RuleAsk;
+/**
+ * A step whose steps are not written yet (#711, Pizca's `expand`): when it is reached, the family's
+ * AI writes them, for what happened then (`prompt`, what to think about). What they do is done by
+ * itself only if it is of a kind in `allow` (and a notice, only to whom the rule is for); anything
+ * else, offered (`supervised`). Then on, by `next`.
+ */
+export interface RuleExpand {
+	id: string;
+	said: string;
+	expand: { prompt: string; allow: RuleAction[] };
+	next: string | null;
+}
+export type RuleNode = RuleIf | RuleDo | RuleAsk | RuleExpand;
 
 export const isDo = (n: RuleNode): n is RuleDo => 'do' in n;
 export const isAsk = (n: RuleNode): n is RuleAsk => 'ask' in n;
 export const isIf = (n: RuleNode): n is RuleIf => 'if' in n;
+export const isExpand = (n: RuleNode): n is RuleExpand => 'expand' in n;
+
+/**
+ * What an `expand` wrote may do by itself (#711): what the rule allowed when it was saved, and a
+ * notice only to whom the rule is for; anything else needs a yes.
+ */
+export const granted = (act: RuleAct, allow: readonly RuleAction[]) =>
+	!act.supervised && allow.includes(act.then) && (act.then !== 'avisar' || act.notice.to === 'yo');
 
 /** «sí», «no», «3», «lluvia». */
 export const answerSaid = (v: AskValue) =>
@@ -429,6 +453,8 @@ export const MAX_NODES = 8;
 export const MAX_ACTS = 4;
 /** And of them asking the AI (#710): each one, a request when it is reached. */
 export const MAX_ASKS = 2;
+/** And of them written by the AI when reached (#711): one, a request each time it fires. */
+export const MAX_EXPANDS = 1;
 
 export interface RuleSpec {
 	when: Trigger;
@@ -534,6 +560,11 @@ export function treeLines(spec: RuleSpec): { depth: number; text: string }[] {
 			if (isDo(n)) {
 				// One that needs a yes (#711), marked: ✋.
 				lines.push({ depth, text: `→ ${n.do.supervised ? '✋ ' : ''}${capitalized(n.said)}` });
+				id = n.next;
+				continue;
+			}
+			if (isExpand(n)) {
+				lines.push({ depth, text: `🪄 ${capitalized(n.said)}` });
 				id = n.next;
 				continue;
 			}
@@ -723,6 +754,9 @@ export interface TranslatedNode extends TranslatedAct {
 	returns?: string;
 	choices?: string[];
 	into?: string;
+	/** For `expandir` (#711): what the AI thinks about when it is reached, and what it may do alone. */
+	prompt?: string;
+	allow?: string[];
 }
 
 /** What the AI answered, as the AI's schema has it (`RULE_SCHEMA`). */
@@ -954,6 +988,13 @@ function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
 			if (failed(conditions)) return conditions;
 			if (!conditions.length) return { problem: 'No he entendido qué mirar antes de hacerlo.' };
 			nodes.push({ id, said: text, if: conditions, then: ref(n.yes), else: ref(n.no) });
+		} else if (n.kind === 'expandir') {
+			const prompt = String(n.prompt ?? '')
+				.trim()
+				.slice(0, 300);
+			if (!prompt) return { problem: 'No he entendido qué tiene que pensar la IA.' };
+			const allow = [...new Set((n.allow ?? []).filter((a) => isOneOf(ACTIONS, a)))];
+			nodes.push({ id, said: text, expand: { prompt, allow }, next: ref(n.next) });
 		} else if (n.kind === 'pregunta') {
 			const question = String(n.question ?? '')
 				.trim()
@@ -982,7 +1023,10 @@ function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
 	if (!go(nodes[0]!.id, [])) return { problem: 'Los pasos de la regla dan vueltas sin acabar.' };
 	const kept = nodes.filter((n) => reached.has(n.id));
 	const acts = kept.filter(isDo).length;
-	if (!acts) return { problem: 'No he entendido qué hacer.' };
+	const expands = kept.filter(isExpand).length;
+	if (!acts && !expands) return { problem: 'No he entendido qué hacer.' };
+	if (expands > MAX_EXPANDS)
+		return { problem: `Como mucho ${MAX_EXPANDS} paso que decida la IA en una regla.` };
 	if (acts > MAX_ACTS)
 		return { problem: `Demasiadas cosas que hacer en una regla: como mucho ${MAX_ACTS}.` };
 	if (kept.filter(isAsk).length > MAX_ASKS)

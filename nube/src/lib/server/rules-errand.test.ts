@@ -34,6 +34,8 @@ mock.module('#lib/server/plugs/hub.ts', () => ({
 	PlugRefused: class extends Error {}
 }));
 const pauses: { id: string; paused: boolean }[] = [];
+/** The family's plugs, as Enchufes lists them: an `expand`'s are checked against them (#711). */
+let plugsList: { id: string; name: string; kind: 'termo' }[] = [];
 mock.module('#lib/server/plugs/plugs.ts', () => ({
 	askSatellite: async () => null,
 	HEAT_MS: 4 * 3_600_000,
@@ -42,7 +44,7 @@ mock.module('#lib/server/plugs/plugs.ts', () => ({
 		pauses.push({ id, paused });
 		return { heats: !paused };
 	},
-	plugsOf: async () => [],
+	plugsOf: async () => plugsList,
 	switchIn: async (_k: Kitchen, id: string, on: boolean, backAfterS?: number) => {
 		if (plugAnswer === 'offline') throw new PlugOffline('sin conexión');
 		if (plugAnswer === 'locked') return 'locked';
@@ -100,6 +102,7 @@ mock.module('#lib/server/family-settings.ts', () => ({
 }));
 /** What the family's AI answers a rule's «pregunta» (#710); null, no key. */
 let aiAnswer: unknown = null;
+const pizcaAnswers: string[] = [];
 const prompts: string[] = [];
 mock.module('#lib/server/openrouter.ts', () => ({
 	DEFAULT_MODEL: 'm',
@@ -107,6 +110,11 @@ mock.module('#lib/server/openrouter.ts', () => ({
 	completeJson: async ({ prompt }: { prompt: string }) => {
 		prompts.push(prompt);
 		return { respuesta: aiAnswer, porque: 'x' };
+	},
+	// An `expand`'s steps (#711), in Pizca: each answer in turn.
+	completeText: async ({ messages }: { messages: { content: string }[] }) => {
+		prompts.push(messages.at(-1)!.content);
+		return pizcaAnswers.shift() ?? '# nada';
 	}
 }));
 // Where one is (#708): not connected.
@@ -194,6 +202,8 @@ beforeEach(async () => {
 	aiAnswer = null;
 	prompts.length = 0;
 	offered.length = 0;
+	pizcaAnswers.length = 0;
+	plugsList = [];
 	await db.delete(rule);
 });
 
@@ -469,6 +479,63 @@ test('`supervised` (#711): done only with a yes, while in time and if what it we
 		problem: 'Ha caducado: ya no vale.'
 	});
 	expect(switched).toEqual([]);
+});
+
+test('`expand` (#711): the AI writes its steps when reached; what it was not allowed, offered', async () => {
+	const base = errand(fromNow(-2));
+	plugsList = [{ id: 'p1', name: 'Termo', kind: 'termo' }];
+	aiAnswer = 'key';
+	const deciding = {
+		...base,
+		said: 'a esta hora piensa qué hace falta y avísame',
+		spec: {
+			when: base.spec.when,
+			once: true,
+			nodes: [
+				{
+					id: 'p1',
+					said: 'pienso qué hace falta',
+					expand: { prompt: '¿Hace falta algo?', allow: ['avisar' as const] },
+					next: null
+				}
+			]
+		} satisfies RuleSpec
+	};
+	pizcaAnswers.push(
+		'not Pizca at all (',
+		'notify("Saca la ropa")\nnotify("Y a Luis", to: :home)\nswitch_plug(name: "Termo", on: true, minutes: 60)'
+	);
+	const [{ id }] = await db.insert(rule).values(deciding).returning({ id: rule.id });
+	await checkTimedRules('A');
+	// Asked with the rule, what to think about and what it may do alone; once more, told why.
+	expect(prompts[0]).toContain(`Regla: «${deciding.said}».`);
+	expect(prompts[0]).toContain('En qué pensar: ¿Hace falta algo?');
+	expect(prompts[0]).toContain('Puede hacer sola: notify;');
+	expect(prompts[1]).toStartWith('Eso no es Pizca válido');
+	// Its own notice, done; one to the whole house and the plug, not allowed: offered together.
+	expect(told.map((t) => t.title)).toContain('🔔 Saca la ropa');
+	expect(switched).toEqual([]);
+	expect(offered).toHaveLength(1);
+	expect(offered[0]!.notice.proposal).toMatchObject({
+		type: 'plan',
+		steps: [
+			{ act: { then: 'avisar', supervised: true } },
+			{ act: { then: 'enchufe', plug: { plugId: 'p1' }, supervised: true } }
+		]
+	});
+	expect((await ruleRow(id)).lastWhy).toContain('la IA lo decide para «¿Hace falta algo?»');
+
+	// A plug it does not have: not done; nothing to do: nothing.
+	for (const answer of ['switch_plug(name: "Horno", on: true)', '# nada']) {
+		await db.delete(rule);
+		told.length = 0;
+		offered.length = 0;
+		pizcaAnswers.push(answer);
+		await db.insert(rule).values({ ...deciding, said: `${deciding.said} (${answer})` });
+		await checkTimedRules('A');
+		expect(told).toEqual([]);
+		expect(offered).toEqual([]);
+	}
 });
 
 test('a plug that cannot: whom it is for told why, and kept so', async () => {

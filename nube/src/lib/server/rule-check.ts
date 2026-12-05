@@ -18,11 +18,15 @@ import {
 	type RuleAct,
 	isDo,
 	isAsk,
+	isExpand,
+	granted,
 	nodesOf,
 	conditionsIn,
 	answerSaid,
 	type AskValue,
 	type RuleAsk,
+	type RuleExpand,
+	type RuleNode,
 	type WeatherCheck,
 	WEEKDAYS
 } from '#lib/rules.ts';
@@ -141,6 +145,16 @@ export interface World {
 		ask: RuleAsk['ask'],
 		known: { because: string; why: string[] }
 	): Promise<AskValue | { problem: string }>;
+	/**
+	 * An `expand`'s steps written by the family's AI when it is reached (#711), for what happened
+	 * and what is known then (read and checked: ifs and actions only); `{ problem }`, it could not.
+	 * Unset: not asked (Probar, a simulation).
+	 */
+	expandAi?(
+		r: Rule,
+		expand: RuleExpand['expand'],
+		known: { because: string; why: string[] }
+	): Promise<RuleNode[] | { problem: string }>;
 	/**
 	 * Whether `text` is what `r` waits for, by its meaning, when its words do not find it: kept,
 	 * or asked; null, not known (words only).
@@ -539,6 +553,8 @@ export async function walk(
 	why: string[];
 	unknown: boolean;
 	asking?: string;
+	/** An `expand` not asked (#711: Probar, a simulation): what the AI would think about. */
+	expanding?: string;
 	/** Each «si» it went through, with what its conditions gave: to look again later (#711). */
 	path: PathCheck[];
 }> {
@@ -548,6 +564,7 @@ export async function walk(
 	const why: string[] = [];
 	const answers = new Map<string, AskValue>();
 	const path: PathCheck[] = [];
+	let expanding: string | undefined;
 	let at: string | null = nodes[0]?.id ?? null;
 	for (let guard = 0; at && guard < nodes.length; guard++) {
 		const n = byId.get(at);
@@ -557,9 +574,43 @@ export async function walk(
 			at = n.next;
 			continue;
 		}
+		if (isExpand(n)) {
+			const { prompt, allow } = n.expand;
+			at = n.next;
+			// Not asked here (Probar, a simulation): what comes after does not depend on it.
+			if (!w.expandAi) {
+				expanding ??= prompt;
+				continue;
+			}
+			const got = await w.expandAi(r, n.expand, { because, why: [...why] });
+			if (!Array.isArray(got))
+				return { steps, why: [...why, got.problem], unknown: true, path, expanding };
+			if (!got.length) {
+				why.push(`la IA no ve nada que hacer para «${prompt}»`);
+				continue;
+			}
+			// Its steps walked as the rule's own, without asking again; what the rule did not allow
+			// when it was saved, offered (#711).
+			const sub = await walk(
+				{ ...w, askAi: undefined, expandAi: undefined },
+				{ ...r, spec: { ...r.spec, nodes: got } },
+				because
+			);
+			const decided = `la IA lo decide para «${prompt}»`;
+			path.push(...sub.path);
+			if (sub.unknown)
+				return { steps, why: [...why, decided, ...sub.why], unknown: true, path, expanding };
+			why.push(decided);
+			for (const s of sub.steps)
+				steps.push({
+					act: granted(s.act, allow) ? s.act : { ...s.act, supervised: true },
+					why: [...why, ...s.why]
+				});
+			continue;
+		}
 		if (isAsk(n)) {
 			// Not asked here (Probar, a simulation): what comes after depends on its answer.
-			if (!w.askAi) return { steps, why, unknown: false, asking: n.ask.question, path };
+			if (!w.askAi) return { steps, why, unknown: false, asking: n.ask.question, path, expanding };
 			const got = await w.askAi(r, n.ask, { because, why: [...why] });
 			if (typeof got === 'object')
 				return { steps, why: [...why, got.problem], unknown: true, path };
@@ -570,11 +621,11 @@ export async function walk(
 		}
 		const held = await conditionsHold(w, r, n.if, answers);
 		why.push(...held.why);
-		if (held.unknown) return { steps, why, unknown: true, path };
+		if (held.unknown) return { steps, why, unknown: true, path, expanding };
 		path.push({ conditions: n.if, ok: held.ok });
 		at = held.ok ? n.then : n.else;
 	}
-	return { steps, why, unknown: false, path };
+	return { steps, why, unknown: false, path, expanding };
 }
 
 const degreesSaid = (c: number) => `${c.toLocaleString('es-ES', { maximumFractionDigits: 1 })} °C`;

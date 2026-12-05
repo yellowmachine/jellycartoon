@@ -16,12 +16,14 @@ export const codeOf = (text: string) =>
 		.replace(/\n?```$/, '')
 		.trim();
 
-export async function askPizca(
+/** `read`, what reads the answer: a whole rule (`readRule`), or an `expand`'s steps (`readBlock`). */
+export async function askPizca<T = Read>(
 	ask: (messages: Message[]) => Promise<string>,
 	system: string,
 	said: string,
-	retries = 2
-): Promise<{ read: Read; attempts: number } | { problem: string; why: string; attempts: number }> {
+	retries = 2,
+	read: (code: string) => T = readRule as unknown as (code: string) => T
+): Promise<{ read: T; attempts: number } | { problem: string; why: string; attempts: number }> {
 	const messages: Message[] = [
 		{ role: 'system', content: system },
 		{ role: 'user', content: said }
@@ -30,7 +32,7 @@ export async function askPizca(
 	for (let attempt = 1; attempt <= retries + 1; attempt++) {
 		const text = await ask(messages);
 		try {
-			return { read: readRule(codeOf(text)), attempts: attempt };
+			return { read: read(codeOf(text)), attempts: attempt };
 		} catch (e) {
 			if (!(e instanceof PizcaError)) throw e;
 			last = e.message;
@@ -38,7 +40,7 @@ export async function askPizca(
 				{ role: 'assistant', content: text },
 				{
 					role: 'user',
-					content: `Eso no es Pizca válido: ${e.message}. Escribe la regla entera otra vez, solo el código.`
+					content: `Eso no es Pizca válido: ${e.message}. Escríbelo entero otra vez, solo el código.`
 				}
 			);
 		}

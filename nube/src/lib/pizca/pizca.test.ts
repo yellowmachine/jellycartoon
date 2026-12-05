@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { RULE_TEMPLATES } from '#lib/rule-templates.ts';
-import { isAsk, isDo, nodesOf, type RuleNode, type RuleNotice, type RuleSpec } from '#lib/rules.ts';
+import {
+	isAsk,
+	isDo,
+	isExpand,
+	nodesOf,
+	type RuleNode,
+	type RuleNotice,
+	type RuleSpec
+} from '#lib/rules.ts';
 import { parseRule, PizcaError } from './parse.ts';
 import { printRule } from './print.ts';
 
@@ -32,6 +40,7 @@ function unfold(nodes: RuleNode[], id: string | null = nodes[0]?.id ?? null): un
 	);
 	if (isDo(n)) return { do: done, said: n.said, next: unfold(nodes, n.next) };
 	if (isAsk(n)) return { ask: n.ask, said: n.said, next: unfold(nodes, n.next) };
+	if (isExpand(n)) return { expand: n.expand, said: n.said, next: unfold(nodes, n.next) };
 	return { if: n.if, said: n.said, then: unfold(nodes, n.then), else: unfold(nodes, n.else) };
 }
 
@@ -395,7 +404,7 @@ test("the prompt's own examples (#711, phase 1) are Pizca, and rules", async () 
 	const { readRule } = await import('./parse.ts');
 	const prompt = PIZCA_SYSTEM('2026-12-05', '10:00', ['Ana'], 'Quien habla es Ana.', [], [], []);
 	const examples = [...prompt.matchAll(/→\n(rule[\s\S]*?\nend)/g)].map((m) => m[1]!);
-	expect(examples).toHaveLength(3);
+	expect(examples).toHaveLength(4);
 	for (const text of examples) {
 		const made = specOf(translatedOf(readRule(text)), () => null, {
 			plugs: [
@@ -460,4 +469,54 @@ end
 			text.replace('    notify("Termo encendido")', '    if night\n      notify("x")\n    end')
 		)
 	).toThrow('`supervised` holds only actions: an `if` or an `ask` goes outside it');
+});
+
+test('`expand` (#711, phase 3): written and read back; what the AI writes for it, steps alone', async () => {
+	const { readBlock } = await import('./parse.ts');
+	const text = `rule do
+  on event_starts(minutes_before: 1440)
+  expand "¿Hay que preparar algo?", allow: [:notify, :timer], said: "pienso qué preparar"
+  notify("Mira la Agenda")
+end
+`;
+	const read = parseRule(text);
+	expect(read.nodes[0]).toEqual({
+		id: 'p1',
+		said: 'pienso qué preparar',
+		expand: { prompt: '¿Hay que preparar algo?', allow: ['avisar', 'temporizador'] },
+		next: 'p2'
+	});
+	expect(printRule({ when: read.when, nodes: read.nodes, once: false })).toBe(text);
+	expect(() => parseRule(text.replace(':timer', ':fly'))).toThrow(
+		'unknown action `fly` in `allow`'
+	);
+
+	// What the AI answers when it is reached: ifs, actions, `supervised`; nothing, nothing to do.
+	expect(readBlock('# nada')).toEqual([]);
+	expect(readBlock('')).toEqual([]);
+	const steps = readBlock(
+		'if night\n  notify("Coge la linterna")\nend\nsupervised { switch_plug(name: "Termo", on: true) }'
+	);
+	expect(steps.map((n) => n.id)).toEqual(['p1', 'p2', 'p3']);
+	expect(steps[2]).toMatchObject({ do: { then: 'enchufe', supervised: true } });
+	expect(() => readBlock('x = ask("¿?", as: :yes_no)')).toThrow('cannot `ask`');
+	expect(() => readBlock('expand "otra vez"')).toThrow('cannot `expand` again');
+	expect(() => readBlock('on daily(time: "08:00")')).toThrow('`on` goes at the top');
+	expect(() => readBlock('rule do\nend')).toThrow('unknown action `rule`');
+});
+
+test("an `expand`'s prompt (#711): its example is steps that read", async () => {
+	const { PIZCA_EXPAND_SYSTEM } = await import('#lib/server/rule-prompt.ts');
+	const { readBlock } = await import('./parse.ts');
+	const prompt = PIZCA_EXPAND_SYSTEM(
+		'2026-12-05',
+		'10:00',
+		['Ana'],
+		'Quien habla es Ana.',
+		[],
+		[],
+		[]
+	);
+	const example = prompt.slice(prompt.lastIndexOf('→\n') + 2);
+	expect(readBlock(example)).toMatchObject([{ do: { then: 'avisar' } }]);
 });

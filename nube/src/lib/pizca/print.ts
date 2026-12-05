@@ -1,6 +1,8 @@
 import {
 	isAsk,
 	isDo,
+	isExpand,
+	isIf,
 	nodesOf,
 	type Condition,
 	type RuleAct,
@@ -33,7 +35,8 @@ import {
 export type Stmt =
 	| { k: 'if'; conds: Condition[]; said: string; then: Stmt[]; else: Stmt[] }
 	| { k: 'do'; act: RuleAct; said: string }
-	| { k: 'ask'; ask: Extract<RuleNode, { ask: unknown }>['ask']; said: string };
+	| { k: 'ask'; ask: Extract<RuleNode, { ask: unknown }>['ask']; said: string }
+	| { k: 'expand'; expand: Extract<RuleNode, { expand: unknown }>['expand']; said: string };
 
 /** At most this many statements written: a tree written twice over and over. */
 const MAX_WRITTEN = 200;
@@ -41,7 +44,7 @@ const MAX_WRITTEN = 200;
 /** A list of steps as statements, each «si» with its two sides until they meet again. */
 export function structure(nodes: RuleNode[]): Stmt[] {
 	const byId = new Map(nodes.map((n) => [n.id, n]));
-	const nextOf = (n: RuleNode) => (isDo(n) || isAsk(n) ? [n.next] : [n.then, n.else]);
+	const nextOf = (n: RuleNode) => (isIf(n) ? [n.then, n.else] : [n.next]);
 	// What every way on from a step goes through (its post-dominators), «fin» for the end.
 	const END = '\u0000fin';
 	const through = new Map<string, Set<string>>();
@@ -73,6 +76,9 @@ export function structure(nodes: RuleNode[]): Stmt[] {
 				id = n.next;
 			} else if (isAsk(n)) {
 				out.push({ k: 'ask', ask: n.ask, said: n.said });
+				id = n.next;
+			} else if (isExpand(n)) {
+				out.push({ k: 'expand', expand: n.expand, said: n.said });
 				id = n.next;
 			} else {
 				const join = joinOf(n);
@@ -185,7 +191,13 @@ function lines(stmts: Stmt[], depth: number): string[] {
 			const after = stmts[i + 1];
 			if (!(after?.k === 'do' && after.act.supervised)) out.push(`${pad}end`);
 		} else if (s.k === 'do') out.push(pad + actOf(s.act, s.said));
-		else if (s.k === 'ask') {
+		else if (s.k === 'expand') {
+			const args = [quote(s.expand.prompt)];
+			if (s.expand.allow.length)
+				args.push(`allow: [${s.expand.allow.map((a) => `:${ACTION_NAMES.out[a]}`).join(', ')}]`);
+			if (s.said) args.push(`said: ${quote(s.said)}`);
+			out.push(`${pad}expand ${args.join(', ')}`);
+		} else if (s.k === 'ask') {
 			const args = [quote(s.ask.question), `as: :${valueOut('returns', s.ask.returns)}`];
 			if (s.ask.choices.length) args.push(`choices: ${valueOf(s.ask.choices)}`);
 			if (s.said) args.push(`said: ${quote(s.said)}`);

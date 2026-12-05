@@ -11,6 +11,7 @@ import { localDay, localTime } from 'comun/agenda.ts';
 import {
 	isAsk,
 	isDo,
+	isExpand,
 	RULE_SCHEMA,
 	specOf,
 	type RuleNode,
@@ -205,6 +206,7 @@ function shape(spec: RuleSpec) {
 		}
 		if (isAsk(n))
 			return { ask: { returns: n.ask.returns, choices: n.ask.choices }, next: unfold(n.next) };
+		if (isExpand(n)) return { expand: { allow: n.expand.allow }, next: unfold(n.next) };
 		return { if: n.if, then: unfold(n.then), else: unfold(n.else) };
 	};
 	// An answer's own name, as either wrote it, does not matter.

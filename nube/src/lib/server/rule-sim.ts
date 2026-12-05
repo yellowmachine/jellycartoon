@@ -188,7 +188,16 @@ export interface Outcome {
 	/** `HH:MM` it would do it, or holds at; null, it does not wait for the clock. */
 	at: string | null;
 	/** What it would do: tell, keep a fact; null, nothing. */
-	does: 'avisa' | 'deduce' | 'temporizador' | 'enchufe' | 'gasto' | 'musica' | 'propone' | null;
+	does:
+		| 'avisa'
+		| 'deduce'
+		| 'temporizador'
+		| 'enchufe'
+		| 'gasto'
+		| 'musica'
+		| 'propone'
+		| 'decide'
+		| null;
 	said: string;
 }
 
@@ -298,7 +307,18 @@ export async function simulate({
 	 */
 	async function attempt(r: Rule, w: World, minute: number, because: string, chain: number[]) {
 		const out = await walk(w, r);
+		// Not asked in a simulation (#711): what the AI would think about there, said.
+		if (out.expanding && !out.unknown) {
+			done.add(r.id);
+			said(
+				r,
+				minute,
+				'decide',
+				`La IA pensaría «${out.expanding}» y decidiría qué hacer (lo que la regla no le deja hacer sola, te lo propondría). Porque ${[because, ...out.why].join(' y ')}.`
+			);
+		}
 		if (!out.steps.length) {
+			if (out.expanding && !out.unknown) return;
 			// A question to the AI (#710) is not asked in a simulation: what follows depends on it.
 			const why = out.asking
 				? `${[because, ...out.why].join(' y ')}; entonces preguntaría a la IA «${out.asking}» y lo demás depende de lo que conteste`

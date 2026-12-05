@@ -1,9 +1,11 @@
 import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { addDays, dayName, localDay, localTime } from 'comun/agenda.ts';
 import { OWN_WORDS } from 'comun/own-words.ts';
-import { PIZCA_SYSTEM } from '#lib/server/rule-prompt.ts';
+import { PIZCA_EXPAND_SYSTEM, PIZCA_SYSTEM } from '#lib/server/rule-prompt.ts';
 import { askPizca } from '#lib/pizca/ask.ts';
 import { translatedOf } from '#lib/pizca/translated.ts';
+import { readBlock } from '#lib/pizca/parse.ts';
+import { ACTION_NAMES } from '#lib/pizca/shape.ts';
 import { inbox, rule } from '#lib/server/db/schema.ts';
 import { answerProposal, listInbox } from '#lib/server/inbox-store.ts';
 import {
@@ -100,6 +102,8 @@ import {
 	type TranslatedRule,
 	type RuleAct,
 	type RuleAsk,
+	type RuleExpand,
+	type RuleNode,
 	type AskValue,
 	type Deduction,
 	actsOf,
@@ -322,13 +326,11 @@ async function forgetOldErrands(k: Kitchen, rules: Rule[]) {
  * What was said, understood by the AI as a rule the server can check: its sentence and its data,
  * or why not. `who`: the person who said it (null, a satellite: the house's).
  */
-export async function translateRule(
-	k: Kitchen,
-	said: string,
-	who: string | null
-): Promise<{ spec: RuleSpec; understood: string } | { problem: string }> {
-	const text = said.trim().slice(0, MAX_RULE);
-	if (!text) return { problem: 'Falta la regla.' };
+/**
+ * What Pizca's prompts tell the AI of the family (#711): the people, plugs, sensors and places;
+ * and the key and the voice's model to ask it with. `who`, who says the rule (null, the house).
+ */
+async function pizcaContext(k: Kitchen, who: string | null) {
 	const [apiKey, settings, people, plugs, sensors, places] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
@@ -338,6 +340,26 @@ export async function translateRule(
 		// Theirs (#593), as OwnTracks has them: Casa and their saved places.
 		who && k.userId ? owntracksPlaceNames(k) : []
 	]);
+	const context = [
+		localDay(),
+		localTime(),
+		people.map((p) => p.name),
+		who ? `Quien habla es ${who}.` : 'Se dice en un satélite: es una regla de la casa.',
+		plugs.map((p) => `${p.name} (${PLUG_KINDS[p.kind].label.toLowerCase()})`),
+		sensors.map((s) => (s.home && sensors.length > 1 ? `${s.name} (el de casa)` : s.name)),
+		places
+	] as const;
+	return { apiKey, settings, people, plugs, sensors, context };
+}
+
+export async function translateRule(
+	k: Kitchen,
+	said: string,
+	who: string | null
+): Promise<{ spec: RuleSpec; understood: string } | { problem: string }> {
+	const text = said.trim().slice(0, MAX_RULE);
+	if (!text) return { problem: 'Falta la regla.' };
+	const { apiKey, settings, people, plugs, sensors, context } = await pizcaContext(k, who);
 	if (!apiKey)
 		return { problem: 'Sin la clave de OpenRouter de la familia no sé entender reglas.' };
 	const accounts = people.filter((p) => p.userId);
@@ -356,15 +378,7 @@ export async function translateRule(
 					maxTokens: 4_000,
 					timeoutMs: 45_000
 				}),
-			PIZCA_SYSTEM(
-				localDay(),
-				localTime(),
-				people.map((p) => p.name),
-				who ? `Quien habla es ${who}.` : 'Se dice en un satélite: es una regla de la casa.',
-				plugs.map((p) => `${p.name} (${PLUG_KINDS[p.kind].label.toLowerCase()})`),
-				sensors.map((s) => (s.home && sensors.length > 1 ? `${s.name} (el de casa)` : s.name)),
-				places
-			),
+			PIZCA_SYSTEM(...context),
 			text
 		);
 		if ('problem' in got) {
@@ -711,7 +725,12 @@ function worldOf(
 									r: Rule,
 									ask: RuleAsk['ask'],
 									known: { because: string; why: string[] }
-								) => askInRule(await kitchen(r), r, ask, known)
+								) => askInRule(await kitchen(r), r, ask, known),
+								expandAi: async (
+									r: Rule,
+									expand: RuleExpand['expand'],
+									known: { because: string; why: string[] }
+								) => expandInRule(await kitchen(r), r, expand, known)
 							}
 						: {}),
 					placesNow: async (r: Rule) => {
@@ -813,6 +832,91 @@ async function askInRule(
 		console.warn('[reglas] La IA no contesta a una pregunta', { id: r.id, error: String(error) });
 		return { problem: `la IA no ha contestado a «${ask.question}»` };
 	}
+}
+
+/** What an `expand` wrote, kept a day by rule and what happened (#711): asked once for each. */
+const expanded = new Map<string, { at: number; nodes: RuleNode[] }>();
+const EXPANDED_MS = 24 * 3_600_000;
+const MAX_EXPANDED = 500;
+
+/**
+ * An `expand`'s steps (#711), written by the family's AI for what happened and what is known,
+ * in Pizca (asked again with what was wrong), and checked as a rule's are: its people, plugs and
+ * sensors by their names, its limits. No `ask` nor `expand` in them.
+ */
+async function expandInRule(
+	k: Kitchen,
+	r: Rule,
+	expand: RuleExpand['expand'],
+	known: { because: string; why: string[] }
+): Promise<RuleNode[] | { problem: string }> {
+	const key = `${r.id}\u0000${expand.prompt}\u0000${known.because}`;
+	const kept = expanded.get(key);
+	if (kept && Date.now() - kept.at < EXPANDED_MS) return kept.nodes;
+	const who = r.userId
+		? ((await familyPeople(k)).find((p) => p.userId === r.userId)?.name ?? null)
+		: null;
+	const { apiKey, settings, people, plugs, sensors, context } = await pizcaContext(k, who);
+	if (!apiKey)
+		return { problem: 'sin la clave de OpenRouter de la familia la IA no puede decidir' };
+	const today = localDay();
+	let nodes: RuleNode[];
+	try {
+		const got = await inBackground(() =>
+			askPizca(
+				(messages) =>
+					completeText({
+						apiKey,
+						label: 'Regla: decidir',
+						messages,
+						model: settings.model,
+						maxTokens: 4_000,
+						timeoutMs: 45_000
+					}),
+				PIZCA_EXPAND_SYSTEM(...context),
+				[
+					`Regla: «${r.said}».`,
+					`Hoy es ${dayName(today, true)}, son las ${localTime()}.`,
+					known.because ? `Lo que ha pasado: ${known.because}.` : '',
+					known.why.length ? `Lo que se sabe: ${known.why.join('; ')}.` : '',
+					`En qué pensar: ${expand.prompt}`,
+					`Puede hacer sola: ${expand.allow.length ? expand.allow.map((a) => ACTION_NAMES.out[a]).join(', ') : 'nada'}; lo demás se propone antes.`
+				]
+					.filter(Boolean)
+					.join('\n'),
+				2,
+				readBlock
+			)
+		);
+		if ('problem' in got) {
+			console.warn('[reglas] Lo que decide la IA, sin leer', { id: r.id, why: got.why });
+			return { problem: 'la IA no ha sabido decir qué hacer' };
+		}
+		nodes = got.read;
+	} catch (error) {
+		console.warn('[reglas] La IA no decide', { id: r.id, error: String(error) });
+		return { problem: 'la IA no ha contestado' };
+	}
+	if (nodes.length) {
+		// The very checks of a rule's steps: names to ids, limits, no loops.
+		const accounts = people.filter((p) => p.userId);
+		const made = specOf(
+			translatedOf({ when: r.spec.when, nodes, once: false }),
+			(name) => {
+				const p = accounts.find((a) => sameName(a.name, name));
+				return p ? { userId: p.userId!, name: p.name } : null;
+			},
+			{ plugs, sensors }
+		);
+		if ('problem' in made) {
+			console.warn('[reglas] Lo que decide la IA no vale', { id: r.id, why: made.problem });
+			return { problem: `lo que ha decidido la IA no vale: ${made.problem}` };
+		}
+		nodes = made.spec.nodes ?? [];
+	}
+	if (expanded.size >= MAX_EXPANDED) expanded.delete(expanded.keys().next().value!);
+	expanded.set(key, { at: Date.now(), nodes });
+	return nodes;
 }
 
 /**
@@ -1287,7 +1391,11 @@ async function missedMoment(k: Kitchen, r: Rule) {
 			? r.lastWhy!.slice(NOT_KNOWN.length)
 			: 'no se pudo mirar a su hora';
 	// An errand does one thing (#557): its plug, if it switches one, and whom it is for.
-	const act = actsOf(r.spec)[0]!;
+	const act: RuleAct = actsOf(r.spec)[0] ?? {
+		// Only an `expand` (#711): told as a notice to whom it is for.
+		then: 'avisar',
+		notice: { to: 'yo', userIds: [], names: [], text: '', level: 'normal' }
+	};
 	const p = act.then === 'enchufe' ? (act.plug ?? null) : null;
 	if (unknown) {
 		await tell(k.familyId, await recipients(k, r, act), {
@@ -1552,6 +1660,8 @@ export async function tryRule(k: Kitchen, userId: string | null, id: number) {
 	const w = worldNow(k.familyId, false);
 	const run = await walk(w, r);
 	const doing = run.steps.map((s) => s.act);
+	if (run.expanding && !run.unknown)
+		return `Ahora ${doing.length ? `${actsSaid(doing, true)} y ` : ''}la IA pensaría «${run.expanding}» y decidiría qué hacer${run.why.length ? ` (${run.why.join(' y ')})` : ''}; al probar no se le pregunta.`;
 	if (run.asking)
 		return `Ahora ${doing.length ? `${actsSaid(doing, true)} y luego ` : ''}preguntaría a la IA «${run.asking}»${run.why.length ? ` (${run.why.join(' y ')})` : ''}; lo demás depende de lo que conteste (al probar no se le pregunta).`;
 	const { weather } = r.spec.when;

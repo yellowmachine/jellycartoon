@@ -75,6 +75,14 @@ export const RULE_CASES: { name: string; said: string; possible?: false }[] = [
 		said: 'cada día a las 6, si en casa hay menos de 15 grados, propónme encender el termo media hora'
 	},
 	{
+		name: 'decide la IA',
+		said: 'el día antes de cada cita de la Agenda, recuérdame lo que tenga que llevar según la cita'
+	},
+	{
+		name: 'decide con enchufes',
+		said: 'cuando vaya a helar esta noche, piensa qué conviene hacer en casa y avísame; los enchufes, pregúntame antes'
+	},
+	{
 		name: 'otra persona en un sitio',
 		said: 'si María está en casa, enciende la lámpara',
 		possible: false

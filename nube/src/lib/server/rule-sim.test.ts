@@ -638,6 +638,76 @@ describe('y si…', () => {
 		expect(sim[1]!.said).toContain('Encendería «Lámpara salón» 30 min');
 	});
 
+	test('`expand` (#711): written by the AI when reached; what it was not allowed, offered', async () => {
+		const notice = (text: string, to: 'yo' | 'casa' = 'yo') => ({
+			to,
+			userIds: [],
+			names: [],
+			text,
+			level: 'normal' as const
+		});
+		const deciding = ruleOf({
+			when: when({ kind: 'lugar', words: ['casa'], place: 'llega' }),
+			nodes: [
+				{
+					id: 'p1',
+					said: '',
+					expand: { prompt: '¿Hace falta algo?', allow: ['avisar' as const] },
+					next: 'p2'
+				},
+				{ id: 'p2', said: '', do: { then: 'avisar', notice: notice('Hola') }, next: null }
+			]
+		});
+		const w = worldAt(minutesOf(DAY, '12:00'), []);
+		// Not asked (Probar, a simulation): said, and what comes after goes on.
+		const tried = await walk(w, deciding);
+		expect(tried).toMatchObject({ expanding: '¿Hace falta algo?', unknown: false });
+		expect(tried.steps.map((s) => s.act.notice.text)).toEqual(['Hola']);
+		// Asked: its own notice alone; to the whole house or a plug, offered.
+		const asked = await walk(
+			{
+				...w,
+				expandAi: async () => [
+					{ id: 'p1', said: '', do: { then: 'avisar', notice: notice('Mío') }, next: 'p2' },
+					{
+						id: 'p2',
+						said: '',
+						do: { then: 'avisar', notice: notice('De todos', 'casa') },
+						next: 'p3'
+					},
+					{
+						id: 'p3',
+						said: '',
+						do: {
+							then: 'enchufe',
+							plug: { plugId: 'l1', name: 'Lámpara salón', on: true, minutes: 30 },
+							notice: notice('')
+						},
+						next: null
+					}
+				]
+			},
+			deciding
+		);
+		expect(asked.steps.map((s) => [s.act.then, !!s.act.supervised])).toEqual([
+			['avisar', false],
+			['avisar', true],
+			['enchufe', true],
+			['avisar', false]
+		]);
+		expect(asked.steps[0]!.why).toEqual(['la IA lo decide para «¿Hace falta algo?»']);
+		// It could not: stops there, nothing done.
+		expect(
+			await walk({ ...w, expandAi: async () => ({ problem: 'la IA no ha contestado' }) }, deciding)
+		).toMatchObject({ steps: [], unknown: true, why: ['la IA no ha contestado'] });
+		// «¿Qué pasaría…?»: the AI would decide; then the rest.
+		const sim = await run([deciding], '19:00', '19:59', {
+			happens: { kind: 'lugar_llega', text: 'Casa' }
+		});
+		expect(sim.map((o) => o.does)).toEqual(['decide', 'avisa']);
+		expect(sim[0]!.said).toStartWith('La IA pensaría «¿Hace falta algo?» y decidiría qué hacer');
+	});
+
 	test('a question to the AI (#710): asked with what happened, its answer decides; not in a simulation', async () => {
 		const notice = {
 			to: 'yo' as const,
