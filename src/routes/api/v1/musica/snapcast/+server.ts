@@ -2,10 +2,14 @@ import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { cloudUrl } from '#lib/server/kitchen.ts';
 import { cloudPerson } from '#lib/server/media-api.ts';
+import { tracksById } from '#lib/server/music/albums.ts';
 import { stopDjOnSnapcast } from '#lib/server/music/dj.ts';
 import { parseRemote, remoteTracks } from '#lib/server/music/remote-snapcast.ts';
+import { streamFor } from '#lib/server/radio.ts';
 import {
 	controlSnapcast,
+	queueOnSnapcast,
+	radioOnSnapcast,
 	remoteOnSnapcast,
 	snapcastNow,
 	snapcastReady,
@@ -15,7 +19,9 @@ import {
 /**
  * The house's Snapcast for Seilide (#339, Oración), in a grown-up's name (`cloudPerson`: not a
  * child): what it plays now, and `remote`, Seilide's own addresses in the whole house; then pause,
- * a point in the track (`seekTo`, seconds), next, previous and stop.
+ * a point in the track (`seekTo`, seconds), next, previous and stop. `play`, the house's own songs
+ * by their ids from `start`, `startSec` into it, and `radio`, a station (#700: the phone's queue
+ * going on in the whole house, by a rule).
  */
 export const GET: RequestHandler = async ({ request }) => {
 	await cloudPerson(request);
@@ -23,7 +29,7 @@ export const GET: RequestHandler = async ({ request }) => {
 };
 
 export const POST: RequestHandler = async ({ request }) => {
-	await cloudPerson(request);
+	const person = await cloudPerson(request);
 	if (!snapcastReady()) error(409, 'Snapcast no está en marcha en casa');
 	const body = await request.json().catch(() => null);
 	try {
@@ -36,6 +42,35 @@ export const POST: RequestHandler = async ({ request }) => {
 				stopDjOnSnapcast();
 				await soundOn('house');
 				await remoteOnSnapcast(remoteTracks(remote));
+				break;
+			}
+			case 'play': {
+				const { trackIds, start, startSec } = body;
+				if (
+					!Array.isArray(trackIds) ||
+					!trackIds.length ||
+					trackIds.length > 5000 ||
+					!trackIds.every((id: unknown) => Number.isInteger(id)) ||
+					!Number.isInteger(start)
+				)
+					error(400, 'Lista no válida');
+				const tracks = await tracksById(trackIds);
+				if (!tracks.length) error(400, 'No hay canciones que poner');
+				stopDjOnSnapcast();
+				await queueOnSnapcast(tracks, {
+					replace: true,
+					start,
+					startSec: typeof startSec === 'number' && startSec > 0 ? startSec : undefined,
+					who: person.id
+				});
+				break;
+			}
+			case 'radio': {
+				if (typeof body.uuid !== 'string') error(400, 'Emisora no válida');
+				const stream = await streamFor(body.uuid);
+				if (!stream) error(404, 'Emisora no encontrada');
+				stopDjOnSnapcast();
+				await radioOnSnapcast(stream, person.id);
 				break;
 			}
 			case 'pause':

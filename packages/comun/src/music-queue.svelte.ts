@@ -73,7 +73,8 @@ export function keepQueue() {
 			single: music.single,
 			radio: music.radio?.uuid ?? null,
 			podcast: music.podcast?.id ?? null,
-			changedBy: untrack(deviceName)
+			changedBy: untrack(deviceName),
+			playing: music.playing
 		};
 	}
 
@@ -99,7 +100,10 @@ export function keepQueue() {
 		}).catch(() => null);
 		// An older one answering late would leave a savedAt that is no longer the server's: closing
 		// the player would then not clear the queue, and it would come back (#45).
-		if (res?.ok && mine === sent) savedAt = (await res.json()).savedAt;
+		const answer = res?.ok ? await res.json().catch(() => ({})) : null;
+		if (answer && mine === sent) savedAt = answer.savedAt;
+		// Seilide's (#700): a rule put it on in the whole house, where it goes on; here it stops.
+		if (answer?.enCasa) music.pause();
 	}
 
 	/**

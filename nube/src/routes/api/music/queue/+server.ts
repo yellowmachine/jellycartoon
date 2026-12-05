@@ -2,17 +2,24 @@ import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { houseAsleep } from '#lib/server/house.ts';
 import { countListened } from '#lib/server/music.ts';
+import { rememberQueue, takeHandOver } from '#lib/server/music-now.ts';
 import { parseQueueSave } from 'comun/music.ts';
 
 /**
  * The player's queue (comun's music-queue), saved every few seconds while it plays. Here it is not
  * kept, nor brought back: the house counts from it what is listened to, for Estadísticas (#421).
+ * The last one is remembered a moment, for a rule to take it to the house (#700); `enCasa`, it went
+ * on there and this player stops.
  */
 export const GET: RequestHandler = () => json(null);
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const queue = parseQueueSave(await request.json().catch(() => null));
 	if (!queue) error(400, 'Cola no válida');
+	const userId = locals.user!.id;
+	const session = locals.session!.id;
+	if (takeHandOver(userId, session)) return json({ enCasa: true });
+	rememberQueue(userId, locals.user!.email, session, queue);
 	try {
 		await countListened(
 			{ id: locals.user!.id, email: locals.user!.email },

@@ -29,7 +29,13 @@
 	let problems = $state<string[]>([]);
 
 	const icon = (it: PlanCard['items'][number]) =>
-		it.kind === 'aviso' ? '⏰' : it.spec.then === 'enchufe' ? '🔌' : '🔔';
+		it.kind === 'aviso'
+			? '⏰'
+			: it.spec.then === 'enchufe'
+				? '🔌'
+				: it.spec.then === 'musica'
+					? '🎵'
+					: '🔔';
 </script>
 
 <form

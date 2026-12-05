@@ -123,6 +123,9 @@ describe('parseQueueSave', () => {
 		expect(parseQueueSave({ ...queue, changedBy: '  ' })).toBeNull();
 		expect(parseQueueSave({ ...queue, radio: 3 })).toBeNull();
 		expect(parseQueueSave(null)).toBeNull();
+		// #700: whether it was sounding, kept only when said.
+		expect(parseQueueSave({ ...queue, playing: true })?.playing).toBe(true);
+		expect(parseQueueSave({ ...queue, playing: 'sí' })).not.toHaveProperty('playing');
 	});
 });
 

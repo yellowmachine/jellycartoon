@@ -341,7 +341,8 @@ export interface SnapcastState {
 }
 
 export type SnapcastAction =
-	| { action: 'play'; trackIds: number[]; start: number }
+	/** `startSec`: that far into the first one (#700, the phone's queue going on at home). */
+	| { action: 'play'; trackIds: number[]; start: number; startSec?: number }
 	| { action: 'append'; trackIds: number[] }
 	| { action: 'radio'; uuid: string }
 	| { action: 'episode'; episodeId: number; startSec: number | null; where: SnapcastWhere }
@@ -394,6 +395,8 @@ export interface QueueSave {
 	podcast: number | null;
 	/** Where it was saved from, as it is shown: «la TV», «el móvil». */
 	changedBy: string;
+	/** Sounding when saved, not paused (#700); unset from players before it. */
+	playing?: boolean;
 }
 
 /** The saved queue, as the page gets it back: the tracks that are still there. */
@@ -425,7 +428,8 @@ export function parseQueueSave(body: unknown): QueueSave | null {
 		single: b.single === true,
 		radio,
 		podcast: podcast as number | null,
-		changedBy: changedBy.trim().slice(0, 50)
+		changedBy: changedBy.trim().slice(0, 50),
+		...(typeof b.playing === 'boolean' ? { playing: b.playing } : {})
 	};
 }
 
