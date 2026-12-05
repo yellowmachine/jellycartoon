@@ -15,6 +15,7 @@ import {
 } from 'comun/expenses.ts';
 import { timeLabel } from 'comun/timer-names.ts';
 import { SOUNDING, type SoundingWhat } from 'comun/sounding.ts';
+import { fold } from 'comun/music.ts';
 
 /**
  * When: an agenda event that starts (`minutesBefore` it), a post-it or something on the list
@@ -78,7 +79,8 @@ export const CONDITIONS = [
 	'casa_suena',
 	'en_lugar',
 	'franja',
-	'de_noche'
+	'de_noche',
+	'respuesta'
 ] as const;
 export type ConditionKind = (typeof CONDITIONS)[number];
 
@@ -192,6 +194,23 @@ export interface Condition {
 	sounding?: SoundingWhat;
 	/** For franja (#708). */
 	window?: TimeWindow;
+	/** For respuesta (#710): what an earlier «pregunta» got, compared. */
+	answer?: AnswerCheck;
+}
+
+/** What a step that asks the AI gets back (#710): yes or no, a number, or one of its choices. */
+export const ASK_RETURNS = ['si_no', 'numero', 'opcion'] as const;
+export type AskReturns = (typeof ASK_RETURNS)[number];
+export type AskValue = boolean | number | string;
+
+/**
+ * An answer looked at (#710): `into`'s, the name a «pregunta» kept it as; `si`, a yes (with
+ * `negate`, a no), `mas_de`/`menos_de` a number, `es` one of its choices.
+ */
+export interface AnswerCheck {
+	name: string;
+	compare: 'si' | 'mas_de' | 'menos_de' | 'es';
+	value: number | string | null;
 }
 
 export interface RuleNotice {
@@ -366,13 +385,37 @@ export interface RuleDo {
 	do: RuleAct;
 	next: string | null;
 }
-export type RuleNode = RuleIf | RuleDo;
+/**
+ * A step that asks the family's AI when it is reached (#710), with what is known then: its answer
+ * kept as `into`, for the conditions «respuesta» after it. Never an action of its own.
+ */
+export interface RuleAsk {
+	id: string;
+	said: string;
+	ask: { question: string; returns: AskReturns; choices: string[]; into: string };
+	next: string | null;
+}
+export type RuleNode = RuleIf | RuleDo | RuleAsk;
 
 export const isDo = (n: RuleNode): n is RuleDo => 'do' in n;
+export const isAsk = (n: RuleNode): n is RuleAsk => 'ask' in n;
+export const isIf = (n: RuleNode): n is RuleIf => 'if' in n;
+
+/** «sí», «no», «3», «lluvia». */
+export const answerSaid = (v: AskValue) =>
+	typeof v === 'boolean'
+		? v
+			? 'sí'
+			: 'no'
+		: typeof v === 'number'
+			? v.toLocaleString('es-ES')
+			: v;
 
 /** At most this many steps in a rule, and of them doing. */
 export const MAX_NODES = 8;
 export const MAX_ACTS = 4;
+/** And of them asking the AI (#710): each one, a request when it is reached. */
+export const MAX_ASKS = 2;
 
 export interface RuleSpec {
 	when: Trigger;
@@ -424,7 +467,7 @@ export const actsOf = (spec: RuleSpec) =>
 		.map((n) => n.do);
 
 /** All the conditions it may look at. */
-export const conditionsIn = (spec: RuleSpec) => nodesOf(spec).flatMap((n) => (isDo(n) ? [] : n.if));
+export const conditionsIn = (spec: RuleSpec) => nodesOf(spec).flatMap((n) => (isIf(n) ? n.if : []));
 
 /**
  * The rule as it was before #710, if it is one: its conditions (all at once) and one action, with
@@ -438,7 +481,7 @@ export function simpleOf(spec: RuleSpec): { conditions: Condition[]; act: RuleAc
 		return { conditions: [], act: first.do };
 	if (
 		nodes.length === 2 &&
-		!isDo(first!) &&
+		isIf(first!) &&
 		first.else === null &&
 		isDo(second!) &&
 		first.then === second.id &&
@@ -456,7 +499,7 @@ export function simpleOf(spec: RuleSpec): { conditions: Condition[]; act: RuleAc
 export function treeLines(spec: RuleSpec): { depth: number; text: string }[] {
 	if (!spec.nodes?.length || simpleOf(spec)) return [];
 	const byId = new Map(spec.nodes.map((n) => [n.id, n]));
-	const next = (n: RuleNode) => (isDo(n) ? [n.next] : [n.then, n.else]);
+	const next = (n: RuleNode) => (isIf(n) ? [n.then, n.else] : [n.next]);
 	// Every step reachable from `id`, nearest first.
 	const reach = (id: string | null) => {
 		const found: string[] = [];
@@ -477,6 +520,11 @@ export function treeLines(spec: RuleSpec): { depth: number; text: string }[] {
 			if (!n) return;
 			if (isDo(n)) {
 				lines.push({ depth, text: `→ ${capitalized(n.said)}` });
+				id = n.next;
+				continue;
+			}
+			if (isAsk(n)) {
+				lines.push({ depth, text: `❓ ${capitalized(n.said)}` });
 				id = n.next;
 				continue;
 			}
@@ -622,6 +670,8 @@ export interface TranslatedCondition {
 	sounding?: string;
 	/** For franja; elsewhere, nulls and no days. */
 	window?: { from: string | null; to: string | null; days: string[] };
+	/** For respuesta: the answer's name, how, and to what (as text); elsewhere, empty. */
+	answer?: { name: string; compare: string; value: string };
 }
 
 /** An action as the AI answers it: what a step that does keeps. */
@@ -652,6 +702,11 @@ export interface TranslatedNode extends TranslatedAct {
 	yes: string | null;
 	no: string | null;
 	next: string | null;
+	/** For `pregunta` (#710): what to ask, what it gets back, its choices, and its name. */
+	question?: string;
+	returns?: string;
+	choices?: string[];
+	into?: string;
 }
 
 /** What the AI answered, as the AI's schema has it (`RULE_SCHEMA`). */
@@ -689,6 +744,35 @@ interface SpecContext {
 	/** Its temperature sensors (#557), to look at one by its name. */
 	sensors: { id: string; name: string }[];
 	when: TriggerKind;
+	/** The answers its «pregunta» steps keep (#710): what each gets back. */
+	answers: Map<string, { returns: AskReturns; choices: string[] }>;
+}
+
+/** An answer's name as kept: «llueve», «personas». */
+const answerName = (v: unknown) =>
+	fold(String(v ?? ''))
+		.replace(/[^a-z0-9_]+/g, '_')
+		.replace(/^_+|_+$/g, '')
+		.slice(0, 30);
+
+/** An answer looked at, checked against what its «pregunta» gets back; null if it does not fit. */
+function answerOf(
+	v: TranslatedCondition['answer'],
+	answers: SpecContext['answers']
+): AnswerCheck | null {
+	const name = answerName(v?.name);
+	const asked = answers.get(name);
+	if (!asked) return null;
+	const compare = v?.compare;
+	if (asked.returns === 'si_no') return compare === 'si' ? { name, compare, value: null } : null;
+	if (asked.returns === 'numero') {
+		const value = Number(String(v?.value ?? '').replace(',', '.'));
+		return (compare === 'mas_de' || compare === 'menos_de') && Number.isFinite(value)
+			? { name, compare, value }
+			: null;
+	}
+	const choice = asked.choices.find((c) => fold(c) === fold(String(v?.value ?? '')));
+	return compare === 'es' && choice ? { name, compare, value: choice } : null;
 }
 
 /** A step's conditions checked: the ones the server can look at, at most `MAX_CONDITIONS`. */
@@ -707,7 +791,8 @@ function conditionsOf(list: unknown, ctx: SpecContext): Checked<Condition[]> {
 				isOneOf(CONDITIONS, c?.kind) &&
 				(c.kind !== 'tiempo' || weatherOf(c.weather)) &&
 				(c.kind !== 'placas' || isOneOf(SOLAR_CHECKS, c.solar)) &&
-				(c.kind !== 'franja' || windowOf(c.window))
+				(c.kind !== 'franja' || windowOf(c.window)) &&
+				(c.kind !== 'respuesta' || answerOf(c.answer, ctx.answers))
 		)
 		.slice(0, MAX_CONDITIONS)
 		.map(({ c, temperature }) => ({
@@ -723,7 +808,8 @@ function conditionsOf(list: unknown, ctx: SpecContext): Checked<Condition[]> {
 			...(c.kind === 'casa_suena'
 				? { sounding: isOneOf(SOUNDING, c.sounding) ? c.sounding : 'cualquiera' }
 				: {}),
-			...(c.kind === 'franja' ? { window: windowOf(c.window)! } : {})
+			...(c.kind === 'franja' ? { window: windowOf(c.window)! } : {}),
+			...(c.kind === 'respuesta' ? { answer: answerOf(c.answer, ctx.answers)! } : {})
 		}));
 }
 
@@ -827,6 +913,19 @@ function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
 		const id = typeof v === 'string' ? v.trim() : '';
 		return id && ids.includes(id) ? id : null;
 	};
+	// What each «pregunta» gets back, first: the conditions after it look at it by its name.
+	ctx.answers.clear();
+	for (const n of said) {
+		if (n.kind !== 'pregunta') continue;
+		const into = answerName(n.into);
+		const returns = isOneOf(ASK_RETURNS, n.returns) ? n.returns : null;
+		const choices = [
+			...new Set((n.choices ?? []).map((c) => String(c).trim().slice(0, 40)).filter(Boolean))
+		].slice(0, 6);
+		if (!into || !returns || ctx.answers.has(into) || (returns === 'opcion' && choices.length < 2))
+			return { problem: 'No he entendido qué preguntar a la IA.' };
+		ctx.answers.set(into, { returns, choices: returns === 'opcion' ? choices : [] });
+	}
 	const nodes: RuleNode[] = [];
 	for (const [i, n] of said.entries()) {
 		const id = ids[i]!;
@@ -838,6 +937,14 @@ function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
 			if (failed(conditions)) return conditions;
 			if (!conditions.length) return { problem: 'No he entendido qué mirar antes de hacerlo.' };
 			nodes.push({ id, said: text, if: conditions, then: ref(n.yes), else: ref(n.no) });
+		} else if (n.kind === 'pregunta') {
+			const question = String(n.question ?? '')
+				.trim()
+				.slice(0, 300);
+			if (!question) return { problem: 'No he entendido qué preguntar a la IA.' };
+			const into = answerName(n.into);
+			const { returns, choices } = ctx.answers.get(into)!;
+			nodes.push({ id, said: text, ask: { question, returns, choices, into }, next: ref(n.next) });
 		} else {
 			const act = actOf(n, ctx);
 			if (failed(act)) return act;
@@ -853,7 +960,7 @@ function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
 		reached.add(id);
 		const n = byId.get(id)!;
 		const on = [...path, id];
-		return isDo(n) ? go(n.next, on) : go(n.then, on) && go(n.else, on);
+		return isIf(n) ? go(n.then, on) && go(n.else, on) : go(n.next, on);
 	};
 	if (!go(nodes[0]!.id, [])) return { problem: 'Los pasos de la regla dan vueltas sin acabar.' };
 	const kept = nodes.filter((n) => reached.has(n.id));
@@ -861,6 +968,8 @@ function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
 	if (!acts) return { problem: 'No he entendido qué hacer.' };
 	if (acts > MAX_ACTS)
 		return { problem: `Demasiadas cosas que hacer en una regla: como mucho ${MAX_ACTS}.` };
+	if (kept.filter(isAsk).length > MAX_ASKS)
+		return { problem: `Demasiadas preguntas a la IA en una regla: como mucho ${MAX_ASKS}.` };
 	return kept;
 }
 
@@ -895,7 +1004,13 @@ export function specOf(
 		return { problem: `Las ${time} del ${day} ya han pasado.` };
 	const weather = weatherOf(t.when.weather);
 	if (t.when.kind === 'tiempo' && !weather) return { problem: 'Falta qué tiempo esperar.' };
-	const nodes = nodesOfAnswer(t.nodes, { resolve, plugs, sensors, when: t.when.kind });
+	const nodes = nodesOfAnswer(t.nodes, {
+		resolve,
+		plugs,
+		sensors,
+		when: t.when.kind,
+		answers: new Map()
+	});
 	if (failed(nodes)) return nodes;
 	return {
 		spec: {
@@ -998,11 +1113,19 @@ export const RULE_SCHEMA = {
 					'plug_switch',
 					'expense',
 					'notice',
-					'say'
+					'say',
+					'question',
+					'returns',
+					'choices',
+					'into'
 				],
 				properties: {
 					id: { type: 'string' },
-					kind: { type: 'string', enum: ['si', 'haz'] },
+					kind: { type: 'string', enum: ['si', 'haz', 'pregunta'] },
+					question: { type: 'string' },
+					returns: { type: 'string', enum: ['ninguno', ...ASK_RETURNS] },
+					choices: words,
+					into: { type: 'string' },
 					said: { type: 'string' },
 					yes: { type: ['string', 'null'] },
 					no: { type: ['string', 'null'] },
@@ -1020,7 +1143,8 @@ export const RULE_SCHEMA = {
 								'solar',
 								'temperature',
 								'sounding',
-								'window'
+								'window',
+								'answer'
 							],
 							properties: {
 								kind: { type: 'string', enum: [...CONDITIONS] },
@@ -1047,6 +1171,19 @@ export const RULE_SCHEMA = {
 										from: { type: ['string', 'null'] },
 										to: { type: ['string', 'null'] },
 										days: { type: 'array', items: { type: 'string', enum: [...WEEKDAYS] } }
+									}
+								},
+								answer: {
+									type: 'object',
+									additionalProperties: false,
+									required: ['name', 'compare', 'value'],
+									properties: {
+										name: { type: 'string' },
+										compare: {
+											type: 'string',
+											enum: ['ninguno', 'si', 'mas_de', 'menos_de', 'es']
+										},
+										value: { type: 'string' }
 									}
 								}
 							}

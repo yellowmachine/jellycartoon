@@ -824,3 +824,112 @@ describe('a rule as a tree (#710)', () => {
 		expect(plug).toEqual({ problem: 'No hay un enchufe «Estufa»: los hay «Lámpara salón».' });
 	});
 });
+
+describe('a step that asks the AI (#710, phase 2)', () => {
+	const ask = (over: Partial<TranslatedNode> = {}): TranslatedNode => ({
+		...emptyAct,
+		id: 'p1',
+		kind: 'pregunta',
+		said: 'pregunto a la IA si es de médicos',
+		conditions: [],
+		yes: null,
+		no: null,
+		next: 'p2',
+		question: '¿Es una cita médica?',
+		returns: 'si_no',
+		choices: [],
+		into: 'Médico',
+		...over
+	});
+	const looks = (answer: TranslatedCondition['answer'], negate = false): TranslatedNode => ({
+		...emptyAct,
+		id: 'p2',
+		kind: 'si',
+		said: 'si lo es',
+		conditions: [{ kind: 'respuesta', words: [], negate, weather: none, answer }],
+		yes: 'p3',
+		no: null,
+		next: null
+	});
+	const tell: TranslatedNode = {
+		...emptyAct,
+		notice: { to: 'yo', people: [], text: 'Cita médica', level: 'normal' },
+		say: true,
+		id: 'p3',
+		kind: 'haz',
+		said: 'te lo digo en voz alta',
+		conditions: [],
+		yes: null,
+		no: null,
+		next: null
+	};
+	const made = (nodes: TranslatedNode[]) => specOfNodes(answer({ nodes }), resolve);
+
+	test('its question kept, its answer looked at by its name', () => {
+		const out = made([ask(), looks({ name: 'medico', compare: 'si', value: '' }), tell]);
+		if (!('spec' in out)) throw new Error(out.problem);
+		expect(out.spec.nodes).toMatchObject([
+			{
+				id: 'p1',
+				ask: { question: '¿Es una cita médica?', returns: 'si_no', choices: [], into: 'medico' },
+				next: 'p2'
+			},
+			{
+				id: 'p2',
+				if: [{ kind: 'respuesta', answer: { name: 'medico', compare: 'si', value: null } }]
+			},
+			{ id: 'p3', do: { say: true } }
+		]);
+		expect(treeLines(out.spec)[0]).toEqual({
+			depth: 0,
+			text: '❓ Pregunto a la IA si es de médicos'
+		});
+	});
+
+	test('a number or a choice, compared as it is; what does not fit, why not', () => {
+		const n = made([
+			ask({ returns: 'numero', into: 'dias' }),
+			looks({ name: 'dias', compare: 'menos_de', value: '3,5' }),
+			tell
+		]);
+		expect('spec' in n && n.spec.nodes![1]).toMatchObject({
+			if: [{ answer: { compare: 'menos_de', value: 3.5 } }]
+		});
+		const c = made([
+			ask({ returns: 'opcion', choices: ['trabajo', 'casa', 'trabajo'], into: 'tipo' }),
+			looks({ name: 'tipo', compare: 'es', value: 'Trabajo' }),
+			tell
+		]);
+		expect('spec' in c && c.spec.nodes![0]).toMatchObject({
+			ask: { choices: ['trabajo', 'casa'] }
+		});
+		expect('spec' in c && c.spec.nodes![1]).toMatchObject({
+			if: [{ answer: { value: 'trabajo' } }]
+		});
+		// A choice it does not have, or a name nobody asked: its «si» has nothing left to look at.
+		const bad = made([
+			ask({ returns: 'opcion', choices: ['a', 'b'], into: 'tipo' }),
+			looks({ name: 'tipo', compare: 'es', value: 'c' }),
+			tell
+		]);
+		expect(bad).toEqual({ problem: 'No he entendido qué mirar antes de hacerlo.' });
+		expect(made([ask(), looks({ name: 'otro', compare: 'si', value: '' }), tell])).toHaveProperty(
+			'problem'
+		);
+		// One choice is no choice; no question, none.
+		expect(made([ask({ returns: 'opcion', choices: ['a'] }), tell])).toEqual({
+			problem: 'No he entendido qué preguntar a la IA.'
+		});
+		expect(made([ask({ question: ' ' }), tell])).toEqual({
+			problem: 'No he entendido qué preguntar a la IA.'
+		});
+		// Three questions: too many.
+		const three = made([
+			ask({ id: 'p1', next: 'q2', into: 'a' }),
+			ask({ id: 'q2', next: 'q3', into: 'b' }),
+			ask({ id: 'q3', next: 'p3', into: 'c' }),
+			tell
+		]);
+		expect(three).toEqual({ problem: 'Demasiadas preguntas a la IA en una regla: como mucho 2.' });
+	});
+});

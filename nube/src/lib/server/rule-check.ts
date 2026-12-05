@@ -17,8 +17,12 @@ import {
 	type TimeWindow,
 	type RuleAct,
 	isDo,
+	isAsk,
 	nodesOf,
 	conditionsIn,
+	answerSaid,
+	type AskValue,
+	type RuleAsk,
 	type WeatherCheck,
 	WEEKDAYS
 } from '#lib/rules.ts';
@@ -128,6 +132,15 @@ export interface World {
 	 * known (OwnTracks not connected). Unset: a moment to come, not known beforehand.
 	 */
 	placesNow?(r: Rule): Promise<string[] | string>;
+	/**
+	 * A «pregunta» asked of the family's AI when it is reached (#710), with what happened and what
+	 * is known then; `{ problem }`, it could not answer. Unset: not asked (Probar, a simulation).
+	 */
+	askAi?(
+		r: Rule,
+		ask: RuleAsk['ask'],
+		known: { because: string; why: string[] }
+	): Promise<AskValue | { problem: string }>;
 	/**
 	 * Whether `text` is what `r` waits for, by its meaning, when its words do not find it: kept,
 	 * or asked; null, not known (words only).
@@ -317,7 +330,8 @@ export const awayOn = (trips: Trip[], day: string) =>
 async function holds(
 	w: World,
 	r: Rule,
-	c: Condition
+	c: Condition,
+	answers: ReadonlyMap<string, AskValue> = new Map()
 ): Promise<{ ok: boolean; why: string; unknown?: boolean }> {
 	const today = w.today;
 	const mine = Boolean(r.userId);
@@ -421,6 +435,25 @@ async function holds(
 			none = set ? `todavía es de día (anochece a las ${set})` : 'es de día';
 			break;
 		}
+		case 'respuesta': {
+			if (!c.answer) break;
+			const { name, compare, value } = c.answer;
+			const got = answers.get(name);
+			if (got === undefined)
+				return { ok: false, why: `no se ha preguntado «${name}»`, unknown: true };
+			const hit =
+				compare === 'si'
+					? got === true
+					: compare === 'mas_de'
+						? Number(got) > Number(value)
+						: compare === 'menos_de'
+							? Number(got) < Number(value)
+							: fold(String(got)) === fold(String(value));
+			const now = `la IA ha contestado «${answerSaid(got)}» a «${name}»`;
+			found = hit ? now : null;
+			none = now;
+			break;
+		}
 		case 'agenda_hoy': {
 			const o = await firstFitting(
 				w,
@@ -464,10 +497,12 @@ export async function conditionsHold(
 	w: World,
 	r: Rule,
 	/** Unset: all of a rule from before (one «si»; a tree is walked, `walk`). */
-	conditions: Condition[] = conditionsIn(r.spec)
+	conditions: Condition[] = conditionsIn(r.spec),
+	/** What its «pregunta» steps got so far (#710). */
+	answers: ReadonlyMap<string, AskValue> = new Map()
 ) {
 	const checked = [];
-	for (const c of conditions) checked.push(await holds(w, r, c));
+	for (const c of conditions) checked.push(await holds(w, r, c, answers));
 	return {
 		ok: checked.every((c) => c.ok),
 		why: checked.map((c) => c.why),
@@ -485,13 +520,20 @@ export interface Step {
  * Its tree walked now (#710): from the first step, each «si» by its conditions (`then` if they
  * hold, `else` if not), each «haz» kept as a step to do, until the end. `why`, every condition
  * looked at on the way; `unknown`, one could not be known (a sensor without a recent reading, the
- * house not answering): it stops there, and what came before it is still done.
+ * house not answering): it stops there, and what came before it is still done. A «pregunta» is
+ * asked of the AI with `because` and what is known so far, its answer kept for the conditions
+ * after it; with no AI to ask (Probar, a simulation), it stops there too: `asking`, its question.
  */
-export async function walk(w: World, r: Rule) {
+export async function walk(
+	w: World,
+	r: Rule,
+	because = ''
+): Promise<{ steps: Step[]; why: string[]; unknown: boolean; asking?: string }> {
 	const nodes = nodesOf(r.spec);
 	const byId = new Map(nodes.map((n) => [n.id, n]));
 	const steps: Step[] = [];
 	const why: string[] = [];
+	const answers = new Map<string, AskValue>();
 	let at: string | null = nodes[0]?.id ?? null;
 	for (let guard = 0; at && guard < nodes.length; guard++) {
 		const n = byId.get(at);
@@ -501,7 +543,17 @@ export async function walk(w: World, r: Rule) {
 			at = n.next;
 			continue;
 		}
-		const held = await conditionsHold(w, r, n.if);
+		if (isAsk(n)) {
+			// Not asked here (Probar, a simulation): what comes after depends on its answer.
+			if (!w.askAi) return { steps, why, unknown: false, asking: n.ask.question };
+			const got = await w.askAi(r, n.ask, { because, why: [...why] });
+			if (typeof got === 'object') return { steps, why: [...why, got.problem], unknown: true };
+			answers.set(n.ask.into, got);
+			why.push(`la IA contesta «${answerSaid(got)}» a «${n.ask.question}»`);
+			at = n.next;
+			continue;
+		}
+		const held = await conditionsHold(w, r, n.if, answers);
 		why.push(...held.why);
 		if (held.unknown) return { steps, why, unknown: true };
 		at = held.ok ? n.then : n.else;

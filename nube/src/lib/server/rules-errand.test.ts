@@ -92,7 +92,18 @@ mock.module('#lib/server/agenda/agenda.ts', () => ({
 }));
 mock.module('#lib/server/family-settings.ts', () => ({
 	familyPlace: async () => null,
-	openRouterKey: async () => null
+	openRouterKey: async () => (aiAnswer === null ? null : 'k')
+}));
+/** What the family's AI answers a rule's «pregunta» (#710); null, no key. */
+let aiAnswer: unknown = null;
+const prompts: string[] = [];
+mock.module('#lib/server/openrouter.ts', () => ({
+	DEFAULT_MODEL: 'm',
+	guessCost: () => 0,
+	completeJson: async ({ prompt }: { prompt: string }) => {
+		prompts.push(prompt);
+		return { respuesta: aiAnswer, porque: 'x' };
+	}
 }));
 // Where one is (#708): not connected.
 mock.module('#lib/server/owntracks/owntracks.ts', () => ({
@@ -175,6 +186,8 @@ beforeEach(async () => {
 	memories.length = 0;
 	plugAnswer = 'ok';
 	sensorsNow = [];
+	aiAnswer = null;
+	prompts.length = 0;
 	await db.delete(rule);
 });
 
@@ -270,6 +283,69 @@ test('a tree (#710): only the side whose conditions hold, and each of its steps'
 	await checkTimedRules('A');
 	expect(switched).toEqual([]);
 	expect(told.map((t) => t.title)).toEqual(['🔔 No hace falta el termo']);
+});
+
+test('a question to the AI (#710): asked at its time with the rule, its answer deciding', async () => {
+	const base = errand(fromNow(-2));
+	const notice = { to: 'yo' as const, userIds: [], names: [], text: '', level: 'normal' as const };
+	const asking = {
+		...base,
+		said: 'a esta hora pregunta cuántas duchas habrá hoy y si más de 2 enciende el termo',
+		spec: {
+			when: base.spec.when,
+			once: true,
+			nodes: [
+				{
+					id: 'p1',
+					said: '',
+					ask: {
+						question: '¿Cuántas duchas hoy?',
+						returns: 'numero' as const,
+						choices: [],
+						into: 'duchas'
+					},
+					next: 'p2'
+				},
+				{
+					id: 'p2',
+					said: '',
+					if: [
+						{
+							kind: 'respuesta' as const,
+							words: [],
+							negate: false,
+							answer: { name: 'duchas', compare: 'mas_de' as const, value: 2 }
+						}
+					],
+					then: 'p3',
+					else: null
+				},
+				{
+					id: 'p3',
+					said: '',
+					do: { then: 'enchufe' as const, plug: base.spec.plug, notice },
+					next: null
+				}
+			]
+		} satisfies RuleSpec
+	};
+	aiAnswer = 4;
+	const [{ id }] = await db.insert(rule).values(asking).returning({ id: rule.id });
+	await checkTimedRules('A');
+	expect(prompts).toHaveLength(1);
+	expect(prompts[0]).toContain(`Regla: «${asking.said}».`);
+	expect(prompts[0]).toContain('Pregunta: ¿Cuántas duchas hoy?');
+	expect(switched).toEqual([{ id: 'p1', on: true, backAfterS: 3600 }]);
+	expect((await ruleRow(id)).lastWhy).toContain('la IA contesta «4» a «¿Cuántas duchas hoy?»');
+	// Two: not switched. An answer not a number: not switched either.
+	for (const answer of [2, 'muchas']) {
+		aiAnswer = answer;
+		switched.length = 0;
+		await db.delete(rule);
+		await db.insert(rule).values(asking);
+		await checkTimedRules('A');
+		expect(switched).toEqual([]);
+	}
 });
 
 test('a plug that cannot: whom it is for told why, and kept so', async () => {

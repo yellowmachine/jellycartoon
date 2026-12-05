@@ -638,6 +638,79 @@ describe('y si…', () => {
 		expect(sim[1]!.said).toContain('Encendería «Lámpara salón» 30 min');
 	});
 
+	test('a question to the AI (#710): asked with what happened, its answer decides; not in a simulation', async () => {
+		const notice = {
+			to: 'yo' as const,
+			userIds: [],
+			names: [],
+			text: 'Cita médica',
+			level: 'normal' as const
+		};
+		const doctor = ruleOf({
+			when: when({ kind: 'lugar', words: ['casa'], place: 'llega' }),
+			nodes: [
+				{
+					id: 'p1',
+					said: '',
+					ask: {
+						question: '¿Hay que comprar algo?',
+						returns: 'si_no',
+						choices: [],
+						into: 'compra'
+					},
+					next: 'p2'
+				},
+				{
+					id: 'p2',
+					said: '',
+					if: [
+						{
+							kind: 'respuesta',
+							words: [],
+							negate: false,
+							answer: { name: 'compra', compare: 'si', value: null }
+						}
+					],
+					then: 'p3',
+					else: null
+				},
+				{ id: 'p3', said: '', do: { then: 'avisar', notice }, next: null }
+			]
+		});
+		const asked: { because: string; why: string[] }[] = [];
+		const base = worldAt(minutesOf(DAY, '19:00'), []);
+		const yes = {
+			...base,
+			askAi: async (_r: Rule, _a: unknown, known: { because: string; why: string[] }) => (
+				asked.push(known),
+				true
+			)
+		};
+		const out = await walk(yes, doctor, 'has llegado a «Casa»');
+		expect(asked).toEqual([{ because: 'has llegado a «Casa»', why: [] }]);
+		expect(out.steps.map((s) => s.act.notice.text)).toEqual(['Cita médica']);
+		expect(out.steps[0]!.why).toEqual([
+			'la IA contesta «sí» a «¿Hay que comprar algo?»',
+			'la IA ha contestado «sí» a «compra»'
+		]);
+		expect((await walk({ ...base, askAi: async () => false }, doctor)).steps).toEqual([]);
+		// It not answering: unknown, nothing done.
+		const silent = await walk(
+			{ ...base, askAi: async () => ({ problem: 'la IA no ha contestado' }) },
+			doctor
+		);
+		expect(silent).toMatchObject({ steps: [], unknown: true, why: ['la IA no ha contestado'] });
+		// No AI to ask (a simulation): it says it would ask, and stops.
+		expect(await walk(base, doctor)).toMatchObject({ steps: [], asking: '¿Hay que comprar algo?' });
+		const sim = await run([doctor], '19:00', '19:59', {
+			happens: { kind: 'lugar_llega', text: 'Casa' }
+		});
+		expect(sim[0]!.does).toBeNull();
+		expect(sim[0]!.said).toContain(
+			'preguntaría a la IA «¿Hay que comprar algo?» y lo demás depende de lo que conteste'
+		);
+	});
+
 	test('the ready one for the washing (#528): rain soon, not out; dry, hung and then picked up', async () => {
 		const ready = RULE_TEMPLATES.find((t) => t.id === 'ropa-lluvia')!;
 		const rules = ready.rules.map((t) => ruleOf(t.spec));

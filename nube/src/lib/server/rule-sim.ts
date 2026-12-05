@@ -299,7 +299,11 @@ export async function simulate({
 	async function attempt(r: Rule, w: World, minute: number, because: string, chain: number[]) {
 		const out = await walk(w, r);
 		if (!out.steps.length) {
-			missed.set(r.id, { minute, why: [because, ...out.why].join(' pero ') });
+			// A question to the AI (#710) is not asked in a simulation: what follows depends on it.
+			const why = out.asking
+				? `${[because, ...out.why].join(' y ')}; entonces preguntaría a la IA «${out.asking}» y lo demás depende de lo que conteste`
+				: [because, ...out.why].join(' pero ');
+			missed.set(r.id, { minute, why });
 			return;
 		}
 		for (const step of out.steps)

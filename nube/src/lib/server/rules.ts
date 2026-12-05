@@ -96,12 +96,15 @@ import {
 	type RuleSpec,
 	type TranslatedRule,
 	type RuleAct,
+	type RuleAsk,
+	type AskValue,
 	type Deduction,
 	actsOf,
 	actsSaid,
 	conditionsIn,
 	simpleOf,
 	MAX_ACTS,
+	MAX_ASKS,
 	MAX_NODES
 } from '#lib/rules.ts';
 import { askHouse, HouseProblem } from '#lib/server/house.ts';
@@ -350,7 +353,8 @@ Cuándo se mira («when.kind»), solo una:
 Qué hace, en pasos («nodes»), el primero donde empieza; cada uno con un «id» corto («p1», «p2»…) y «kind»:
 - «si»: mira sus condiciones («conditions», todas a la vez, al menos una) y sigue por «yes» si se cumplen o por «no» si no (el «id» de otro paso, o null: nada más).
 - «haz»: hace una cosa («then», con lo suyo) y sigue por «next» (otro paso, o null: ya está).
-La regla de siempre, «si pasa esto, haz aquello», son dos pasos: un «si» con «yes» al «haz» y «no» null; sin condiciones, un «haz» solo. Con «si no…», el «no» del «si» va a otro paso; con «y además…» o «y luego…», el «next» del «haz» va al siguiente; si las dos ramas siguen igual («y en los dos casos, si ya es de noche…»), las dos van al mismo paso. Nunca se vuelve a un paso anterior. Como mucho ${MAX_NODES} pasos y ${MAX_ACTS} «haz». «said», el paso en pocas palabras para leerlo en una lista: en un «si», la condición («si no suena nada en casa»); en un «haz», lo que hace, en presente y en primera persona, hablándole a quien la dijo («sigo con tu música en toda la casa», «te aviso: ya hay algo puesto», «enciendo «Lámpara salón» 30 min»). Lo que un tipo de paso no usa, vacío: en un «haz», «conditions» [] y «yes»/«no» null; en un «si», «next» null, «then» «avisar» con «notice.text» vacío y lo demás vacío.
+- «pregunta»: cuando se llega a él, pregunta a la IA algo que no se puede mirar de otra forma, con lo que se sabe entonces, y sigue por «next»; un «si» después mira su respuesta con la condición «respuesta». Solo si la regla pide juzgar algo («si parece importante», «si es de trabajo», «cuántas personas…»); nunca para lo que ya se puede mirar con una condición. «question», la pregunta tal como se le haría, sola y clara; «returns», lo que contesta: «si_no», «numero» u «opcion» (y entonces sus «choices», de 2 a 6 palabras); «into», un nombre corto para su respuesta («importante», «dias»). Como mucho ${MAX_ASKS} «pregunta» por regla: cada una cuesta una consulta a la IA cada vez que se llega a ella. En los demás pasos, «question» y «into» vacíos, «returns» «ninguno» y «choices» [].
+La regla de siempre, «si pasa esto, haz aquello», son dos pasos: un «si» con «yes» al «haz» y «no» null; sin condiciones, un «haz» solo. Con «si no…», el «no» del «si» va a otro paso; con «y además…» o «y luego…», el «next» del «haz» va al siguiente; si las dos ramas siguen igual («y en los dos casos, si ya es de noche…»), las dos van al mismo paso. Nunca se vuelve a un paso anterior. Como mucho ${MAX_NODES} pasos y ${MAX_ACTS} «haz». «said», el paso en pocas palabras para leerlo en una lista: en un «si», la condición («si no suena nada en casa»); en un «haz», lo que hace, en presente y en primera persona, hablándole a quien la dijo («sigo con tu música en toda la casa», «te aviso: ya hay algo puesto», «enciendo «Lámpara salón» 30 min»). Lo que un tipo de paso no usa, vacío: en un «haz», «conditions» [] y «yes»/«no» null; en un «si», «next» null, «then» «avisar» con «notice.text» vacío y lo demás vacío; en una «pregunta», como en un «si» pero con «next» y sin «conditions», y su «said» la pregunta en pocas palabras («pregunto a la IA si hará falta abrigo»).
 Ejemplo: «cuando llegue a casa, si no suena nada sigue con mi música; si suena algo, avísame; y si ya es de noche, enciende la lámpara media hora» → p1 «si» casa_suena negate (yes p2, no p3); p2 «haz» musica (next p4); p3 «haz» avisar (next p4); p4 «si» de_noche (yes p5, no null); p5 «haz» enchufe (next null).
 
 Qué se puede mirar en un «si» («conditions»), cada una con «negate» para lo contrario:
@@ -365,6 +369,8 @@ Qué se puede mirar en un «si» («conditions»), cada una con «negate» para 
 - «en_lugar»: que quien habla esté ahora en uno de sus sitios (arriba), según su móvil con OwnTracks; «words», el sitio en una o dos palabras («casa», «trabajo»); con «negate» true, que no esté («si no estoy en casa», «si estoy fuera de casa»). Solo de quien habla y en sus reglas: para otra persona («si María está en casa»), para nadie («si no hay nadie en casa») o en las reglas de la casa, «possible» false y en «why_not»: «Las reglas solo saben dónde estás tú: cada uno ve solo dónde está él».
 - «franja»: la hora o el día de la semana de ahora, en «window»: «from» y «to» (HH:MM; «from» null, desde las 00:00; «to» null, hasta las 24:00; puede cruzar la medianoche: «de 10 de la noche a 7» → 22:00 y 07:00) y «days», los días que vale (vacío: todos; «entre semana» → lunes a viernes; «el fin de semana» → sabado y domingo; «los martes» → martes). «Solo entre semana», «después de las 10 de la noche» (from 22:00, to null), «antes de las 8» (from null, to 08:00), «salvo de madrugada» (negate true, de 00:00 a 07:00), «por la mañana» (07:00 a 14:00), «por la tarde» (14:00 a 21:00), «por la noche» a una hora, mejor «de_noche» si es por el sol. En las demás condiciones, {"from": null, "to": null, "days": []}.
 - «de_noche»: que ya sea de noche donde vive la familia, entre la puesta y la salida del sol (cambia con las estaciones): «si ya es de noche», «si ha anochecido»; con «negate» true, «si todavía es de día».
+- «respuesta»: lo que contestó una «pregunta» anterior, en «answer»: «name», su «into»; «compare», «si» (contestó que sí; con «negate» true, que no) para «si_no», «mas_de» o «menos_de» para «numero» (y «value», el número), o «es» para «opcion» (y «value», una de sus «choices»). En las demás condiciones, {"name": "", "compare": "ninguno", "value": ""}.
+Ejemplo con pregunta: «cuando empiece algo en la Agenda, si parece de médicos, avísame en voz alta» → p1 «pregunta» «¿Es una cita médica?» si_no into «medico» (next p2); p2 «si» respuesta {"name": "medico", "compare": "si"} (yes p3, no null); p3 «haz» avisar con «say» true. La IA solo sabe lo que ha pasado (la cita, el ticket, lo dicho) y lo mirado antes en la regla: no le preguntes por lo que no puede saber.
 
 Qué hace un «haz» («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
 «temporizador»: pone un temporizador de la casa que suena en toda la casa al acabar, cuando la regla pide esperar un rato después de lo que pasa («una hora después», «a los 20 minutos», «ponme un temporizador»): «timer.minutes», cuántos minutos; «timer.label», para qué, corto y como se diría al sonar («Sacar las bebidas del congelador»). «notice.text» vacío y «say» false: el temporizador ya suena. Sin temporizador, «timer» {"minutes": 0, "label": ""}.
@@ -687,12 +693,15 @@ function worldOf(
 		meaning,
 		meanings,
 		deduced = [],
-		now = false
+		now = false,
+		asking = false
 	}: {
 		meaning?: World['meaning'];
 		meanings?: World['meanings'];
 		deduced?: readonly Deduced[];
 		now?: boolean;
+		/** Its «pregunta» steps asked of the AI (#710): only when a rule is done, not to try it. */
+		asking?: boolean;
 	} = {}
 ): World {
 	let sounding: Promise<Sounding[] | string> | null = null;
@@ -752,6 +761,15 @@ function worldOf(
 		...(now
 			? {
 					soundingAtHome: () => (sounding ??= soundingIn(familyId)),
+					...(asking
+						? {
+								askAi: async (
+									r: Rule,
+									ask: RuleAsk['ask'],
+									known: { because: string; why: string[] }
+								) => askInRule(await kitchen(r), r, ask, known)
+							}
+						: {}),
 					placesNow: async (r: Rule) => {
 						const places = r.userId ? await owntracks.placesInside(r.userId) : null;
 						return places ?? 'no tienes OwnTracks conectado (Ajustes → OwnTracks)';
@@ -775,11 +793,82 @@ function worldOf(
 }
 
 /** Now: what is due by the clock in its last hour, as a time missed is still told that long after. */
-function worldNow(familyId: string) {
+function worldNow(familyId: string, asking = true) {
 	const today = localDay();
 	const time = localTime();
 	const now = minutesOf(today, time);
-	return worldOf(familyId, { today, time, from: now - LATE_MINUTES + 1, to: now }, { now: true });
+	return worldOf(
+		familyId,
+		{ today, time, from: now - LATE_MINUTES + 1, to: now },
+		{ now: true, asking }
+	);
+}
+
+const ASK_SYSTEM =
+	'Contestas la pregunta de una regla de una familia en el momento en que se cumple, con lo que se sabe entonces. Si no hay forma de saberlo seguro, lo más probable. En «porque», muy corto, por qué.';
+const ASK_TOKENS = 200;
+
+/** The answer's schema, as the step gets it back: yes or no, a number, or one of its choices. */
+const askSchema = (ask: RuleAsk['ask']) => ({
+	type: 'object',
+	additionalProperties: false,
+	required: ['respuesta', 'porque'],
+	properties: {
+		respuesta:
+			ask.returns === 'si_no'
+				? { type: 'boolean' }
+				: ask.returns === 'numero'
+					? { type: 'number' }
+					: { type: 'string', enum: ask.choices },
+		porque: { type: 'string' }
+	}
+});
+
+/**
+ * A rule's «pregunta» asked of the family's AI when it is reached (#710): the rule as it was said,
+ * when, what happened and what is known so far. Without a key, or if it does not answer, why not.
+ */
+async function askInRule(
+	k: Kitchen,
+	r: Rule,
+	ask: RuleAsk['ask'],
+	known: { because: string; why: string[] }
+): Promise<AskValue | { problem: string }> {
+	const apiKey = await openRouterKey(k);
+	if (!apiKey)
+		return { problem: 'sin la clave de OpenRouter de la familia no puedo preguntar a la IA' };
+	const today = localDay();
+	try {
+		const a = await inBackground(() =>
+			completeJson<{ respuesta: AskValue; porque: string }>({
+				apiKey,
+				label: 'Regla: pregunta',
+				system: ASK_SYSTEM,
+				prompt: [
+					`Regla: «${r.said}».`,
+					`Hoy es ${dayName(today, true)}, son las ${localTime()}.`,
+					known.because ? `Lo que ha pasado: ${known.because}.` : '',
+					known.why.length ? `Lo que se sabe: ${known.why.join('; ')}.` : '',
+					`Pregunta: ${ask.question}`
+				]
+					.filter(Boolean)
+					.join('\n'),
+				name: 'answer',
+				schema: askSchema(ask),
+				maxTokens: ASK_TOKENS,
+				timeoutMs: 20_000
+			})
+		);
+		const got = a.respuesta;
+		if (ask.returns === 'si_no' && typeof got === 'boolean') return got;
+		if (ask.returns === 'numero' && typeof got === 'number' && Number.isFinite(got)) return got;
+		if (ask.returns === 'opcion' && typeof got === 'string' && ask.choices.includes(got))
+			return got;
+		return { problem: `la IA no ha contestado a «${ask.question}» como se esperaba` };
+	} catch (error) {
+		console.warn('[reglas] La IA no contesta a una pregunta', { id: r.id, error: String(error) });
+		return { problem: `la IA no ha contestado a «${ask.question}»` };
+	}
 }
 
 /**
@@ -1140,7 +1229,7 @@ async function tryFire(
 		if (chain.length) console.info('[reglas] Cadena cortada', { id: r.id, chain });
 		return false;
 	}
-	const run = await walk(w, r);
+	const run = await walk(w, r, because);
 	const { why, unknown } = run;
 	if (!run.steps.length) {
 		// One day at one time (#557): why not, kept, in case its moment goes by so.
@@ -1432,9 +1521,12 @@ export async function checkTimedRules(familyId: string) {
 export async function tryRule(k: Kitchen, userId: string | null, id: number) {
 	const r = (await listRules(k, userId)).find((r) => r.id === id);
 	if (!r) return null;
-	const w = worldNow(k.familyId);
+	// Its questions to the AI not asked: trying it costs nothing.
+	const w = worldNow(k.familyId, false);
 	const run = await walk(w, r);
 	const doing = run.steps.map((s) => s.act);
+	if (run.asking)
+		return `Ahora ${doing.length ? `${actsSaid(doing, true)} y luego ` : ''}preguntaría a la IA «${run.asking}»${run.why.length ? ` (${run.why.join(' y ')})` : ''}; lo demás depende de lo que conteste (al probar no se le pregunta).`;
 	const { weather } = r.spec.when;
 	// Waiting for the weather: it is part of what has to hold now.
 	if (r.spec.when.kind === 'tiempo' && weather) {
