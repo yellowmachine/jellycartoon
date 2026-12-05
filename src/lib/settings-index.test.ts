@@ -29,6 +29,7 @@ const admin: SettingsShown = {
 	labels: {},
 	cloudKeys: {},
 	shortcuts: [],
+	screensaver: {},
 	houseVoice: {},
 	kids: {},
 	twoFactor: {}

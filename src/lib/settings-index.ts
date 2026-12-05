@@ -23,6 +23,7 @@ export interface SettingsShown {
 	labels: unknown;
 	cloudKeys: unknown;
 	shortcuts: unknown;
+	screensaver: unknown;
 	houseVoice: unknown;
 	kids: unknown;
 	twoFactor: unknown;
@@ -185,6 +186,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
 		words:
 			'accesos directos tele tv web nba league pass crunchyroll deportes dibujos ventana infantil peques',
 		shown: (d) => Boolean(d.shortcuts)
+	},
+	{
+		id: 'salvapantallas',
+		tab: 'casa',
+		title: 'Salvapantallas de la tele',
+		words: 'salvapantallas fotogramas set series peliculas tele tv reposo inactividad',
+		shown: (d) => Boolean(d.screensaver)
 	},
 	{
 		id: 'voz-casa',

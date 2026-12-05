@@ -536,6 +536,26 @@ export const appSetting = pgTable('app_setting', {
 });
 
 /**
+ * The TV view's screensaver (#706): named sets of series and films whose frames pass on it, made in
+ * Ajustes → Casa. Only one is active; with none, there is no screensaver. Ids of series or films
+ * gone are left and skipped.
+ */
+export const screensaverSet = pgTable('screensaver_set', {
+	id: serial('id').primaryKey(),
+	name: text('name').notNull().unique(),
+	seriesIds: integer('series_ids')
+		.array()
+		.notNull()
+		.default(sql`'{}'::integer[]`),
+	movieIds: integer('movie_ids')
+		.array()
+		.notNull()
+		.default(sql`'{}'::integer[]`),
+	active: boolean('active').notNull().default(false),
+	createdAt: timestamp('created_at').notNull().defaultNow()
+});
+
+/**
  * A named list of what Ollama's vision model looks for in episodes (episode-labels.ts), made in
  * Ajustes → Casa: «Animales», «Lugares»… Each labelling uses one.
  */

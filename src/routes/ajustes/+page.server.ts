@@ -1,9 +1,16 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { db } from '#lib/server/db/index.ts';
-import { account as accountTable, user, userSettings } from '#lib/server/db/schema.ts';
+import {
+	account as accountTable,
+	movie,
+	movieTitle,
+	series,
+	user,
+	userSettings
+} from '#lib/server/db/schema.ts';
 import { KID_EMAIL } from '#lib/server/kids.ts';
 import { nube, NUBE_PROVIDER } from '#lib/server/nube-login.ts';
 import { seilideAccount } from '#lib/seilide-account.ts';
@@ -58,6 +65,14 @@ import {
 	setLanguaConfig
 } from '#lib/server/langua.ts';
 import { mpvEnabled } from '#lib/server/cinema/mpv.ts';
+import {
+	activateSet,
+	deleteSet,
+	listSets,
+	saveSet,
+	screensaverOn,
+	setScreensaverOn
+} from '#lib/server/screensaver/sets.ts';
 import {
 	deleteTvShortcut,
 	saveTvShortcut,
@@ -122,6 +137,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url, request }) =>
 	let labels = null;
 	let cloudKeys = null;
 	let shortcuts = null;
+	let screensaver = null;
 	let houseVoiceChoice = null;
 	if (admin) {
 		/** The voice the house says its alarms with, through Snapcast (#241): among Piper's installed ones. */
@@ -145,6 +161,20 @@ export const load: PageServerLoad = async ({ locals, cookies, url, request }) =>
 		/** The TV view's shortcuts (#327): only with the TV view (MPV_SOCKET). */
 		// Sites and the TV view's own (#343), with what each opens and whether it is gone.
 		if (mpvEnabled) shortcuts = await settingsShortcuts(userId);
+		/** The TV view's screensaver (#706): its sets, and what can go in them. */
+		if (mpvEnabled) {
+			const [on, sets, shows, films] = await Promise.all([
+				screensaverOn(),
+				listSets(),
+				db.select({ id: series.id, title: series.title }).from(series).orderBy(asc(series.title)),
+				db
+					.select({ id: movie.id, title: movieTitle })
+					.from(movie)
+					.where(eq(movie.missing, false))
+					.orderBy(asc(movieTitle))
+			]);
+			screensaver = { on, sets, series: shows, movies: films };
+		}
 		/** The cloud's keys for the video API (#253), and the tunnel's name it reaches it by. */
 		const link = await cloudLink();
 		cloudKeys = {
@@ -287,6 +317,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url, request }) =>
 		labels,
 		cloudKeys,
 		shortcuts,
+		screensaver,
 		houseVoice: houseVoiceChoice,
 		/** Children's accounts (#17): only who manages the app creates them. */
 		kids,
@@ -789,6 +820,46 @@ export const actions: Actions = {
 			});
 		}
 		return { saved: 'labelSet' };
+	},
+	/** The TV view's screensaver on or off (#706). */
+	screensaverOn: async ({ request, locals }) => {
+		await requireAdmin(locals.user!.id);
+		await setScreensaverOn((await request.formData()).get('on') === '1');
+		return { saved: 'screensaver' };
+	},
+	/** A set of series and films for it, new or changed. */
+	saveScreensaverSet: async ({ request, locals }) => {
+		await requireAdmin(locals.user!.id);
+		const form = await request.formData();
+		try {
+			await saveSet({
+				id: Number(form.get('id')) || undefined,
+				name: String(form.get('name') ?? ''),
+				seriesIds: form.getAll('series'),
+				movieIds: form.getAll('movie')
+			});
+		} catch (err) {
+			return fail(400, {
+				section: 'screensaver',
+				message: err instanceof Error ? err.message : String(err)
+			});
+		}
+		return { saved: 'screensaver' };
+	},
+	deleteScreensaverSet: async ({ request, locals }) => {
+		await requireAdmin(locals.user!.id);
+		const id = Number((await request.formData()).get('id'));
+		if (!Number.isInteger(id)) return fail(400, { section: 'screensaver', message: 'No válido' });
+		await deleteSet(id);
+		return { saved: 'screensaver' };
+	},
+	/** Only this one passes. */
+	activateScreensaverSet: async ({ request, locals }) => {
+		await requireAdmin(locals.user!.id);
+		const id = Number((await request.formData()).get('id'));
+		if (!Number.isInteger(id)) return fail(400, { section: 'screensaver', message: 'No válido' });
+		await activateSet(id);
+		return { saved: 'screensaver' };
 	},
 	/** Out, with what it saw and its requests. */
 	deleteLabelSet: async ({ request, locals }) => {
