@@ -2,6 +2,7 @@ import { onMount, untrack } from 'svelte';
 import { page } from '$app/state';
 import { shownDeviceName } from './device-name.svelte.ts';
 import type { MusicTrack, QueueSave, SavedQueue } from './music.ts';
+import { dj } from './dj.svelte.ts';
 import { music } from './music-player.svelte.ts';
 import type { PodcastPlaying } from './podcasts.ts';
 import type { RadioStream } from './radio.ts';
@@ -46,6 +47,7 @@ async function restore() {
 	}
 	if (music.current || music.radio || music.podcast || music.listening) return null;
 	music.restore(saved, radio, podcast);
+	if (saved.dj && saved.tracks.length && !radio && !podcast) dj.resume(saved.dj);
 	return saved.updatedAt;
 }
 
@@ -74,7 +76,8 @@ export function keepQueue() {
 			radio: music.radio?.uuid ?? null,
 			podcast: music.podcast?.id ?? null,
 			changedBy: untrack(deviceName),
-			playing: music.playing
+			playing: music.playing,
+			dj: dj.on ? $state.snapshot(dj.options) : null
 		};
 	}
 

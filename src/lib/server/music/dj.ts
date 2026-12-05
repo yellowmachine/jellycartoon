@@ -299,11 +299,23 @@ const snap = {
 export async function startDjOnSnapcast(options: DjOptions, who?: string) {
 	const tracks = await tracksById((await djTracks(options, DJ_BATCH)).map((t) => t.id));
 	if (!tracks.length) throw new Error(djEmpty(options));
+	await djQueueOnSnapcast(options, tracks, { who });
+}
+
+/**
+ * Modo DJ on Snapcast with these songs, from `start` (`startSec` into it): a phone's Modo DJ going
+ * on in the whole house (#700), filling itself and with the DJ from there.
+ */
+export async function djQueueOnSnapcast(
+	options: DjOptions,
+	tracks: Awaited<ReturnType<typeof tracksById>>,
+	{ start, startSec, who }: { start?: number; startSec?: number; who?: string } = {}
+) {
 	// On before the queue: its first song counts too.
 	Object.assign(snap, { options, played: [], entryId: -1, offset: tracks.length });
 	setSnapcastDj(true);
 	try {
-		await queueOnSnapcast(tracks, { replace: true, who });
+		await queueOnSnapcast(tracks, { replace: true, start, startSec, who });
 	} catch (error) {
 		stopDjOnSnapcast();
 		throw error;

@@ -731,8 +731,6 @@ export const userSettings = pgTable('user_settings', {
 	openingQuote: boolean('opening_quote').notNull().default(true),
 	/** An adult's drawing (#157), one of AVATARS (avatars.ts); null, their initial. A child's is in kid_profile. */
 	avatar: text('avatar'),
-	/** Modo DJ in the browser: the DJ's words over the end of a song and the start of the next, not between them. */
-	djMix: boolean('dj_mix').notNull().default(false),
 	/** The month's AI spending in a line under the header (#193), on every page: an adult's choice. */
 	spendLine: boolean('spend_line').notNull().default(false)
 });
@@ -912,6 +910,8 @@ export const musicQueue = pgTable('music_queue', {
 	podcastEpisodeId: integer('podcast_episode_id'),
 	/** Where it was saved from, as it is shown: «la TV», «el móvil», «Tempus». */
 	changedBy: text('changed_by').notNull(),
+	/** The queue is Modo DJ's, as it was started: brought back so (#700). */
+	dj: jsonb('dj').$type<DjOptions>(),
 	/** Set by the app, to the millisecond: closing the player only clears its own save. */
 	updatedAt: timestamp('updated_at', { precision: 3 }).notNull()
 });

@@ -15,8 +15,6 @@ export interface PlaybackSettings {
 	keepHistory: boolean;
 	/** A line from the library on a black screen when the app opens, as Frasier's title cards. */
 	openingQuote: boolean;
-	/** Modo DJ: the DJ speaks over the songs, as on the radio, instead of between them. */
-	djMix: boolean;
 	/** The month's AI spending under the header (#193). */
 	spendLine: boolean;
 }
@@ -32,7 +30,6 @@ export async function getSettings(userId: string): Promise<PlaybackSettings> {
 		theme: isDarkTheme(row?.theme) ? row.theme : DEFAULT_THEME,
 		keepHistory: row?.keepHistory ?? true,
 		openingQuote: row?.openingQuote ?? true,
-		djMix: row?.djMix ?? false,
 		spendLine: row?.spendLine ?? false
 	};
 }

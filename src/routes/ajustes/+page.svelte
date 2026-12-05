@@ -13,7 +13,6 @@
 	} from '#lib/settings-index.ts';
 	import { group } from './styles.ts';
 	import Reproduccion from './Reproduccion.svelte';
-	import ModoDj from './ModoDj.svelte';
 	import GastoIa from './GastoIa.svelte';
 	import LoQueSeGuarda from './LoQueSeGuarda.svelte';
 	import AlAbrir from './AlAbrir.svelte';
@@ -130,11 +129,9 @@
 
 		<AlAbrir {data} {tab} />
 
-		{#if any('reproduccion', 'modo-dj')}<h2 class={group}>Ver y escuchar</h2>{/if}
+		{#if any('reproduccion')}<h2 class={group}>Ver y escuchar</h2>{/if}
 
 		<Reproduccion {data} {form} {tab} />
-
-		<ModoDj {data} {tab} />
 
 		{#if any('langua', 'musica-en-apps')}<h2 class={group}>Con otras apps</h2>{/if}
 

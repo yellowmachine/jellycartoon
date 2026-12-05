@@ -123,6 +123,10 @@ describe('parseQueueSave', () => {
 		expect(parseQueueSave({ ...queue, changedBy: '  ' })).toBeNull();
 		expect(parseQueueSave({ ...queue, radio: 3 })).toBeNull();
 		expect(parseQueueSave(null)).toBeNull();
+		// Modo DJ's queue: its options kept; not well formed, the songs without it.
+		const dj = { artists: [], lang: 'es', every: 3, voice: 'female', mix: true };
+		expect(parseQueueSave({ ...queue, dj })?.dj).toMatchObject({ voice: 'female', mix: true });
+		expect(parseQueueSave({ ...queue, dj: { lang: 'fr' } })).not.toHaveProperty('dj');
 		// #700: whether it was sounding, kept only when said.
 		expect(parseQueueSave({ ...queue, playing: true })?.playing).toBe(true);
 		expect(parseQueueSave({ ...queue, playing: 'sí' })).not.toHaveProperty('playing');
@@ -143,6 +147,10 @@ describe('parseDjOptions', () => {
 			inOrder: false
 		});
 		expect(parseDjOptions({ ...options, voice: 'female' })?.voice).toBe('female');
+		// Over the songs, chosen when started: kept only when so; not a yes or no, refused.
+		expect(parseDjOptions({ ...options, mix: true })?.mix).toBe(true);
+		expect(parseDjOptions({ ...options, mix: false })).not.toHaveProperty('mix');
+		expect(parseDjOptions({ ...options, mix: 'sí' })).toBeNull();
 		expect(parseDjOptions({ ...options, artists: [], lang: 'en' })?.artists).toEqual([]);
 	});
 

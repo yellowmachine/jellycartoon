@@ -853,7 +853,7 @@ function musicHome(k: Kitchen, r: Rule, userId: string, why: string, attempt = 0
 	const body = queue.radio
 		? { action: 'radio', uuid: queue.radio }
 		: queue.trackIds.length
-			? { action: 'play', trackIds: queue.trackIds, start: queue.index, startSec }
+			? { action: 'play', trackIds: queue.trackIds, start: queue.index, startSec, dj: queue.dj }
 			: null;
 	if (!body) {
 		console.info(`[reglas] «${r.understood}»: un podcast no se pone en casa`, { id: r.id });

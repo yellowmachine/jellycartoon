@@ -156,6 +156,12 @@ export interface DjOptions {
 	 */
 	playlist?: DjPlaylist | null;
 	inOrder?: boolean;
+	/**
+	 * The DJ over the end of a song and the start of the next, as on the radio, instead of between
+	 * them; chosen when it is started, as its voice (it used to be a setting). Only in the browser:
+	 * on Snapcast it speaks between them.
+	 */
+	mix?: boolean;
 }
 
 /** A playlist as Modo DJ keeps it: its id, and its name for the DJ to say. */
@@ -229,10 +235,18 @@ export function parseDjOptions(body: unknown): DjOptions | null {
 	)
 		return null;
 	if (!isDjVoice(voice)) return null;
-	const { playlist = null, inOrder = false } = body as Record<string, unknown>;
+	const { playlist = null, inOrder = false, mix = false } = body as Record<string, unknown>;
 	if (playlist !== null && !isDjPlaylist(playlist)) return null;
-	if (typeof inOrder !== 'boolean') return null;
-	return { artists: artists as string[], lang, every: every as number, voice, playlist, inOrder };
+	if (typeof inOrder !== 'boolean' || typeof mix !== 'boolean') return null;
+	return {
+		artists: artists as string[],
+		lang,
+		every: every as number,
+		voice,
+		playlist,
+		inOrder,
+		...(mix ? { mix } : {})
+	};
 }
 
 /** A Snapcast client: a speaker somewhere in the house. */
@@ -397,6 +411,8 @@ export interface QueueSave {
 	changedBy: string;
 	/** Sounding when saved, not paused (#700); unset from players before it. */
 	playing?: boolean;
+	/** The queue is Modo DJ's, as it was started: it goes on so when brought back or taken home. */
+	dj?: DjOptions | null;
 }
 
 /** The saved queue, as the page gets it back: the tracks that are still there. */
@@ -419,6 +435,8 @@ export function parseQueueSave(body: unknown): QueueSave | null {
 	if (podcast !== null && !Number.isInteger(podcast)) return null;
 	if (!trackIds.length && radio === null && podcast === null) return null;
 	if (typeof changedBy !== 'string' || !changedBy.trim()) return null;
+	// One not well formed is left out: the songs go on, without the DJ.
+	const dj = b.dj == null ? null : parseDjOptions(b.dj);
 	return {
 		trackIds,
 		index: trackIds.length ? Math.min(Math.max(index as number, 0), trackIds.length - 1) : 0,
@@ -429,7 +447,8 @@ export function parseQueueSave(body: unknown): QueueSave | null {
 		radio,
 		podcast: podcast as number | null,
 		changedBy: changedBy.trim().slice(0, 50),
-		...(typeof b.playing === 'boolean' ? { playing: b.playing } : {})
+		...(typeof b.playing === 'boolean' ? { playing: b.playing } : {}),
+		...(dj ? { dj } : {})
 	};
 }
 
