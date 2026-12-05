@@ -41,6 +41,7 @@ export const KEYWORDS = new Set([
 	'not',
 	'and',
 	'ask',
+	'supervised',
 	'true',
 	'false',
 	'nil'

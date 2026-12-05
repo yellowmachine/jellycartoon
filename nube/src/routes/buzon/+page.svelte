@@ -3,6 +3,9 @@
 	import { enhance } from '$app/forms';
 	import GastoPropuesto from '#lib/components/GastoPropuesto.svelte';
 	import { field, primary, secondary, section } from '#lib/styles.ts';
+	import { actSaid } from '#lib/rules.ts';
+
+	const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 	import type { PageProps } from './$types';
 
 	/**
@@ -106,6 +109,33 @@
 							{#if n.proposal?.type === 'gasto'}
 								{@const waiting = data.expenses.find((x) => x.id === n.id)}
 								{#if waiting}<GastoPropuesto {waiting} today={data.today} />{/if}
+							{:else if n.proposal?.type === 'plan'}
+								<!-- What a rule wants to do only with a yes (#711): all or none, while in time. -->
+								{@const p = n.proposal}
+								{@const late = Date.parse(p.until) < Date.now()}
+								<ul class="mt-1 list-disc pl-5 text-sm text-zinc-300">
+									{#each p.steps as step, i (i)}
+										<li>{capital(actSaid(step.act, true))}</li>
+									{/each}
+								</ul>
+								<p class="text-xs text-zinc-500">
+									{capital(p.because)}.
+									{late
+										? 'Ha caducado.'
+										: `Vale hasta las ${new Date(p.until).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.`}
+								</p>
+								{#if !late}
+									<form method="post" action="?/plan" use:enhance class="mt-1 flex gap-2">
+										<input type="hidden" name="id" value={n.id} />
+										<button name="yes" value="true" class={primary}
+											>{p.steps.length > 1 ? 'Hazlo todo' : 'Hazlo'}</button
+										>
+										<button name="yes" value="false" class={secondary}>No</button>
+									</form>
+								{/if}
+								{#if form && 'proposalId' in form && form.proposalId === n.id}
+									<p class="text-sm text-red-400">{form.proposalProblem}</p>
+								{/if}
 							{:else if n.proposal}
 								{@const p = n.proposal}
 								<p class="text-xs text-zinc-500">

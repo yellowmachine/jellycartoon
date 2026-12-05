@@ -342,9 +342,17 @@ export function actSaid(
 	return would ? 'avisaría' : 'avisará';
 }
 
+/** As `actSaid`, and if it needs a yes (#711), said so: «encendería «Termo» 1 hora si lo apruebas». */
+export const actWithYes = (
+	act: Parameters<typeof actSaid>[0] & { supervised?: boolean },
+	would: boolean
+) => `${actSaid(act, would)}${act.supervised ? ' si lo apruebas' : ''}`;
+
 /** Several, «avisaría y encendería «Lámpara» 30 min». */
-export const actsSaid = (acts: Parameters<typeof actSaid>[0][], would: boolean) =>
-	acts.map((a) => actSaid(a, would)).join(' y ');
+export const actsSaid = (
+	acts: (Parameters<typeof actSaid>[0] & { supervised?: boolean })[],
+	would: boolean
+) => acts.map((a) => actWithYes(a, would)).join(' y ');
 
 /**
  * What one step of a rule does (#710): what a whole rule did before, one action: tell (`notice`),
@@ -364,6 +372,11 @@ export interface RuleAct {
 	 * and it is not the quiet hours (an urgent one, even then). Unset: the house's.
 	 */
 	say?: boolean;
+	/**
+	 * Only with its person's yes (#711, Pizca's `supervised`): not done when reached, but offered
+	 * in their Buzón with the others of that time, all done or none. Unset: done (`autonomous`).
+	 */
+	supervised?: boolean;
 }
 
 /**
@@ -519,7 +532,8 @@ export function treeLines(spec: RuleSpec): { depth: number; text: string }[] {
 			const n = byId.get(id);
 			if (!n) return;
 			if (isDo(n)) {
-				lines.push({ depth, text: `→ ${capitalized(n.said)}` });
+				// One that needs a yes (#711), marked: ✋.
+				lines.push({ depth, text: `→ ${n.do.supervised ? '✋ ' : ''}${capitalized(n.said)}` });
 				id = n.next;
 				continue;
 			}
@@ -688,6 +702,8 @@ export interface TranslatedAct {
 	expense?: { amount: number; store: string; category: string };
 	notice: { to: string; people: string[]; text: string; level: string };
 	say: boolean;
+	/** Pizca's `supervised` (#711): only with its person's yes. The JSON has none. */
+	supervised?: boolean;
 }
 
 /**
@@ -892,7 +908,8 @@ function actOf(t: TranslatedAct, ctx: SpecContext): Checked<RuleAct> {
 		say:
 			then === 'temporizador' || then === 'enchufe' || then === 'gasto' || then === 'musica'
 				? false
-				: t.say === true
+				: t.say === true,
+		...(t.supervised === true ? { supervised: true } : {})
 	};
 }
 

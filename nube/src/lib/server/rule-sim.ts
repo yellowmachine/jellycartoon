@@ -188,7 +188,7 @@ export interface Outcome {
 	/** `HH:MM` it would do it, or holds at; null, it does not wait for the clock. */
 	at: string | null;
 	/** What it would do: tell, keep a fact; null, nothing. */
-	does: 'avisa' | 'deduce' | 'temporizador' | 'enchufe' | 'gasto' | 'musica' | null;
+	does: 'avisa' | 'deduce' | 'temporizador' | 'enchufe' | 'gasto' | 'musica' | 'propone' | null;
 	said: string;
 }
 
@@ -306,8 +306,23 @@ export async function simulate({
 			missed.set(r.id, { minute, why });
 			return;
 		}
+		const offered = out.steps.filter((s) => s.act.supervised);
 		for (const step of out.steps)
-			await doStep(r, step.act, w, minute, [because, ...step.why].join(' y '), chain);
+			if (!step.act.supervised)
+				await doStep(r, step.act, w, minute, [because, ...step.why].join(' y '), chain);
+		// Those that need a yes (#711): offered, not done, so nothing follows from them.
+		if (offered.length) {
+			done.add(r.id);
+			said(
+				r,
+				minute,
+				'propone',
+				`Te propondría ${actsSaid(
+					offered.map((s) => ({ ...s.act, supervised: false })),
+					true
+				)}, y lo haría si lo apruebas. Porque ${[because, ...offered[0]!.why].join(' y ')}.`
+			);
+		}
 	}
 
 	async function doStep(

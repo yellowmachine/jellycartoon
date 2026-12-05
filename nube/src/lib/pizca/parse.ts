@@ -225,8 +225,11 @@ class Parser {
 			this.skipNl();
 			if (this.is('eof')) this.fail(`missing \`${until[0]}\``);
 			if (until.includes(String(this.tok.v)) && (this.is('ident') || this.is('punct'))) return out;
-			const s = this.stmt(top);
-			if (s) out.push(s);
+			if (this.word('supervised')) out.push(...this.supervisedBlock());
+			else {
+				const s = this.stmt(top);
+				if (s) out.push(s);
+			}
 			if (!this.is('nl') && !this.is('punct', ';') && !until.includes(String(this.tok.v)))
 				this.fail(`expected the end of the line, found ${said(this.tok)}`);
 		}
@@ -276,6 +279,28 @@ class Parser {
 			return this.actStmt(then as RuleAct['then'], this.args(true), t);
 		}
 		this.fail(`unexpected ${said(t)}`);
+	}
+
+	/**
+	 * `supervised do … end` (#711): its actions only with the person's yes, offered together. Only
+	 * actions inside: what it looks at or asks goes before it.
+	 */
+	private supervisedBlock(): Stmt[] {
+		const t = this.eat('ident');
+		let body: Stmt[];
+		if (this.is('punct', '{')) {
+			this.i++;
+			body = this.body(['}'], false);
+			this.eat('punct', '}');
+		} else {
+			this.eat('ident', 'do', 'expected `do` or `{` after `supervised`');
+			body = this.body(['end'], false);
+			this.eat('ident', 'end', 'missing `end` of `supervised`');
+		}
+		if (!body.length) this.fail('`supervised` needs an action inside', t);
+		if (body.some((s) => s.k !== 'do'))
+			this.fail('`supervised` holds only actions: an `if` or an `ask` goes outside it', t);
+		return body.map((s) => (s.k === 'do' ? { ...s, act: { ...s.act, supervised: true } } : s));
 	}
 
 	private ifStmt(): Stmt {

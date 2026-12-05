@@ -67,6 +67,14 @@ export const RULE_CASES: { name: string; said: string; possible?: false }[] = [
 		said: 'cuando marque como hecha una cita de peluquería, mete 15 euros en gastos'
 	},
 	{
+		name: 'con permiso',
+		said: 'cuando acabe la lavadora avísame, y pregúntame antes de encender el termo una hora'
+	},
+	{
+		name: 'propónmelo',
+		said: 'cada día a las 6, si en casa hay menos de 15 grados, propónme encender el termo media hora'
+	},
+	{
 		name: 'otra persona en un sitio',
 		said: 'si María está en casa, enciende la lámpara',
 		possible: false

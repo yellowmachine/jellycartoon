@@ -176,8 +176,15 @@ export function actOf(a: RuleAct, said: string): string {
 function lines(stmts: Stmt[], depth: number): string[] {
 	const pad = '  '.repeat(depth);
 	const out: string[] = [];
-	for (const s of stmts) {
-		if (s.k === 'do') out.push(pad + actOf(s.act, s.said));
+	for (const [i, s] of stmts.entries()) {
+		// Those that need a yes (#711), together in one `supervised` block.
+		if (s.k === 'do' && s.act.supervised) {
+			const before = stmts[i - 1];
+			if (!(before?.k === 'do' && before.act.supervised)) out.push(`${pad}supervised do`);
+			out.push(`${pad}  ${actOf(s.act, s.said)}`);
+			const after = stmts[i + 1];
+			if (!(after?.k === 'do' && after.act.supervised)) out.push(`${pad}end`);
+		} else if (s.k === 'do') out.push(pad + actOf(s.act, s.said));
 		else if (s.k === 'ask') {
 			const args = [quote(s.ask.question), `as: :${valueOut('returns', s.ask.returns)}`];
 			if (s.ask.choices.length) args.push(`choices: ${valueOf(s.ask.choices)}`);

@@ -61,7 +61,8 @@
 		temporizador: '⏲️',
 		enchufe: '🔌',
 		gasto: '💶',
-		musica: '🎵'
+		musica: '🎵',
+		propone: '✋'
 	} as const;
 	let simulating = $state(false);
 	/** While the AI understands one that is saved: the snail, as when Gastos reads a ticket. */

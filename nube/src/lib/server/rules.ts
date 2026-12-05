@@ -4,7 +4,8 @@ import { OWN_WORDS } from 'comun/own-words.ts';
 import { PIZCA_SYSTEM } from '#lib/server/rule-prompt.ts';
 import { askPizca } from '#lib/pizca/ask.ts';
 import { translatedOf } from '#lib/pizca/translated.ts';
-import { rule } from '#lib/server/db/schema.ts';
+import { inbox, rule } from '#lib/server/db/schema.ts';
+import { answerProposal, listInbox } from '#lib/server/inbox-store.ts';
 import {
 	agendaBetween,
 	agendaPeople,
@@ -64,7 +65,9 @@ import {
 	type Rule,
 	type Trip,
 	type World,
+	type PathCheck,
 	type Step,
+	conditionsHold,
 	walk
 } from '#lib/server/rule-check.ts';
 import {
@@ -850,7 +853,7 @@ async function fire(
 	r: Rule,
 	key: string,
 	because: string,
-	run: { steps: Step[]; why: string[] },
+	run: { steps: Step[]; why: string[]; path: PathCheck[] },
 	chain: number[],
 	done?: DoneEvent
 ) {
@@ -874,9 +877,92 @@ async function fire(
 			.returning({ id: rule.id })
 	);
 	if (!claimed) return false;
+	const offered: Step[] = [];
 	for (const step of run.steps)
-		await doStep(k, r, step.act, key, [because, ...step.why].join(' y '), chain, done);
+		if (step.act.supervised) offered.push(step);
+		else await doStep(k, r, step.act, key, [because, ...step.why].join(' y '), chain, done);
+	// Those that need a yes (#711): offered together, all or none.
+	if (offered.length) await proposePlan(k, r, offered, run.path, because);
 	return true;
+}
+
+/** An offered plan waits this long for its yes: «enciende la luz porque has llegado», 3 h later, is no longer it. */
+const PLAN_MS = 3 * 3_600_000;
+
+/**
+ * A rule's steps that need a yes (#711), into its person's Buzón (a house's: everyone with an
+ * account) and their phones, with why and until when.
+ */
+async function proposePlan(k: Kitchen, r: Rule, steps: Step[], path: PathCheck[], because: string) {
+	const to = r.userId ? [r.userId] : await familyAccounts(k);
+	const until = new Date(Date.now() + PLAN_MS);
+	const acts = steps.map((s) => s.act);
+	await tell(k.familyId, to, {
+		kind: 'propuesta',
+		title: `✋ ${capital(actsSaid(acts, true).replaceAll(' si lo apruebas', ''))}`,
+		body: `¿Lo hago? Por tu regla «${r.understood}».`,
+		tag: `plan-${r.id}-${until.getTime()}`,
+		url: '/buzon',
+		ttl: PLAN_MS / 1000,
+		proposal: {
+			type: 'plan',
+			ruleId: r.id,
+			steps: steps.map((s) => ({ act: s.act, why: [because, ...s.why].join(' y ') })),
+			path,
+			because,
+			until: until.toISOString()
+		}
+	});
+	console.info(`[reglas] «${r.understood}»: propuesto, a la espera: ${because}`, { id: r.id });
+}
+
+/**
+ * An offered plan answered (#711): with a no, only marked so; with a yes, if it is still in time,
+ * its rule still there and what it went through still holds as it did, each of its steps done, in
+ * order. Why not, if not: it is then marked answered, not offered again.
+ */
+export async function answerPlan(k: Kitchen, userId: string, id: number, yes: boolean) {
+	const waiting = (await listInbox(k, userId)).find((n) => n.id === id)?.proposal;
+	if (waiting?.type !== 'plan') return { problem: 'Ya no está en tu Buzón.' };
+	if (!yes) {
+		await answerProposal(k, userId, id, false);
+		return null;
+	}
+	const late = Date.parse(waiting.until) < Date.now();
+	const r = late ? undefined : (await listRules(k, userId)).find((x) => x.id === waiting.ruleId);
+	let problem = late
+		? 'Ha caducado: ya no vale.'
+		: // Paused is fine: a rule for once pauses as it fires; the yes is the person's own.
+			!r
+			? 'Su regla ya no está.'
+			: null;
+	if (r && !problem) {
+		const w = worldNow(k.familyId, false);
+		for (const check of waiting.path) {
+			// What an earlier question to the AI got cannot be looked at again: as it was.
+			const again = check.conditions.filter((c) => c.kind !== 'respuesta');
+			if (!again.length) continue;
+			const held = await conditionsHold(w, r, again);
+			if (held.unknown) problem = `ahora no se puede comprobar: ${held.why.join(' y ')}`;
+			else if (held.ok !== check.ok) problem = `ya no es así: ${held.why.join(' y ')}`;
+			if (problem) break;
+		}
+		if (problem) problem = `No lo hago: ${problem}.`;
+	}
+	if (problem || !r) {
+		await k.run((tx) =>
+			tx
+				.update(inbox)
+				.set({ proposal: null, readAt: new Date(), title: `✗ ${problem}` })
+				.where(and(eq(inbox.familyId, k.familyId), eq(inbox.userId, userId), eq(inbox.id, id)))
+		);
+		return { problem: problem ?? 'No se puede.' };
+	}
+	await answerProposal(k, userId, id, true);
+	const rk = await kitchenFor(k.familyId, r.userId);
+	for (const step of waiting.steps)
+		await doStep(rk, r, step.act, `plan-${id}`, `${step.why} y lo has aprobado`, []);
+	return null;
 }
 
 /** One step done (#710): its action, with why. */

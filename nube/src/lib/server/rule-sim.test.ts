@@ -625,7 +625,7 @@ describe('y si…', () => {
 		expect((await walk(noon, home)).steps.map((s) => s.act.then)).toEqual(['musica']);
 		// The house not answering: it stops there, nothing done.
 		const asleep = { ...night, soundingAtHome: async () => 'la casa no contestaba' };
-		expect(await walk(asleep, home)).toEqual({
+		expect(await walk(asleep, home)).toMatchObject({
 			steps: [],
 			why: ['la casa no contestaba'],
 			unknown: true

@@ -57,7 +57,8 @@ const actOf = (a: RuleAct) => ({
 		text: a.notice.text,
 		level: a.notice.level
 	},
-	say: a.say ?? false
+	say: a.say ?? false,
+	...(a.supervised ? { supervised: true } : {})
 });
 
 const NO_ACT = actOf({

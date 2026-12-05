@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { addEvent, familyPeople } from '#lib/server/agenda/agenda.ts';
-import { saveRule, translateRule } from '#lib/server/rules.ts';
+import { answerPlan, saveRule, translateRule } from '#lib/server/rules.ts';
 import { answerExpense, waitingExpenses } from '#lib/server/expense-proposals.ts';
 import { kitchenOf, today } from '#lib/server/fridge.ts';
 import { leaveMessage, MAX_MESSAGE } from '#lib/server/inbox.ts';
@@ -65,7 +65,7 @@ export const actions: Actions = {
 		const userId = locals.user!.id;
 		const k = await kitchenOf(userId);
 		const waiting = (await listInbox(k, userId)).find((n) => n.id === id)?.proposal;
-		if (!waiting || waiting.type === 'gasto') return;
+		if (!waiting || waiting.type === 'gasto' || waiting.type === 'plan') return;
 		// A rule: understood first; if it cannot be, it stays offered, with why.
 		if (kept && waiting.type === 'regla') {
 			const made = await translateRule(k, waiting.said, locals.user!.name);
@@ -73,7 +73,7 @@ export const actions: Actions = {
 			await saveRule(k, userId, waiting.said, made.understood, made.spec);
 		}
 		const offered = await answerProposal(k, userId, id, kept);
-		if (!offered || !kept || offered.type === 'gasto') return;
+		if (!offered || !kept || offered.type === 'gasto' || offered.type === 'plan') return;
 		if (offered.type === 'cita')
 			await addEvent(k, {
 				title: offered.title,
@@ -94,6 +94,20 @@ export const actions: Actions = {
 				{ untilDay: offered.untilDay },
 				{ source: 'telegram', ruleId: null, because: offered.because, chain: [] }
 			);
+	},
+	/** What a rule wants to do only with a yes (#711): «Hazlo todo», or «No». */
+	plan: async ({ request, locals }) => {
+		const form = await request.formData();
+		const id = idOf(form);
+		if (id === null) return;
+		const userId = locals.user!.id;
+		const answer = await answerPlan(
+			await kitchenOf(userId),
+			userId,
+			id,
+			form.get('yes') === 'true'
+		);
+		if (answer) return fail(400, { proposalProblem: answer.problem, proposalId: id });
 	},
 	/** An expense proposed (#600): «Añadir a Dinero», or «No». */
 	gasto: async ({ request, locals }) =>

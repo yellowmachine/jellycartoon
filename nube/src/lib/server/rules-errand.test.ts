@@ -5,8 +5,9 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq } from 'drizzle-orm';
 import { localDay, localTime } from 'comun/agenda.ts';
 import * as schema from './db/schema.ts';
-import { family, rule, user } from './db/schema.ts';
+import { family, inbox, rule, user } from './db/schema.ts';
 import type { Kitchen } from './fridge.ts';
+import type { Notice, PlanProposal } from './inbox-store.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import { minutesOf, momentOf } from './rule-check.ts';
 import { testKitchens } from './test-kitchens.ts';
@@ -67,12 +68,15 @@ mock.module('#lib/server/plugs/sensors.ts', () => ({
 }));
 /** In the Buzón only, without the phone (#557, phase 3). */
 const kept: { to: string[]; title: string; body: string }[] = [];
+/** What a rule offered to do only with a yes (#711), as `tell` got it. */
+const offered: { to: string[]; notice: Notice }[] = [];
 mock.module('#lib/server/inbox.ts', () => ({
 	keepQuietly: async (_f: string, to: string[], n: { title: string; body: string }) => {
 		kept.push({ to, title: n.title, body: n.body });
 	},
-	tell: async (_f: string, to: string[], n: { title: string; body: string; url: string }) => {
+	tell: async (_f: string, to: string[], n: Notice) => {
 		told.push({ to, title: n.title, body: n.body, url: n.url });
+		if (n.proposal) offered.push({ to, notice: n });
 	}
 }));
 mock.module('#lib/server/fridge.ts', () => ({
@@ -142,7 +146,8 @@ mock.module('#lib/server/voice/settings.ts', () => ({
 	voiceSettings: async () => ({ model: 'm', quiet: null })
 }));
 
-const { checkTimedRules, listErrands, moveErrand } = await import('./rules.ts');
+const { answerPlan, checkTimedRules, listErrands, moveErrand } = await import('./rules.ts');
+const { keepInInbox, listInbox } = await import('./inbox-store.ts');
 
 /** `minutes` from now on the wall's clock (negative, ago): its day and time. */
 const fromNow = (minutes: number) => momentOf(minutesOf(localDay(), localTime()) + minutes);
@@ -188,6 +193,7 @@ beforeEach(async () => {
 	sensorsNow = [];
 	aiAnswer = null;
 	prompts.length = 0;
+	offered.length = 0;
 	await db.delete(rule);
 });
 
@@ -346,6 +352,123 @@ test('a question to the AI (#710): asked at its time with the rule, its answer d
 		await checkTimedRules('A');
 		expect(switched).toEqual([]);
 	}
+});
+
+test('`supervised` (#711): done only with a yes, while in time and if what it went through still holds', async () => {
+	// «A esta hora, si en casa hay menos de 15 °C, avísame, y propónme encender el termo una hora».
+	const fresh = () => [
+		{ id: 's1', name: 'Salón', home: true, tempC: 13, at: new Date().toISOString() }
+	];
+	sensorsNow = fresh();
+	const base = errand(fromNow(-2));
+	const notice = (text: string) => ({
+		to: 'yo' as const,
+		userIds: [],
+		names: [],
+		text,
+		level: 'normal' as const
+	});
+	const asked = {
+		...base,
+		spec: {
+			when: base.spec.when,
+			once: true,
+			nodes: [
+				{
+					id: 'p1',
+					said: '',
+					if: [
+						{
+							kind: 'temperatura' as const,
+							words: [],
+							negate: false,
+							temperature: { sensorId: null, name: null, below: true, degrees: 15 }
+						}
+					],
+					then: 'p2',
+					else: null
+				},
+				{
+					id: 'p2',
+					said: '',
+					do: { then: 'avisar' as const, notice: notice('Hace frío'), say: false },
+					next: 'p3'
+				},
+				{
+					id: 'p3',
+					said: '',
+					do: {
+						then: 'enchufe' as const,
+						plug: base.spec.plug,
+						notice: notice(''),
+						supervised: true
+					},
+					next: null
+				}
+			]
+		} satisfies RuleSpec
+	};
+	const offer = async () => {
+		await db.delete(rule);
+		offered.length = 0;
+		switched.length = 0;
+		await db.insert(rule).values(asked);
+		await checkTimedRules('A');
+		expect(offered).toHaveLength(1);
+		// Kept as `tell` would have (it is faked here), and its id.
+		await keepInInbox(wholeFamily('A'), ['ana'], offered[0]!.notice);
+		const items = await listInbox(kitchen('A', 'ana'), 'ana');
+		return items.find((n) => n.proposal?.type === 'plan')!;
+	};
+
+	// Reached: the notice at once; the plug only offered.
+	let item = await offer();
+	expect(told.map((t) => t.title)).toContain('🔔 Hace frío');
+	expect(switched).toEqual([]);
+	expect(offered[0]!.notice.title).toBe('✋ Encendería «Termo» 1 hora');
+	expect(item.proposal).toMatchObject({
+		type: 'plan',
+		steps: [{ act: { then: 'enchufe', supervised: true } }],
+		path: [{ ok: true }]
+	});
+	// Yes: done, and marked so.
+	expect(await answerPlan(kitchen('A', 'ana'), 'ana', item.id, true)).toBeNull();
+	expect(switched).toEqual([{ id: 'p1', on: true, backAfterS: 3600 }]);
+	const after = (await listInbox(kitchen('A', 'ana'), 'ana')).find((n) => n.id === item.id)!;
+	expect(after).toMatchObject({ title: '✓ Hecho', proposal: null });
+	// Not twice.
+	expect(await answerPlan(kitchen('A', 'ana'), 'ana', item.id, true)).toEqual({
+		problem: 'Ya no está en tu Buzón.'
+	});
+
+	// No: nothing done.
+	item = await offer();
+	expect(await answerPlan(kitchen('A', 'ana'), 'ana', item.id, false)).toBeNull();
+	expect(switched).toEqual([]);
+
+	// Warm by now: what it went through no longer holds, so not done, and said why.
+	item = await offer();
+	sensorsNow = [{ ...fresh()[0]!, tempC: 20 }];
+	const warm = await answerPlan(kitchen('A', 'ana'), 'ana', item.id, true);
+	expect(warm?.problem).toStartWith('No lo hago: ya no es así: en casa hay 20 °C');
+	expect(switched).toEqual([]);
+
+	// Too late: not done.
+	sensorsNow = fresh();
+	item = await offer();
+	await db
+		.update(inbox)
+		.set({
+			proposal: {
+				...(item.proposal as PlanProposal),
+				until: new Date(Date.now() - 1000).toISOString()
+			}
+		})
+		.where(eq(inbox.id, item.id));
+	expect(await answerPlan(kitchen('A', 'ana'), 'ana', item.id, true)).toEqual({
+		problem: 'Ha caducado: ya no vale.'
+	});
+	expect(switched).toEqual([]);
 });
 
 test('a plug that cannot: whom it is for told why, and kept so', async () => {

@@ -395,10 +395,13 @@ test("the prompt's own examples (#711, phase 1) are Pizca, and rules", async () 
 	const { readRule } = await import('./parse.ts');
 	const prompt = PIZCA_SYSTEM('2026-12-05', '10:00', ['Ana'], 'Quien habla es Ana.', [], [], []);
 	const examples = [...prompt.matchAll(/→\n(rule[\s\S]*?\nend)/g)].map((m) => m[1]!);
-	expect(examples).toHaveLength(2);
+	expect(examples).toHaveLength(3);
 	for (const text of examples) {
 		const made = specOf(translatedOf(readRule(text)), () => null, {
-			plugs: [{ id: 'p1', name: 'Lámpara salón' }]
+			plugs: [
+				{ id: 'p1', name: 'Lámpara salón' },
+				{ id: 'p2', name: 'Termo' }
+			]
 		});
 		expect(made).toHaveProperty('spec');
 	}
@@ -425,4 +428,36 @@ test('asked of the AI (#711): what is not Pizca, asked again with where and why;
 		why: 'line 1, column 9: unexpected character `P`',
 		attempts: 3
 	});
+});
+
+test('`supervised` (#711, phase 2): its actions need a yes; written together, read back the same', async () => {
+	const text = `rule do
+  on plug("lavadora", cycle: :ends)
+  notify("Ha acabado")
+  supervised do
+    switch_plug(plug_id: "p2", name: "Termo", on: true, minutes: 60)
+    notify("Termo encendido")
+  end
+end
+`;
+	const read = parseRule(text);
+	expect(read.nodes.map((n) => (isDo(n) ? !!n.do.supervised : null))).toEqual([false, true, true]);
+	expect(printRule({ when: read.when, nodes: read.nodes, once: false })).toBe(text);
+	const { treeLines } = await import('#lib/rules.ts');
+	expect(
+		treeLines({
+			when: read.when,
+			once: false,
+			nodes: read.nodes.map((n, i) => ({ ...n, said: `paso ${i + 1}` }))
+		}).map((l) => l.text)
+	).toEqual(['→ Paso 1', '→ ✋ Paso 2', '→ ✋ Paso 3']);
+	// Braces too; only actions inside.
+	expect(
+		parseRule(text.replace('supervised do', 'supervised {').replace('  end\nend', '  }\nend'))
+	).toEqual(read);
+	expect(() =>
+		parseRule(
+			text.replace('    notify("Termo encendido")', '    if night\n      notify("x")\n    end')
+		)
+	).toThrow('`supervised` holds only actions: an `if` or an `ask` goes outside it');
 });

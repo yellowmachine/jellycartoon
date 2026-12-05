@@ -511,6 +511,12 @@ export async function conditionsHold(
 }
 
 /** A step a rule would do now (#710): its action, and why, the conditions it came through. */
+/** A «si» a rule went through (#711), and whether its conditions held then. */
+export interface PathCheck {
+	conditions: Condition[];
+	ok: boolean;
+}
+
 export interface Step {
 	act: RuleAct;
 	why: string[];
@@ -528,12 +534,20 @@ export async function walk(
 	w: World,
 	r: Rule,
 	because = ''
-): Promise<{ steps: Step[]; why: string[]; unknown: boolean; asking?: string }> {
+): Promise<{
+	steps: Step[];
+	why: string[];
+	unknown: boolean;
+	asking?: string;
+	/** Each «si» it went through, with what its conditions gave: to look again later (#711). */
+	path: PathCheck[];
+}> {
 	const nodes = nodesOf(r.spec);
 	const byId = new Map(nodes.map((n) => [n.id, n]));
 	const steps: Step[] = [];
 	const why: string[] = [];
 	const answers = new Map<string, AskValue>();
+	const path: PathCheck[] = [];
 	let at: string | null = nodes[0]?.id ?? null;
 	for (let guard = 0; at && guard < nodes.length; guard++) {
 		const n = byId.get(at);
@@ -545,9 +559,10 @@ export async function walk(
 		}
 		if (isAsk(n)) {
 			// Not asked here (Probar, a simulation): what comes after depends on its answer.
-			if (!w.askAi) return { steps, why, unknown: false, asking: n.ask.question };
+			if (!w.askAi) return { steps, why, unknown: false, asking: n.ask.question, path };
 			const got = await w.askAi(r, n.ask, { because, why: [...why] });
-			if (typeof got === 'object') return { steps, why: [...why, got.problem], unknown: true };
+			if (typeof got === 'object')
+				return { steps, why: [...why, got.problem], unknown: true, path };
 			answers.set(n.ask.into, got);
 			why.push(`la IA contesta «${answerSaid(got)}» a «${n.ask.question}»`);
 			at = n.next;
@@ -555,10 +570,11 @@ export async function walk(
 		}
 		const held = await conditionsHold(w, r, n.if, answers);
 		why.push(...held.why);
-		if (held.unknown) return { steps, why, unknown: true };
+		if (held.unknown) return { steps, why, unknown: true, path };
+		path.push({ conditions: n.if, ok: held.ok });
 		at = held.ok ? n.then : n.else;
 	}
-	return { steps, why, unknown: false };
+	return { steps, why, unknown: false, path };
 }
 
 const degreesSaid = (c: number) => `${c.toLocaleString('es-ES', { maximumFractionDigits: 1 })} °C`;

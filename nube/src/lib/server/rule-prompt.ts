@@ -59,6 +59,15 @@ Qué se puede mirar en un «si» («conditions»), cada una con «negate» para 
 - «franja»: la hora o el día de la semana de ahora, en «window»: «from» y «to» (HH:MM; «from» null, desde las 00:00; «to» null, hasta las 24:00; puede cruzar la medianoche: «de 10 de la noche a 7» → 22:00 y 07:00) y «days», los días que vale (vacío: todos; «entre semana» → lunes a viernes; «el fin de semana» → sabado y domingo; «los martes» → martes). «Solo entre semana», «después de las 10 de la noche» (from 22:00, to null), «antes de las 8» (from null, to 08:00), «salvo de madrugada» (negate true, de 00:00 a 07:00), «por la mañana» (07:00 a 14:00), «por la tarde» (14:00 a 21:00), «por la noche» a una hora, mejor «de_noche» si es por el sol. En las demás condiciones, {"from": null, "to": null, "days": []}.
 - «de_noche»: que ya sea de noche donde vive la familia, entre la puesta y la salida del sol (cambia con las estaciones): «si ya es de noche», «si ha anochecido»; con «negate» true, «si todavía es de día».
 - «respuesta»: lo que contestó una «pregunta» anterior, en «answer»: «name», su «into»; «compare», «si» (contestó que sí; con «negate» true, que no) para «si_no», «mas_de» o «menos_de» para «numero» (y «value», el número), o «es» para «opcion» (y «value», una de sus «choices»). En las demás condiciones, {"name": "", "compare": "ninguno", "value": ""}.
+Ejemplo con permiso: «cuando acabe la lavadora avísame, y pregúntame antes de encender el termo una hora» →
+rule understood: "Cuando acabe la lavadora te avisaré, y te propondré encender «Termo» 1 hora." do
+  on plug("lavadora", cycle: :ends)
+  notify("Ha acabado la lavadora", said: "te aviso de que ha acabado")
+  supervised do
+    switch_plug(name: "Termo", on: true, minutes: 60, said: "enciendo «Termo» 1 hora si me dices que sí")
+  end
+end
+
 Ejemplo con pregunta: «cuando empiece algo en la Agenda, si parece de médicos, avísame en voz alta» → p1 «pregunta» «¿Es una cita médica?» si_no into «medico» (next p2); p2 «si» respuesta {"name": "medico", "compare": "si"} (yes p3, no null); p3 «haz» avisar con «say» true. La IA solo sabe lo que ha pasado (la cita, el ticket, lo dicho) y lo mirado antes en la regla: no le preguntes por lo que no puede saber.
 
 Qué hace un «haz» («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
@@ -125,6 +134,7 @@ Los pasos, de arriba abajo:
 - if <condiciones unidas con and>, said: "…" … elsif … else … end: mira sus condiciones (todas a la vez) y sigue por un lado u otro; lo que va después del end se hace en los dos casos.
 - una acción (abajo): hace una cosa y sigue.
 - nombre = ask("pregunta", as: :yes_no): cuando se llega a ella, pregunta a la IA algo que no se puede mirar de otra forma, con lo que se sabe entonces; un if después mira su respuesta. Solo si la regla pide juzgar algo («si parece importante», «si es de trabajo», «cuántas personas…»); nunca para lo que ya se puede mirar con una condición. La pregunta, tal como se le haría, sola y clara; as, lo que contesta: :yes_no, :number o :choice (y entonces choices: ["…", "…"], de 2 a 6 palabras); el nombre, corto («importante», «dias»). Como mucho ${MAX_ASKS} ask por regla: cada uno cuesta una consulta a la IA cada vez que se llega a él. La IA solo sabe lo que ha pasado (la cita, el ticket, lo dicho) y lo mirado antes en la regla: no le preguntes por lo que no puede saber.
+- supervised do … end: las acciones de dentro no se hacen solas: se le proponen a quien dijo la regla, juntas, y se hacen todas si dice que sí (o ninguna). Solo si la regla lo pide: «pregúntame antes», «propónmelo», «si me parece bien», «con mi permiso», «que yo lo apruebe». Dentro, solo acciones; los if y los ask van fuera. Sin pedirlo, las acciones se hacen solas.
 La regla de siempre, «si pasa esto, haz aquello», es un if con la acción dentro; sin condiciones, la acción sola. Como mucho ${MAX_NODES} pasos (cada if, acción o ask es uno) y ${MAX_ACTS} acciones. said: el paso en pocas palabras para leerlo en una lista: en un if, la condición («si no suena nada en casa»); en una acción, lo que hace, en presente y en primera persona, hablándole a quien la dijo («sigo con tu música en toda la casa», «te aviso: ya hay algo puesto», «enciendo «Lámpara salón» 30 min»); en un ask, la pregunta en pocas palabras («pregunto a la IA si es de médicos»).
 
 Condiciones (en un if; con not delante, lo contrario):
@@ -159,6 +169,15 @@ rule understood: "Cuando llegues a casa, si no suena nada seguiré con tu músic
   end
   if night, said: "si ya es de noche"
     switch_plug(name: "Lámpara salón", on: true, minutes: 30, said: "enciendo «Lámpara salón» 30 min")
+  end
+end
+
+Ejemplo con permiso: «cuando acabe la lavadora avísame, y pregúntame antes de encender el termo una hora» →
+rule understood: "Cuando acabe la lavadora te avisaré, y te propondré encender «Termo» 1 hora." do
+  on plug("lavadora", cycle: :ends)
+  notify("Ha acabado la lavadora", said: "te aviso de que ha acabado")
+  supervised do
+    switch_plug(name: "Termo", on: true, minutes: 60, said: "enciendo «Termo» 1 hora si me dices que sí")
   end
 end
 
