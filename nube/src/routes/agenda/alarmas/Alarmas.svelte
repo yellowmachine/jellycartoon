@@ -250,6 +250,10 @@
 								{#if a.place !== 'casa'}
 									· en {placeName(a.place)}
 								{/if}
+								<!-- Wakes with a song and its album (#703), set by voice. -->
+								{#if a.music}
+									<span class="block truncate">🎵 Con «{a.music.title}»</span>
+								{/if}
 							</span>
 						</span>
 					</span>

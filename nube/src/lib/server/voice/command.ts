@@ -690,7 +690,7 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 		),
 		fn(
 			'set_alarm',
-			'Pone una alarma a una hora: una vez («mañana a las 8», «recuérdame a las 12 que llame al restaurante») o los días que se repite («de lunes a viernes a las 7:30»). Es también la forma de recordarle algo a una hora: ponla sin preguntar, con lo que hay que hacer como nombre. Suena en toda la casa o, si se habla desde un satélite, donde contesta, con un «din-don» y su nombre, hasta que la paren. Para «avísame en 10 minutos», set_timer.',
+			'Pone una alarma a una hora: una vez («mañana a las 8», «recuérdame a las 12 que llame al restaurante») o los días que se repite («de lunes a viernes a las 7:30»). Es también la forma de recordarle algo a una hora: ponla sin preguntar, con lo que hay que hacer como nombre. Suena en toda la casa o, si se habla desde un satélite, donde contesta, con un «din-don» y su nombre, hasta que la paren; o, si pide despertarse con una canción («despiértame con…»), con esa canción y su disco, subiendo poco a poco («song» y «artist»). Para «avísame en 10 minutos», set_timer.',
 			{
 				time: { type: 'string', description: 'HH:MM, en 24 horas: «07:30», «20:00».' },
 				days: {
@@ -712,6 +712,15 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 					type: 'string',
 					description:
 						'Para quién, si lo dice: su nombre, o «casa». Vacío: de quien habla (desde un satélite, de la casa).'
+				},
+				song: {
+					type: 'string',
+					description:
+						'Si pide despertarse con una canción: su título tal como se llama («Titles»), sin el artista ni el disco. Vacío: suena el «din-don».'
+				},
+				artist: {
+					type: 'string',
+					description: 'Con «song», el artista si lo dice («Vangelis»); vacío si no.'
 				}
 			},
 			['time']

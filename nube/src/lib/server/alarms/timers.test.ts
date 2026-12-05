@@ -27,6 +27,8 @@ mock.module('#lib/server/house.ts', () => ({
 }));
 // One satellite served by Seilide (#296), already connected: its alarms ring here, not at the house.
 mock.module('#lib/server/satellites.ts', () => ({
+	// A rule's or an alarm's music, on its snapclient (#703).
+	snapclientIdOf: (id: string) => `satelite-${id.slice(0, 8)}`,
 	familySatellites: async () => [{ id: 'dormitorio', name: 'dormitorio' }],
 	servedSatellites: async () => [{ id: 'dormitorio', name: 'dormitorio' }],
 	satellitesChanged: async () => {},

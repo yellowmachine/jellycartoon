@@ -27,10 +27,33 @@ export const isAlarmPlace = (value: unknown): value is AlarmPlace =>
 	value === 'movil' ||
 	(typeof value === 'string' && /^satelite:[\w-]{1,100}$/.test(value));
 
+/**
+ * An alarm that wakes with music (#703): a song of the house's and the rest of its album after it,
+ * found by its name when it was set; `title`, to say it («Titles, de Vangelis»).
+ */
+export interface AlarmMusic {
+	trackIds: number[];
+	title: string;
+}
+
+export const isAlarmMusic = (v: unknown): v is AlarmMusic => {
+	const m = v as AlarmMusic | null;
+	return (
+		typeof m === 'object' &&
+		m !== null &&
+		Array.isArray(m.trackIds) &&
+		m.trackIds.length > 0 &&
+		m.trackIds.length <= 500 &&
+		m.trackIds.every((t) => Number.isInteger(t)) &&
+		typeof m.title === 'string' &&
+		m.title.length <= 300
+	);
+};
+
 /** What a page sends: a timer of some minutes, or an alarm at a time on some weekdays (none, once). */
 export type AlarmInput = { label: string; people: string[]; place: AlarmPlace } & (
 	| { kind: 'temporizador'; minutes: number }
-	| { kind: 'alarma'; time: string; day: string; days: number[] }
+	| { kind: 'alarma'; time: string; day: string; days: number[]; music?: AlarmMusic | null }
 );
 
 /** As the Agenda shows it. */
@@ -55,6 +78,8 @@ export interface Alarm {
 	doneAt: number | null;
 	people: string[];
 	by: string | null;
+	/** Wakes with this music (#703); none, it rings. */
+	music?: AlarmMusic | null;
 }
 
 const text = (value: unknown, max: number) =>
@@ -94,7 +119,8 @@ export function parseAlarmInput(value: unknown): AlarmInput | null {
 			days,
 			label: label || `Alarma de las ${v.time}`,
 			people,
-			place
+			place,
+			...(isAlarmMusic(v.music) ? { music: v.music } : {})
 		};
 	}
 	return null;
