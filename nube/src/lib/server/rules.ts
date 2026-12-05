@@ -11,6 +11,7 @@ import {
 } from '#lib/server/agenda/agenda.ts';
 import { familyPlace, openRouterKey } from '#lib/server/family-settings.ts';
 import { familyHasHouse, sendHouse } from '#lib/server/house.ts';
+import type { Sounding, SoundingNow } from 'comun/sounding.ts';
 import { dosesFor, listMedication } from '#lib/server/medication.ts';
 import { hoursAhead, type HourAhead } from 'comun/weather.ts';
 import {
@@ -347,11 +348,12 @@ Qué tiene que cumplirse además («conditions», puede estar vacío), cada una 
 - «tiempo»: que en las próximas horas haga el tiempo de su «weather» («si mañana hiela»).
 - «placas»: lo que harán las placas solares de la familia según Energía → Previsión, en «solar»: «sobra_sol» (hoy, en las horas que quedan, sobra sol de las placas: buen momento para la lavadora o el termo), «bateria_no_llega» (esta noche la batería se acaba antes de que salga el sol) o «poco_sol_manana» (mañana darán menos de la mitad que hoy). «solar» es «ninguno» en las demás condiciones.
 - «temperatura»: la temperatura que mide ahora un sensor de casa (arriba), en «temperature»: «sensor», su nombre exactamente como está en la lista si dice la habitación («en el dormitorio»), o «casa» si dice la casa o no dice dónde; «compare», «menos_de» o «mas_de»; «degrees», los grados («si en casa hay menos de 15 grados» → {"sensor": "casa", "compare": "menos_de", "degrees": 15}; «si hace frío en casa», menos de 18; «si hace calor en casa», más de 26). Si no hay sensores, «possible» false. En las demás condiciones, {"sensor": "", "compare": "ninguno", "degrees": 0}.
+- «casa_suena»: que ahora suene algo en casa, en «sounding»: «musica» (una canción, la radio o un podcast por los altavoces), «tele» (una serie, una película, un canal o un juego, en la tele, el salón o una tablet de casa) o «cualquiera» (las dos, o sin decir qué). Casi siempre con «negate» true: «salvo que haya algo sonando», «si no hay nada puesto», «si no está la tele puesta» («tele»), «si no suena música» («musica»). Lo que suena en el móvil de alguien no cuenta. En las demás condiciones, «sounding» «ninguno».
 
 Qué hace («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
 «temporizador»: pone un temporizador de la casa que suena en toda la casa al acabar, cuando la regla pide esperar un rato después de lo que pasa («una hora después», «a los 20 minutos», «ponme un temporizador»): «timer.minutes», cuántos minutos; «timer.label», para qué, corto y como se diría al sonar («Sacar las bebidas del congelador»). «notice.text» vacío y «say» false: el temporizador ya suena. Sin temporizador, «timer» {"minutes": 0, "label": ""}.
 «enchufe»: enciende o apaga uno de los enchufes de la familia (arriba) cuando llega su momento: «a las 9 pon el termo una hora», «mañana a las 7 apaga la tele». «plug_switch.plug», su nombre exactamente como está en la lista (el que se entiende: «el termo» → el del termo); «on», true para encender y false para apagar; «minutes», cuánto rato y luego vuelve como estaba («una hora», 60; «media hora», 30), como mucho ${MAX_PLUG_MIN}, o 0 si no lo dice (se queda así). «pause» es «ninguno» al encender o apagar; «poner» o «quitar» para poner o quitar su pausa («el lunes a las 8 pon el termo en pausa», «el viernes quita la pausa del termo»: en pausa se apaga y no siguen sus horarios), y entonces «on» false y «minutes» 0. Si no hay un enchufe que encaje, «possible» false. «notice.to» como al avisar (a quién decirle si no se puede), «notice.text» vacío y «say» false. Sin enchufe, «plug_switch» {"plug": "", "on": false, "minutes": 0, "pause": "ninguno"}.
-«musica»: lo que quien habla está escuchando en Seilide en su móvil sigue en toda la casa, por los altavoces (Snapcast), por donde iba; el móvil sigue sonando hasta que lo pare quien escucha (la ubicación avisa de que ha llegado unos minutos antes); solo si estaba sonando: «cuando llegue a casa, sigue con mi música en toda la casa», «al llegar a casa pon en casa lo que estoy escuchando». Solo en las reglas de cada uno, no en las de la casa; entonces «possible» false. «notice.to» «yo», «notice.text» vacío y «say» false.
+«musica»: lo que quien habla está escuchando en Seilide en su móvil sigue en toda la casa, por los altavoces (Snapcast), por donde iba; el móvil sigue sonando hasta que lo pare quien escucha (la ubicación avisa de que ha llegado unos minutos antes); solo si estaba sonando: «cuando llegue a casa, sigue con mi música en toda la casa», «al llegar a casa pon en casa lo que estoy escuchando». Si añade «salvo que haya algo sonando» (música, series, la tele…), una condición «casa_suena» con «negate» true; si no lo dice, sin ella. Solo en las reglas de cada uno, no en las de la casa; entonces «possible» false. «notice.to» «yo», «notice.text» vacío y «say» false.
 «gasto»: propone un gasto para Dinero a quien marca la cita, que lo confirma con un toque; nunca se apunta solo. Solo con «cita_hecha» («cuando marque como hecha una cita de peluquería, mete 10 euros en gastos»); con otro «when», «possible» false. «expense.amount», los euros (10); «expense.store», dónde o en qué, corto («Peluquería»); «expense.category», la que más se acerque de ${EXPENSE_CATEGORIES.join(', ')} («Otros» si ninguna). «notice.to» «yo», «notice.text» vacío y «say» false. En «understood», que lo propondrás («Cuando marquéis como hecha una cita con «peluquería», propondré un gasto de 10 € en Peluquería»). Sin gasto, «expense» {"amount": 0, "store": "", "category": "Otros"}.
 A quién y qué («notice», al avisar; al deducir, «text» vacío): «to» es «yo» (quien habla; en la casa, toda la familia), «casa» (toda la familia) o «personas» con sus nombres en «people», de los de la familia. «text» es el aviso tal como lo leerá quien lo recibe, corto y en segunda persona («Recuérdales a tus padres que rieguen las plantas»). «level» es «urgente» solo si lo pide o es un peligro.
 «once»: true si es para una sola vez («la próxima vez que…», «este viernes»; «en_fecha», siempre).
@@ -659,7 +661,8 @@ function forecastAt(lat: number, lon: number) {
 /**
  * The world a family's rules are looked at in: its sources, as they are, seen from `today` at
  * `time`; with `meaning` (and `meanings`, several at once), what its words do not find asked so
- * (by default, kept or asked and kept); with `deduced`, what a simulation deduced, remembered too.
+ * (by default, kept or asked and kept); with `deduced`, what a simulation deduced, remembered too;
+ * with `now`, the real moment, what sounds in the house too (#708), asked once for all its rules.
  */
 function worldOf(
 	familyId: string,
@@ -667,13 +670,16 @@ function worldOf(
 	{
 		meaning,
 		meanings,
-		deduced = []
+		deduced = [],
+		now = false
 	}: {
 		meaning?: World['meaning'];
 		meanings?: World['meanings'];
 		deduced?: readonly Deduced[];
+		now?: boolean;
 	} = {}
 ): World {
+	let sounding: Promise<Sounding[] | string> | null = null;
 	const kitchens = new Map<string, Promise<Kitchen>>();
 	const kitchen = (r: Rule) => {
 		const key = r.userId ?? '';
@@ -727,6 +733,11 @@ function worldOf(
 				ageMin: s.at === null ? null : Math.round((now - Date.parse(s.at)) / 60_000)
 			}));
 		},
+		...(now
+			? {
+					soundingAtHome: () => (sounding ??= soundingIn(familyId))
+				}
+			: {}),
 		forecast: async (lat, lon, day, time) => {
 			const from = `${day}T${time.slice(0, 2)}:00`;
 			const hours = (await forecastAt(lat, lon)).filter((h) => h.at >= from);
@@ -748,7 +759,24 @@ function worldNow(familyId: string) {
 	const today = localDay();
 	const time = localTime();
 	const now = minutesOf(today, time);
-	return worldOf(familyId, { today, time, from: now - LATE_MINUTES + 1, to: now });
+	return worldOf(familyId, { today, time, from: now - LATE_MINUTES + 1, to: now }, { now: true });
+}
+
+/**
+ * What sounds in the family's house now (#708), as it tells it; why not known, if it has none or
+ * it does not answer.
+ */
+async function soundingIn(familyId: string): Promise<Sounding[] | string> {
+	if (!(await familyHasHouse(familyId))) return 'la familia no tiene casa conectada';
+	try {
+		const { sounding } = await sendHouse<SoundingNow>(familyId, '/ahora', { method: 'GET' }, 5000);
+		return Array.isArray(sounding) ? sounding : 'la casa no ha dicho qué suena';
+	} catch (error) {
+		// A house from before #708.
+		if (error instanceof HouseProblem && error.status === 404)
+			return 'la casa no sabe decir qué suena: hay que actualizarla';
+		return 'la casa no contestaba';
+	}
 }
 
 // ——— Doing it ———

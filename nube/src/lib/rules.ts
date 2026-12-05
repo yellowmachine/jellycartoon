@@ -14,6 +14,7 @@ import {
 	type ExpenseCategory
 } from 'comun/expenses.ts';
 import { timeLabel } from 'comun/timer-names.ts';
+import { SOUNDING, type SoundingWhat } from 'comun/sounding.ts';
 
 /**
  * When: an agenda event that starts (`minutesBefore` it), a post-it or something on the list
@@ -62,7 +63,8 @@ export type PlaceMoment = (typeof PLACE_MOMENTS)[number];
  * What has to hold too (or not, `negate`): being away on a trip today, something remembered, a
  * post-it or something on the list, something in today's agenda, the weather in the next hours,
  * what the solar panels will do (Energía → Previsión, #513), or the temperature a sensor reads at
- * home (#508, #557: «si en casa hay menos de 15 grados»).
+ * home (#508, #557: «si en casa hay menos de 15 grados»), or something sounding in the house now
+ * (#708: «salvo que haya algo sonando»).
  */
 export const CONDITIONS = [
 	'de_viaje',
@@ -71,7 +73,8 @@ export const CONDITIONS = [
 	'agenda_hoy',
 	'tiempo',
 	'placas',
-	'temperatura'
+	'temperatura',
+	'casa_suena'
 ] as const;
 export type ConditionKind = (typeof CONDITIONS)[number];
 
@@ -159,6 +162,8 @@ export interface Condition {
 	solar?: SolarCheck | null;
 	/** For temperatura. */
 	temperature?: TemperatureCheck | null;
+	/** For casa_suena (#708): what has to sound, music, the TV or anything. */
+	sounding?: SoundingWhat;
 }
 
 export interface RuleNotice {
@@ -417,6 +422,8 @@ export interface TranslatedRule {
 		solar?: string;
 		/** For temperatura: the sensor's name as in the list or «casa», and `ninguno` elsewhere. */
 		temperature?: { sensor: string; compare: string; degrees: number };
+		/** For casa_suena: `cualquiera`, `musica` or `tele`; `ninguno` elsewhere. */
+		sounding?: string;
 	}[];
 	then: string;
 	deduce: { text: string; days: number };
@@ -552,6 +559,10 @@ export function specOf(
 					...(c.kind === 'placas' ? { solar: c.solar as SolarCheck } : {}),
 					...(c.kind === 'temperatura' && temperature && typeof temperature !== 'string'
 						? { temperature }
+						: {}),
+					// «Salvo que haya algo sonando»: anything, unless it says music or the TV.
+					...(c.kind === 'casa_suena'
+						? { sounding: isOneOf(SOUNDING, c.sounding) ? c.sounding : 'cualquiera' }
 						: {})
 				})),
 			then,
@@ -665,7 +676,7 @@ export const RULE_SCHEMA = {
 			items: {
 				type: 'object',
 				additionalProperties: false,
-				required: ['kind', 'words', 'negate', 'weather', 'solar', 'temperature'],
+				required: ['kind', 'words', 'negate', 'weather', 'solar', 'temperature', 'sounding'],
 				properties: {
 					kind: { type: 'string', enum: [...CONDITIONS] },
 					words,
@@ -681,7 +692,8 @@ export const RULE_SCHEMA = {
 							compare: { type: 'string', enum: ['ninguno', 'menos_de', 'mas_de'] },
 							degrees: { type: 'number' }
 						}
-					}
+					},
+					sounding: { type: 'string', enum: ['ninguno', ...SOUNDING] }
 				}
 			}
 		},

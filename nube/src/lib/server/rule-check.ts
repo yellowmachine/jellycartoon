@@ -17,6 +17,7 @@ import {
 	type WeatherCheck
 } from '#lib/rules.ts';
 import type { SolarDay } from '#lib/solar.ts';
+import type { Sounding } from 'comun/sounding.ts';
 
 /**
  * Whether a rule (#331) holds, and why in words, looked at in a «world» (#389): the day and the
@@ -111,6 +112,11 @@ export interface World {
 	solar?(r: Rule): Promise<SolarDay[] | string | null>;
 	/** The family's temperature sensors, as they read now (#557). Unset: not known. */
 	sensors?(r: Rule): Promise<SensorNow[]>;
+	/**
+	 * What sounds in the house now (#708); a string, why it is not known (no house, it did not
+	 * answer). Unset: a moment to come (a simulation), which cannot be known beforehand.
+	 */
+	soundingAtHome?(r: Rule): Promise<Sounding[] | string>;
 	/**
 	 * Whether `text` is what `r` waits for, by its meaning, when its words do not find it: kept,
 	 * or asked; null, not known (words only).
@@ -347,6 +353,23 @@ async function holds(
 			if (t.unknown) return { ok: false, why: t.unknown, unknown: true };
 			found = t.hit ?? null;
 			none = t.none ?? '';
+			break;
+		}
+		case 'casa_suena': {
+			// A moment to come: what will sound is not known, so it does not stop it.
+			if (!w.soundingAtHome)
+				return { ok: true, why: 'lo que suene en casa no se sabe de antemano' };
+			const now = await w.soundingAtHome(r);
+			if (typeof now === 'string') return { ok: false, why: now, unknown: true };
+			const what = c.sounding ?? 'cualquiera';
+			const hit = now.find((s) => what === 'cualquiera' || s.what === what);
+			found = hit ? `en casa ${hit.said}` : null;
+			none =
+				what === 'musica'
+					? 'en casa no suena música'
+					: what === 'tele'
+						? 'en casa no se está viendo nada'
+						: 'en casa no suena nada';
 			break;
 		}
 		case 'agenda_hoy': {

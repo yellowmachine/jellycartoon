@@ -4,6 +4,7 @@ import { watchTime } from '#lib/server/db/schema.ts';
 import { isKidAccount } from '#lib/server/kids.ts';
 import { keepsHistory } from '#lib/server/settings.ts';
 import { noteWatching } from '#lib/server/live-watching.ts';
+import { notePlaying } from '#lib/server/playing-browsers.ts';
 import { watchersOf } from '#lib/server/watching-together.ts';
 import { log } from '#lib/server/log.ts';
 import { today } from '#lib/server/playlist.ts';
@@ -55,6 +56,8 @@ export async function addWatchTime(
 	source: Source,
 	device: string
 ) {
+	// What sounds in the house (#708): a browser's, not mpv's or Snapcast's (asked themselves).
+	if (source !== 'salon' && source !== 'snapcast') notePlaying(source, target, positionSec, device);
 	const watchers = (await isKidAccount(userId).catch(() => false))
 		? await watchersOf(userId, source === 'salon' ? undefined : source).catch(() => [userId])
 		: [userId];

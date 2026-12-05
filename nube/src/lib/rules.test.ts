@@ -438,6 +438,27 @@ describe('specOf', () => {
 		});
 	});
 
+	test('something sounding at home (#708): what it says, or anything', () => {
+		const sounding = (said: string) =>
+			specOf(
+				answer({
+					conditions: [
+						{ kind: 'casa_suena', words: [], negate: true, weather: none, sounding: said }
+					]
+				}),
+				resolve
+			);
+		expect(sounding('tele')).toMatchObject({
+			spec: { conditions: [{ kind: 'casa_suena', negate: true, sounding: 'tele' }] }
+		});
+		expect(sounding('ninguno')).toMatchObject({
+			spec: { conditions: [{ kind: 'casa_suena', sounding: 'cualquiera' }] }
+		});
+		// Another condition keeps none.
+		const other = specOf(answer(), resolve);
+		expect('spec' in other && other.spec.conditions[0]).not.toHaveProperty('sounding');
+	});
+
 	test('an errand (#557): one day at one time, once, switching a plug of the family by its name', () => {
 		const plugs = [
 			{ id: 'p1', name: 'Termo' },

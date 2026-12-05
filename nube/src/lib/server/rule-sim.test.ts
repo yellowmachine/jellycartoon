@@ -256,6 +256,52 @@ describe('¿Qué pasaría…?', () => {
 		expect((await conditionsHold(w, both)).unknown).toBe(false);
 	});
 
+	test('something sounding at home (#708): music, the TV or anything; not known, not done', async () => {
+		const unless = (sounding: 'cualquiera' | 'musica' | 'tele') =>
+			ruleOf({
+				when: when({ kind: 'lugar', words: ['casa'], place: 'llega' }),
+				then: 'musica',
+				conditions: [{ kind: 'casa_suena', words: [], negate: true, sounding }]
+			});
+		const at = worldAt(minutesOf(DAY, '19:00'), []);
+		const tv = {
+			...at,
+			soundingAtHome: async () => [
+				{ what: 'tele' as const, said: 'se está viendo «Friends» en el salón' }
+			]
+		};
+		expect(await conditionsHold(tv, unless('cualquiera'))).toEqual({
+			ok: false,
+			why: ['en casa se está viendo «Friends» en el salón'],
+			unknown: false
+		});
+		expect(await conditionsHold(tv, unless('tele'))).toMatchObject({ ok: false });
+		expect(await conditionsHold(tv, unless('musica'))).toEqual({
+			ok: true,
+			why: ['en casa no suena música'],
+			unknown: false
+		});
+		const quiet = { ...at, soundingAtHome: async () => [] };
+		expect(await conditionsHold(quiet, unless('cualquiera'))).toEqual({
+			ok: true,
+			why: ['en casa no suena nada'],
+			unknown: false
+		});
+		// The house not answering: not known, not done.
+		const asleep = { ...at, soundingAtHome: async () => 'la casa no contestaba' };
+		expect(await conditionsHold(asleep, unless('cualquiera'))).toEqual({
+			ok: false,
+			why: ['la casa no contestaba'],
+			unknown: true
+		});
+		// A moment to come (a simulation): it does not stop it.
+		expect(await conditionsHold(at, unless('cualquiera'))).toEqual({
+			ok: true,
+			why: ['lo que suene en casa no se sabe de antemano'],
+			unknown: false
+		});
+	});
+
 	test('the weather: the first half hour it comes, once', async () => {
 		const rain = { what: 'lluvia', hours: 3, threshold: 60, where: 'casa' } as const;
 		const out = await run(
