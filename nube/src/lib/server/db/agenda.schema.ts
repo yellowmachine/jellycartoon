@@ -157,6 +157,11 @@ export const alarm = pgTable(
 		action: alarmAction('action').notNull().default('sonar'),
 		/** With `musica` (#703): the house's songs, found when it was set, and how they are called. */
 		music: jsonb('music').$type<AlarmMusic>(),
+		/**
+		 * With a «buenos días» (#705): said when it is stopped (its music, or the din-don); one that
+		 * only rings says it at its time instead.
+		 */
+		briefing: boolean('briefing').notNull().default(false),
 		kind: alarmKind('kind').notNull().default('alarma'),
 		/** Where it sounds: `casa` (all of it), `satelite:<id>`, or `movil` (only a notice). */
 		place: text('place').notNull().default('casa'),

@@ -88,7 +88,8 @@ function asAlarm(r: Row, people: string[]): Alarm {
 		doneAt: ms(r.doneAt),
 		people,
 		by: r.userId,
-		music: r.action === 'musica' ? r.music : null
+		music: r.action === 'musica' ? r.music : null,
+		briefing: r.briefing
 	};
 }
 
@@ -142,6 +143,7 @@ export async function addAlarm(k: Kitchen, input: Extract<AlarmInput, { kind: 'a
 				place: input.place,
 				userId: k.userId,
 				...(input.music ? { action: 'musica' as const, music: input.music } : {}),
+				briefing: input.briefing === true,
 				...times,
 				nextAt: nextRing(times)
 			})
@@ -183,6 +185,31 @@ const SNOOZE_AFTER_MS = 10 * 60_000;
 const justStopped = (id: number) => Date.now() - (stoppedAt.get(id) ?? 0) < SNOOZE_AFTER_MS;
 
 /**
+ * Its «buenos días» (#705), once stopped. Stopped by a wake word, a moment later: «Alexa, pospón»
+ * stops it before the order comes, and putting it off takes it back (`snoozeAlarm`).
+ */
+const BRIEFING_WAIT_MS = 15_000;
+const briefingSoon = new Map<number, ReturnType<typeof setTimeout>>();
+
+function briefingAfter(k: Kitchen, id: number, waitMs: number) {
+	clearTimeout(briefingSoon.get(id));
+	briefingSoon.set(
+		id,
+		setTimeout(() => {
+			briefingSoon.delete(id);
+			void (async () => {
+				const row = await rowOf(k, id);
+				if (!row?.briefing || row.ringingSince) return;
+				const people = await k.run(async (tx) => (await peopleOf(tx, [id]))(id));
+				// Loaded here: it reaches the family's AI key, which the tests of alarms do not load.
+				const { goodMorning } = await import('./briefing.ts');
+				await goodMorning(k, { id, label: row.label, place: row.place, people });
+			})().catch((error) => console.warn('[avisos] Buenos días', { id, error: String(error) }));
+		}, waitMs)
+	);
+}
+
+/**
  * «Parar»: the one ringing is quiet; one that does not come again is over. From here (the Agenda,
  * the banner, the voice), the house is told to stop sounding it; from the house, it already has.
  */
@@ -193,9 +220,10 @@ export async function stopAlarm(k: Kitchen, id: number, { fromHouse = false } = 
 			.update(alarm)
 			.set(quiet)
 			.where(and(eq(alarm.id, id), isNotNull(alarm.ringingSince)))
-			.returning({ id: alarm.id })
+			.returning({ id: alarm.id, briefing: alarm.briefing })
 	);
 	if (row && !fromHouse) void quietAtHouse(k.familyId, id);
+	if (row?.briefing) briefingAfter(k, id, 0);
 	changed(k.familyId);
 }
 
@@ -323,6 +351,9 @@ export async function snoozeAlarm(k: Kitchen, id: number, minutes: number) {
 	);
 	if (row.ringingSince) void quietAtHouse(k.familyId, id);
 	stoppedAt.delete(id);
+	// Put off, not up yet: its «buenos días» when it is stopped next time.
+	clearTimeout(briefingSoon.get(id));
+	briefingSoon.delete(id);
 	console.info(`[avisos] Pospuesta ${minutes} min: «${row.label}»`, { id });
 	changed(k.familyId);
 	return at;
@@ -522,19 +553,25 @@ export async function ringDue(k: Kitchen) {
 	for (const row of rows) {
 		const next = row.repeat ? nextRing(row, new Date(now.getTime() + 1000)) : null;
 		const stops = row.action === 'parar_musica';
+		// Only a «buenos días» (#705): said at its time, nothing to ring and stop.
+		const speaks = row.briefing && row.action === 'sonar';
 		// Claimed first: rung once, though two servers looked at the same moment.
 		const claimed = await k.run((tx) =>
 			tx
 				.update(alarm)
 				.set({
 					nextAt: next,
-					ringingSince: stops ? null : now,
-					doneAt: stops && !next ? now : row.doneAt
+					ringingSince: stops || speaks ? null : now,
+					doneAt: (stops || speaks) && !next ? now : row.doneAt
 				})
 				.where(and(eq(alarm.id, row.id), eq(alarm.nextAt, row.nextAt!)))
 				.returning({ id: alarm.id })
 		);
 		if (!claimed.length) continue;
+		if (speaks) {
+			briefingAfter(k, row.id, 0);
+			continue;
+		}
 		console.info(`[avisos] ${stops ? 'Para la música' : 'Suena'}: «${row.label}»`, {
 			familyId: k.familyId,
 			place: row.place
@@ -760,7 +797,8 @@ async function ringingAt(k: Kitchen, place: AlarmPlace) {
 				label: alarm.label,
 				place: alarm.place,
 				action: alarm.action,
-				music: alarm.music
+				music: alarm.music,
+				briefing: alarm.briefing
 			})
 			.from(alarm)
 			.where(and(isNotNull(alarm.ringingSince), inArray(alarm.place, [place, 'casa'])))
@@ -813,6 +851,7 @@ export async function stopRingingAt(k: Kitchen, place: AlarmPlace) {
 		stoppedAt.set(r.id, Date.now());
 		if ((r.place === 'casa' || r.action === 'musica') && (await familyHasHouse(k.familyId)))
 			void quietAtHouse(k.familyId, r.id);
+		if (r.briefing) briefingAfter(k, r.id, BRIEFING_WAIT_MS);
 	}
 	changed(k.familyId);
 	return rows.length;

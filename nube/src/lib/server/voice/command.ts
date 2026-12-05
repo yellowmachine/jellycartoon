@@ -690,7 +690,7 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 		),
 		fn(
 			'set_alarm',
-			'Pone una alarma a una hora: una vez («mañana a las 8», «recuérdame a las 12 que llame al restaurante») o los días que se repite («de lunes a viernes a las 7:30»). Es también la forma de recordarle algo a una hora: ponla sin preguntar, con lo que hay que hacer como nombre. Suena en toda la casa o, si se habla desde un satélite, donde contesta, con un «din-don» y su nombre, hasta que la paren; o, si pide despertarse con una canción («despiértame con…»), con esa canción y su disco, subiendo poco a poco («song» y «artist»). Para «avísame en 10 minutos», set_timer.',
+			'Pone una alarma a una hora: una vez («mañana a las 8», «recuérdame a las 12 que llame al restaurante») o los días que se repite («de lunes a viernes a las 7:30»). Es también la forma de recordarle algo a una hora: ponla sin preguntar, con lo que hay que hacer como nombre. Suena en toda la casa o, si se habla desde un satélite, donde contesta, con un «din-don» y su nombre, hasta que la paren; o, si pide despertarse con una canción («despiértame con…»), con esa canción y su disco, subiendo poco a poco («song» y «artist»). Con «briefing», al pararla dice los buenos días (hora, tiempo, agenda y titulares); sin canción ni din-don si solo pide eso («a las 7:05 cuéntame las noticias», «dame los buenos días a las 7»). Para «avísame en 10 minutos», set_timer.',
 			{
 				time: { type: 'string', description: 'HH:MM, en 24 horas: «07:30», «20:00».' },
 				days: {
@@ -721,6 +721,11 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 				artist: {
 					type: 'string',
 					description: 'Con «song», el artista si lo dice («Vangelis»); vacío si no.'
+				},
+				briefing: {
+					type: 'boolean',
+					description:
+						'true si pide los buenos días, las noticias o un resumen del día al despertar; false si no.'
 				}
 			},
 			['time']

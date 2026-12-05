@@ -1,0 +1,1 @@
+ALTER TABLE "alarm" ADD COLUMN "briefing" boolean DEFAULT false NOT NULL;

@@ -68,7 +68,15 @@ export const isAlarmMusic = (v: unknown): v is AlarmMusic => {
 /** What a page sends: a timer of some minutes, or an alarm at a time on some weekdays (none, once). */
 export type AlarmInput = { label: string; people: string[]; place: AlarmPlace } & (
 	| { kind: 'temporizador'; minutes: number }
-	| { kind: 'alarma'; time: string; day: string; days: number[]; music?: AlarmMusic | null }
+	| {
+			kind: 'alarma';
+			time: string;
+			day: string;
+			days: number[];
+			music?: AlarmMusic | null;
+			/** With a «buenos días» (#705). */
+			briefing?: boolean;
+	  }
 );
 
 /** As the Agenda shows it. */
@@ -95,6 +103,8 @@ export interface Alarm {
 	by: string | null;
 	/** Wakes with this music (#703); none, it rings. */
 	music?: AlarmMusic | null;
+	/** Says «buenos días» when stopped, or at its time if it only rings (#705). */
+	briefing?: boolean;
 }
 
 const text = (value: unknown, max: number) =>
@@ -139,7 +149,8 @@ export function parseAlarmInput(value: unknown): AlarmInput | null {
 					: `Alarma de las ${v.time}`),
 			people,
 			place,
-			...(isAlarmMusic(v.music) ? { music: v.music } : {})
+			...(isAlarmMusic(v.music) ? { music: v.music } : {}),
+			...(v.briefing === true ? { briefing: true } : {})
 		};
 	}
 	return null;
