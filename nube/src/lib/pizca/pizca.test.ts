@@ -1,0 +1,376 @@
+import { describe, expect, test } from 'bun:test';
+import { RULE_TEMPLATES } from '#lib/rule-templates.ts';
+import { isAsk, isDo, nodesOf, type RuleNode, type RuleNotice, type RuleSpec } from '#lib/rules.ts';
+import { parseRule, PizcaError } from './parse.ts';
+import { printRule } from './print.ts';
+
+/** Pizca (#711, phase 0): a rule's tree written as text and read back, the same. */
+
+const notice = (text = ''): RuleNotice => ({
+	to: 'yo',
+	userIds: [],
+	names: [],
+	text,
+	level: 'normal'
+});
+const when = (over: Partial<RuleSpec['when']> = {}): RuleSpec['when'] => ({
+	kind: 'lugar',
+	words: ['casa'],
+	minutesBefore: 0,
+	time: null,
+	place: 'llega',
+	...over
+});
+
+/** A tree as what it does, without its ids: two trees that do the same, equal. */
+function unfold(nodes: RuleNode[], id: string | null = nodes[0]?.id ?? null): unknown {
+	const n = nodes.find((x) => x.id === id);
+	if (!n) return null;
+	// Of before, its unused ones as null (`plug: null`): the same as none.
+	const done = Object.fromEntries(
+		Object.entries(isDo(n) ? n.do : {}).filter(([, v]) => v !== null)
+	);
+	if (isDo(n)) return { do: done, said: n.said, next: unfold(nodes, n.next) };
+	if (isAsk(n)) return { ask: n.ask, said: n.said, next: unfold(nodes, n.next) };
+	return { if: n.if, said: n.said, then: unfold(nodes, n.then), else: unfold(nodes, n.else) };
+}
+
+const back = (spec: RuleSpec) => parseRule(printRule(spec));
+
+/** «Cuando llegue a casa, si no suena nada sigue con mi música; si suena algo, avísame; y si ya es de noche, enciende la lámpara media hora». */
+const home: RuleSpec = {
+	when: when(),
+	once: false,
+	nodes: [
+		{
+			id: 'p1',
+			said: 'si no suena nada en casa',
+			if: [{ kind: 'casa_suena', words: [], negate: true, sounding: 'cualquiera' }],
+			then: 'p2',
+			else: 'p3'
+		},
+		{
+			id: 'p2',
+			said: 'sigo con tu música en toda la casa',
+			do: { then: 'musica', notice: notice() },
+			next: 'p4'
+		},
+		{
+			id: 'p3',
+			said: 'te aviso: ya hay algo puesto',
+			do: { then: 'avisar', notice: notice('Ya hay algo puesto') },
+			next: 'p4'
+		},
+		{
+			id: 'p4',
+			said: 'si ya es de noche',
+			if: [{ kind: 'de_noche', words: [], negate: false }],
+			then: 'p5',
+			else: null
+		},
+		{
+			id: 'p5',
+			said: 'enciendo «Lámpara salón» 30 min',
+			do: {
+				then: 'enchufe',
+				plug: { plugId: 'p1', name: 'Lámpara salón', on: true, minutes: 30 },
+				notice: notice()
+			},
+			next: null
+		}
+	]
+};
+
+const HOME_TEXT = `rule do
+  on place("casa", moment: :arrive)
+  if not home_playing(:any), said: "si no suena nada en casa"
+    music_home(said: "sigo con tu música en toda la casa")
+  else
+    notify("Ya hay algo puesto", said: "te aviso: ya hay algo puesto")
+  end
+  if night, said: "si ya es de noche"
+    switch_plug(plug_id: "p1", name: "Lámpara salón", on: true, minutes: 30, said: "enciendo «Lámpara salón» 30 min")
+  end
+end
+`;
+
+describe('written and read back', () => {
+	test('the example of #710: both sides meet again, after the «end»', () => {
+		expect(printRule(home)).toBe(HOME_TEXT);
+		expect(parseRule(HOME_TEXT)).toEqual({ when: home.when, nodes: home.nodes!, once: false });
+	});
+
+	test('a question to the AI and its answer, bare: `medico`, `dias > 3`, `tipo == "…"`', () => {
+		const spec: RuleSpec = {
+			when: when({ kind: 'agenda', words: [], place: undefined, minutesBefore: 30 }),
+			once: true,
+			nodes: [
+				{
+					id: 'p1',
+					said: '',
+					ask: { question: '¿Es una cita médica?', returns: 'si_no', choices: [], into: 'medico' },
+					next: 'p2'
+				},
+				{
+					id: 'p2',
+					said: '',
+					ask: {
+						question: '¿De qué es?',
+						returns: 'opcion',
+						choices: ['ojos', 'dientes'],
+						into: 'tipo'
+					},
+					next: 'p3'
+				},
+				{
+					id: 'p3',
+					said: '',
+					if: [
+						{
+							kind: 'respuesta',
+							words: [],
+							negate: false,
+							answer: { name: 'medico', compare: 'si', value: null }
+						},
+						{
+							kind: 'respuesta',
+							words: [],
+							negate: true,
+							answer: { name: 'tipo', compare: 'es', value: 'ojos' }
+						}
+					],
+					then: 'p4',
+					else: null
+				},
+				{
+					id: 'p4',
+					said: '',
+					do: {
+						then: 'avisar',
+						notice: { ...notice('Tienes médico'), to: 'casa', level: 'urgente' },
+						say: true
+					},
+					next: null
+				}
+			]
+		};
+		const text = printRule(spec);
+		expect(text).toContain('medico = ask("¿Es una cita médica?", as: :yes_no)');
+		expect(text).toContain('tipo = ask("¿De qué es?", as: :choice, choices: ["ojos", "dientes"])');
+		expect(text).toContain('if medico and not tipo == "ojos"');
+		expect(text).toContain('notify("Tienes médico", to: :home, level: :urgent, say: true)');
+		expect(text).toStartWith('rule once: true do\n  on event_starts(minutes_before: 30)\n');
+		expect(back(spec)).toEqual({ ...spec, nodes: spec.nodes!, when: { ...spec.when } });
+	});
+
+	test('every ready rule (the templates, each one of before), the same', () => {
+		let n = 0;
+		for (const t of RULE_TEMPLATES)
+			for (const r of t.rules) {
+				const read = back(r.spec);
+				expect(read.when).toEqual(r.spec.when);
+				expect(read.once).toBe(r.spec.once);
+				expect(unfold(read.nodes)).toEqual(unfold(nodesOf(r.spec)));
+				n++;
+			}
+		expect(n).toBeGreaterThan(10);
+	});
+
+	test('a step reached from two places that are not one «si»: written twice, does the same', () => {
+		const tell = (id: string, text: string, next: string | null): RuleNode => ({
+			id,
+			said: '',
+			do: { then: 'avisar', notice: notice(text) },
+			next
+		});
+		const night = { kind: 'de_noche' as const, words: [], negate: false };
+		const away = { kind: 'de_viaje' as const, words: [], negate: false };
+		const tangled: RuleSpec = {
+			when: when(),
+			once: false,
+			// p1 si → p2 (si → p4 | p3) | p4; p3 → p5; p4 → p5: p4 from both p1 and p2's sides.
+			nodes: [
+				{ id: 'p1', said: '', if: [night], then: 'p2', else: 'p4' },
+				{ id: 'p2', said: '', if: [away], then: 'p4', else: 'p3' },
+				tell('p3', 'tres', 'p5'),
+				tell('p4', 'cuatro', null),
+				tell('p5', 'cinco', null)
+			]
+		};
+		const read = back(tangled);
+		expect(unfold(read.nodes)).toEqual(unfold(tangled.nodes!));
+		expect(read.nodes.filter((n) => isDo(n) && n.do.notice.text === 'cuatro')).toHaveLength(2);
+	});
+
+	test('braces, «then», `elsif`, without brackets, comments: all read the same', () => {
+		const braces = `# The one of #710, with braces
+rule {
+  on place "casa", moment: :arrive
+  if not home_playing(:any), said: "si no suena nada en casa" {
+    music_home said: "sigo con tu música en toda la casa"
+  } else {
+    notify "Ya hay algo puesto", said: "te aviso: ya hay algo puesto"
+  }
+  if night, said: "si ya es de noche" then
+    switch_plug(
+      plug_id: "p1", name: "Lámpara salón",
+      on: true, minutes: 30,
+      said: "enciendo «Lámpara salón» 30 min"
+    )
+  end
+}`;
+		expect(parseRule(braces)).toEqual(parseRule(HOME_TEXT));
+		const chain = `rule do
+  on daily(time: "08:00")
+  if night
+    notify("uno")
+  elsif traveling
+    notify("dos")
+  else
+    notify("tres")
+  end
+end`;
+		const read = parseRule(chain);
+		expect(unfold(read.nodes)).toMatchObject({
+			if: [{ kind: 'de_noche' }],
+			else: { if: [{ kind: 'de_viaje' }], else: { do: { notice: { text: 'tres' } } } }
+		});
+		expect(printRule({ when: read.when, nodes: read.nodes, once: false })).toContain(
+			'  elsif traveling\n'
+		);
+	});
+
+	test("English words, the tree's own: `:rain` is «lluvia», `:monday` «lunes»", () => {
+		const read = parseRule(`rule do
+  on weather(weather: {what: :frost, hours: 12, threshold: 0, where: :where_they_are})
+  if time_window(from: "22:00", to: nil, days: [:monday, :sunday]) and solar(:surplus_today)
+    propose_expense(total: 1000, store: "Peluquería", category: :other)
+  end
+end`);
+		expect(read.when).toMatchObject({
+			kind: 'tiempo',
+			weather: { what: 'helada', where: 'donde_este' }
+		});
+		expect(read.nodes[0]).toMatchObject({
+			if: [
+				{ kind: 'franja', window: { days: ['lunes', 'domingo'] } },
+				{ kind: 'placas', solar: 'sobra_sol' }
+			]
+		});
+		expect(read.nodes[1]).toMatchObject({ do: { then: 'gasto', expense: { category: 'Otros' } } });
+		// The Spanish ones are not Pizca.
+		expect(() => parseRule('rule do\n  on cada_dia(time: "08:00")\nend')).toThrow(
+			'unknown trigger `cada_dia`'
+		);
+	});
+});
+
+describe('what is not Pizca, said where', () => {
+	const why = (text: string) => {
+		try {
+			parseRule(text);
+		} catch (e) {
+			if (e instanceof PizcaError) return e.message;
+			throw e;
+		}
+		return null;
+	};
+	const rule = (body: string) => `rule do\n  on daily(time: "08:00")\n${body}\nend`;
+
+	test('its words and its shape', () => {
+		expect(why('rule do\n  on daily(time: "08:00")\n  notify("x")\n')).toBe(
+			'line 4, column 1: missing `end`'
+		);
+		expect(why(rule('  notify("x"'))).toBe(
+			'line 4, column 1: expected `,` or the end, found `end`'
+		);
+		expect(why(rule('  notify("unterminated)'))).toBe('line 3, column 10: unterminated string');
+		expect(why('notify("x")')).toBe('line 1, column 1: a rule starts with `rule`, found `notify`');
+		expect(why('rule do\n  notify("x")\nend')).toBe(
+			'line 3, column 4: missing `on`: when the rule is checked'
+		);
+		expect(why(rule('  on daily(time: "09:00")'))).toBe(
+			'line 3, column 3: a rule has only one `on`'
+		);
+		expect(why(rule('  notify("x")\nend\nnotify("y")'))).toBe(
+			'line 5, column 1: unexpected `notify` after the end of the rule'
+		);
+		expect(why(rule('  notify("x") @'))).toBe('line 3, column 15: unexpected character `@`');
+	});
+
+	test('only the known effects, conditions and triggers', () => {
+		expect(why(rule('  delete_everything("x")'))).toContain('unknown action `delete_everything`');
+		expect(why(rule('  if raining\n    notify("x")\n  end'))).toContain(
+			'`raining` is neither a condition nor an answer asked before'
+		);
+		expect(why('rule do\n  on earthquake\nend')).toContain('unknown trigger `earthquake`');
+		expect(why(rule('  if night\n    on heard("x")\n  end'))).toContain(
+			'`on` goes at the top of the rule, not inside an `if`'
+		);
+	});
+
+	test('each with its keys, of their kind', () => {
+		expect(why(rule('  notify("x", to: :neighbours)'))).toBe(
+			'line 3, column 15: `to` cannot be "neighbours"; it is one of :me, :home, :people'
+		);
+		expect(why(rule('  timer(minutes: 60)'))).toBe('line 3, column 3: `timer` is missing `label`');
+		expect(why(rule('  timer(minutes: "an hour", label: "x")'))).toContain(
+			'`minutes` cannot be "an hour"'
+		);
+		expect(why(rule('  music_home(volume: 11)'))).toContain('`music_home` does not take `volume`');
+		expect(why(rule('  if weather(what: :rain)\n    notify("x")\n  end'))).toContain(
+			'`weather` is missing `hours`'
+		);
+		expect(why(rule('  if home_playing\n    notify("x")\n  end'))).toContain(
+			'`home_playing` needs one of :any, :music, :tv'
+		);
+		expect(why(rule('  notify()'))).toContain('`notify` needs its text');
+	});
+
+	test('a question: its kind, its choices, its name once, and asked before it is looked at', () => {
+		expect(why(rule('  x = ask("Yes?")'))).toContain(
+			'`ask` needs `as:`, one of :yes_no, :number, :choice'
+		);
+		expect(why(rule('  x = ask("Which?", as: :choice, choices: ["a"])'))).toContain(
+			'`choices` goes only with `as: :choice`, at least two'
+		);
+		expect(why(rule('  x = ask("Yes?", as: :yes_no)\n  x = ask("Other?", as: :yes_no)'))).toContain(
+			'`x` has already been asked'
+		);
+		expect(why(rule('  if x\n    notify("y")\n  end\n  x = ask("Yes?", as: :yes_no)'))).toContain(
+			'`x` is neither a condition nor an answer asked before'
+		);
+	});
+});
+
+test('500 trees at random, joined any way: written and read back, each does the same', () => {
+	// A small fixed generator: the same trees each time.
+	let seed = 7;
+	const rand = (n: number) => {
+		seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+		return seed % n;
+	};
+	const kinds = ['de_noche', 'de_viaje'] as const;
+	for (let round = 0; round < 500; round++) {
+		const size = 1 + rand(8);
+		const ids = Array.from({ length: size }, (_, i) => `n${i}`);
+		// Only forward: no loops, as specOf asks.
+		const ahead = (i: number) => {
+			const k = rand(size - i + 1);
+			return k === 0 || i + k >= size ? null : ids[i + k]!;
+		};
+		const nodes: RuleNode[] = ids.map((id, i) =>
+			rand(2)
+				? {
+						id,
+						said: '',
+						if: [{ kind: kinds[rand(2)]!, words: [], negate: rand(2) === 1 }],
+						then: ahead(i),
+						else: ahead(i)
+					}
+				: { id, said: '', do: { then: 'avisar', notice: notice(`n${i}`) }, next: ahead(i) }
+		);
+		const spec: RuleSpec = { when: when(), once: false, nodes };
+		expect(unfold(back(spec).nodes)).toEqual(unfold(nodes));
+	}
+});
