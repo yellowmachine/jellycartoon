@@ -36,6 +36,21 @@ export interface AlarmMusic {
 	title: string;
 }
 
+/** One of the house's songs to pick for it in Agenda (#703); `then`, the rest of its album. */
+export interface AlarmSong {
+	id: number;
+	title: string;
+	artist: string;
+	album: string;
+	then: number[];
+}
+
+/** What an alarm keeps of a song picked: it and its album after it, and how it is called. */
+export const songMusic = (s: AlarmSong): AlarmMusic => ({
+	trackIds: [s.id, ...s.then].slice(0, 500),
+	title: `${s.title}${s.artist ? `, de ${s.artist}` : ''}`
+});
+
 export const isAlarmMusic = (v: unknown): v is AlarmMusic => {
 	const m = v as AlarmMusic | null;
 	return (
@@ -117,7 +132,11 @@ export function parseAlarmInput(value: unknown): AlarmInput | null {
 			time: v.time,
 			day: v.day,
 			days,
-			label: label || `Alarma de las ${v.time}`,
+			label:
+				label ||
+				(isAlarmMusic(v.music)
+					? v.music.title.slice(0, MAX_ALARM_LABEL)
+					: `Alarma de las ${v.time}`),
 			people,
 			place,
 			...(isAlarmMusic(v.music) ? { music: v.music } : {})
