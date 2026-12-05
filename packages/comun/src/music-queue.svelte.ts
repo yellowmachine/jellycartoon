@@ -66,6 +66,9 @@ export function keepQueue() {
 		// is Modo DJ.
 		const isSong = (t: MusicTrack) => !t.clip && !t.src;
 		const songs = music.queue.filter(isSong);
+		// Seilide's «Tu música» too, apart (#700): by its id there, for the house to look for it.
+		const isEntry = (t: MusicTrack) => isSong(t) || (t.own === true && !t.clip);
+		const hasOwn = music.queue.some((t) => t.own === true);
 		return {
 			trackIds: songs.map((t) => t.id),
 			index: music.queue.slice(0, music.index).filter(isSong).length,
@@ -77,7 +80,13 @@ export function keepQueue() {
 			podcast: music.podcast?.id ?? null,
 			changedBy: untrack(deviceName),
 			playing: music.playing,
-			dj: dj.on ? $state.snapshot(dj.options) : null
+			dj: dj.on ? $state.snapshot(dj.options) : null,
+			...(hasOwn
+				? {
+						entries: music.queue.filter(isEntry).map((t) => (t.own ? { own: t.id } : t.id)),
+						entryIndex: music.queue.slice(0, music.index).filter(isEntry).length
+					}
+				: {})
 		};
 	}
 
@@ -145,7 +154,7 @@ export function keepQueue() {
 		const queue = snapshot();
 		const playing = music.playing;
 		if (playing) owner = true;
-		if (!queue.trackIds.length && !queue.radio && !queue.podcast) {
+		if (!queue.trackIds.length && !queue.entries?.length && !queue.radio && !queue.podcast) {
 			// Closed, or at the end of the queue.
 			owner = false;
 			clear();

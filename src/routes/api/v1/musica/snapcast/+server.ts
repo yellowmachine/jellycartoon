@@ -4,7 +4,20 @@ import { cloudUrl } from '#lib/server/kitchen.ts';
 import { cloudPerson } from '#lib/server/media-api.ts';
 import { tracksById } from '#lib/server/music/albums.ts';
 import { djQueueOnSnapcast, stopDjOnSnapcast } from '#lib/server/music/dj.ts';
-import { parseDjOptions } from 'comun/music.ts';
+import { parseDjOptions, type HouseSong } from 'comun/music.ts';
+import { houseIds } from '#lib/server/music/by-name.ts';
+
+/** One of the house's by id, or one of Seilide's by its name. */
+const isSong = (s: unknown): s is HouseSong =>
+	Number.isInteger(s) ||
+	(typeof s === 'object' &&
+		s !== null &&
+		typeof (s as { title?: unknown }).title === 'string' &&
+		(s as { title: string }).title.length <= 300 &&
+		typeof (s as { artist?: unknown }).artist === 'string' &&
+		(s as { artist: string }).artist.length <= 300 &&
+		((s as { durationSec?: unknown }).durationSec === null ||
+			typeof (s as { durationSec?: unknown }).durationSec === 'number'));
 import { parseRemote, remoteTracks } from '#lib/server/music/remote-snapcast.ts';
 import { streamFor } from '#lib/server/radio.ts';
 import {
@@ -46,28 +59,32 @@ export const POST: RequestHandler = async ({ request }) => {
 				break;
 			}
 			case 'play': {
-				const { trackIds, start, startSec } = body;
+				// The house's by id (`trackIds`), or with Seilide's «Tu música» by name (`songs`, #700).
+				const { trackIds, songs, start, startSec } = body;
+				const list = Array.isArray(songs) ? songs : trackIds;
 				if (
-					!Array.isArray(trackIds) ||
-					!trackIds.length ||
-					trackIds.length > 5000 ||
-					!trackIds.every((id: unknown) => Number.isInteger(id)) ||
+					!Array.isArray(list) ||
+					!list.length ||
+					list.length > 5000 ||
+					!list.every(isSong) ||
 					!Number.isInteger(start)
 				)
 					error(400, 'Lista no válida');
-				const tracks = await tracksById(trackIds);
+				const found = await houseIds(list, start);
+				const tracks = await tracksById(found.ids);
 				if (!tracks.length) error(400, 'No hay canciones que poner');
 				stopDjOnSnapcast();
 				const from = {
-					start,
-					startSec: typeof startSec === 'number' && startSec > 0 ? startSec : undefined,
+					start: found.start,
+					startSec:
+						!found.fromStart && typeof startSec === 'number' && startSec > 0 ? startSec : undefined,
 					who: person.id
 				};
 				// A list of Seilide's «Tu música» has its DJ there: the songs alone.
 				const dj = body.dj == null ? null : parseDjOptions(body.dj);
 				if (dj && !dj.playlist?.own) await djQueueOnSnapcast(dj, tracks, from);
 				else await queueOnSnapcast(tracks, { replace: true, ...from });
-				break;
+				return json({ ok: true, missing: found.missing });
 			}
 			case 'radio': {
 				if (typeof body.uuid !== 'string') error(400, 'Emisora no válida');

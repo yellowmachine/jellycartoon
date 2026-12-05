@@ -127,6 +127,16 @@ describe('parseQueueSave', () => {
 		const dj = { artists: [], lang: 'es', every: 3, voice: 'female', mix: true };
 		expect(parseQueueSave({ ...queue, dj })?.dj).toMatchObject({ voice: 'female', mix: true });
 		expect(parseQueueSave({ ...queue, dj: { lang: 'fr' } })).not.toHaveProperty('dj');
+		// «Tu música» (#700): every song in order, Seilide's apart; only those, a queue too.
+		const entries = [3, { own: 9 }, 4];
+		expect(parseQueueSave({ ...queue, entries, entryIndex: 1 })).toMatchObject({
+			entries,
+			entryIndex: 1
+		});
+		expect(
+			parseQueueSave({ ...queue, trackIds: [], index: 0, entries: [{ own: 9 }], entryIndex: 5 })
+		).toMatchObject({ trackIds: [], entryIndex: 0 });
+		expect(parseQueueSave({ ...queue, entries: [{ own: 'x' }] })).not.toHaveProperty('entries');
 		// #700: whether it was sounding, kept only when said.
 		expect(parseQueueSave({ ...queue, playing: true })?.playing).toBe(true);
 		expect(parseQueueSave({ ...queue, playing: 'sí' })).not.toHaveProperty('playing');

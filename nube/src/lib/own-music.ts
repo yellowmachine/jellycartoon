@@ -27,6 +27,7 @@ export const asTrack = (
 	album: a.title,
 	hasCover: false,
 	src: ownTrackSrc(t.id),
+	own: true,
 	cover: a.hasCover ? ownCoverUrl(a.id, a.coverVersion) : undefined,
 	home: ownAlbumUrl(a.id)
 });

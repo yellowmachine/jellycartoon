@@ -98,6 +98,8 @@ import {
 } from '#lib/rules.ts';
 import { askHouse, HouseProblem } from '#lib/server/house.ts';
 import { handOver, soundingQueue } from '#lib/server/music-now.ts';
+import { ownSongNames } from '#lib/server/own-music.ts';
+import type { HouseSong, QueueSave } from 'comun/music.ts';
 
 export { sameName, type Rule };
 
@@ -830,6 +832,27 @@ async function fire(
 	return true;
 }
 
+/**
+ * What the house is asked to put on: a station, or the songs from the one on, where it is now (it
+ * went on playing since its last save); with «Tu música», the house's by id and Seilide's by their
+ * title and artist, for the house to find them in its folder. Null, nothing it can (a podcast).
+ */
+async function houseBody(k: Kitchen, queue: QueueSave, savedAt: number) {
+	const startSec = queue.positionSec + (Date.now() - savedAt) / 1000;
+	if (queue.radio) return { action: 'radio', uuid: queue.radio };
+	if (queue.entries?.length) {
+		const ownIds = queue.entries.flatMap((e) => (typeof e === 'number' ? [] : [e.own]));
+		const names = await ownSongNames(k.familyId, ownIds);
+		const songs: HouseSong[] = queue.entries.map((e) =>
+			typeof e === 'number' ? e : (names.get(e.own) ?? { title: '', artist: '', durationSec: null })
+		);
+		return { action: 'play', songs, start: queue.entryIndex ?? 0, startSec, dj: queue.dj };
+	}
+	if (queue.trackIds.length)
+		return { action: 'play', trackIds: queue.trackIds, start: queue.index, startSec, dj: queue.dj };
+	return null;
+}
+
 /** Tries for the phone's save to come, if it has none recent: on a walk without coverage, it saves when it reaches the house's wifi. */
 const MUSIC_TRIES_MS = [0, 20_000, 45_000];
 
@@ -847,25 +870,30 @@ function musicHome(k: Kitchen, r: Rule, userId: string, why: string, attempt = 0
 		else console.info(`[reglas] «${r.understood}»: no sonaba nada en su móvil`, { id: r.id });
 		return;
 	}
-	const { queue } = left;
-	// Where it is now: it went on playing since its last save.
-	const startSec = queue.positionSec + (Date.now() - left.at) / 1000;
-	const body = queue.radio
-		? { action: 'radio', uuid: queue.radio }
-		: queue.trackIds.length
-			? { action: 'play', trackIds: queue.trackIds, start: queue.index, startSec, dj: queue.dj }
-			: null;
-	if (!body) {
-		console.info(`[reglas] «${r.understood}»: un podcast no se pone en casa`, { id: r.id });
-		return;
-	}
-	void askHouse(userId, left.email, '/musica/snapcast', {
-		method: 'POST',
-		body: JSON.stringify(body)
-	})
-		.then(() => {
+	void houseBody(k, left.queue, left.at)
+		.then(async (body) => {
+			if (!body) {
+				console.info(`[reglas] «${r.understood}»: un podcast no se pone en casa`, { id: r.id });
+				return;
+			}
+			const answer = await askHouse<{ missing?: number }>(userId, left.email, '/musica/snapcast', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			});
 			handOver(userId, left.session);
 			console.info(`[reglas] «${r.understood}»: su música sigue en casa: ${why}`, { id: r.id });
+			// Songs of «Tu música» the house does not have: said, only then.
+			const missing = answer?.missing ?? 0;
+			if (missing > 0)
+				await tell(k.familyId, [userId], {
+					kind: 'regla',
+					level: 'normal',
+					title: `🎵 ${missing === 1 ? 'Una canción' : `${missing} canciones`} de tu música no ${missing === 1 ? 'está' : 'están'} en casa`,
+					body: 'Sigue con las demás, las que también hay en la carpeta de música de casa.',
+					tag: `regla-${r.id}-musica`,
+					url: '/reglas',
+					ttl: 3600
+				}).catch(() => {});
 		})
 		.catch(async (err) => {
 			const problem =

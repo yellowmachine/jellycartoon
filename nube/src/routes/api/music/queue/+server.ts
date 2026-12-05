@@ -20,6 +20,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const session = locals.session!.id;
 	if (takeHandOver(userId, session)) return json({ enCasa: true });
 	rememberQueue(userId, locals.user!.email, session, queue);
+	// Only «Tu música» on: nothing of the house's to count.
+	if (!queue.trackIds.length && !queue.radio && !queue.podcast) return json({});
 	try {
 		await countListened(
 			{ id: locals.user!.id, email: locals.user!.email },

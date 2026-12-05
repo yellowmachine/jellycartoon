@@ -765,6 +765,27 @@ export async function trackAddress(familyId: string, id: number) {
 }
 
 /**
+ * Songs of the family's «Tu música» by their ids, as the house looks for them by name (#700): their
+ * title, artist and length; those not its own, left out.
+ */
+export async function ownSongNames(familyId: string, ids: number[]) {
+	if (!ids.length)
+		return new Map<number, { title: string; artist: string; durationSec: number | null }>();
+	const rows = await asFamily(familyId, (tx) =>
+		tx
+			.select({
+				id: ownTrack.id,
+				title: ownTrack.title,
+				artist: ownTrack.artist,
+				durationSec: ownTrack.durationSec
+			})
+			.from(ownTrack)
+			.where(inArray(ownTrack.id, ids))
+	);
+	return new Map(rows.map(({ id, ...song }) => [id, song]));
+}
+
+/**
  * An album's cover: a presigned address if it is a picture in the bucket, or the one kept from
  * inside a track (`file`, served by Seilide from the family's storage). Null, none.
  */
