@@ -246,17 +246,23 @@ export async function doOrder(
 			}
 		});
 	}
-	// A notice telling what was done, only once nothing is waiting for a yes.
+	// What it tells: said aloud, as the answer; to the whole family, also in their Buzón. A notice
+	// telling what was done, only once nothing is waiting for a yes.
+	const told: string[] = [];
 	for (const e of alone.filter((e) => e.effect === 'notify'))
-		if (!offered.length) await apply(k, userId, e);
+		if (!offered.length) {
+			told.push(String(e.args.text ?? ''));
+			if (e.args.to === 'home') await apply(k, userId, e);
+		}
 	const parts = [
+		...told.map((t) => (/[.!?…]$/.test(t) ? t : `${t}.`)),
 		...(done.length ? [`Hecho: ${done.join('; ')}.`] : []),
 		...(offered.length
 			? [
 					`Te lo he dejado en el Buzón para que digas que sí: ${offered.map(effectSaid).join('; ')}.`
 				]
 			: []),
-		...(!done.length && !offered.length ? ['No había nada que hacer.'] : [])
+		...(!done.length && !offered.length && !told.length ? ['No había nada que hacer.'] : [])
 	];
 	console.info('[orden]', { said, understood: order.understood, done, offered: offered.length });
 	return { said: parts.join(' ') };
