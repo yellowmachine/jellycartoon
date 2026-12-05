@@ -15,7 +15,9 @@ import {
 	parseUnread,
 	readerNews,
 	readerUrl,
-	readerWeb
+	readerWeb,
+	parseVoiceItems,
+	VOICE_TEXT
 } from './greader.ts';
 import { newsShown, newsUnread } from '#lib/news.ts';
 import { appRole } from './test-roles.ts';
@@ -423,5 +425,26 @@ describe('the card', () => {
 		await news.save('ana', HOME, 'lector', 'k');
 		const seen = await asUser('bea', (tx) => tx.select().from(newsLink));
 		expect(seen.map((r) => r.userId)).not.toContain('ana');
+	});
+});
+
+describe('parseVoiceItems (#702)', () => {
+	test('each one with the start of its text, as plain text', () => {
+		const body = JSON.stringify({
+			items: [
+				{
+					id: 'tag:google.com,2005:reader/item/0000000000000001',
+					title: 'Titular',
+					canonical: [{ href: 'https://ejemplo.es/1' }],
+					published: 1_800_000_000,
+					origin: { title: 'El País' },
+					summary: { content: `<p>Primera <b>frase</b>.</p><p>${'x'.repeat(400)}</p>` }
+				}
+			]
+		});
+		const [one] = parseVoiceItems(body);
+		expect(one).toMatchObject({ title: 'Titular', source: 'El País' });
+		expect(one!.text.startsWith('Primera frase.')).toBe(true);
+		expect(one!.text.length).toBe(VOICE_TEXT);
 	});
 });

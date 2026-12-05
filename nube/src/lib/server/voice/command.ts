@@ -86,6 +86,7 @@ import { converse, CONVERSE_SENTENCES } from './converse.ts';
 import { voiceFellBack } from './alarm.ts';
 import { leakedCalls, withoutTags } from './leaked-calls.ts';
 import { searchWeb, WEB_TOOL, webSearchTool } from './web-search.ts';
+import { NEWS_TOOL, newsAnswer, newsTool, pickNews } from './news.ts';
 import {
 	pauseByVoice,
 	plugPauseTool,
@@ -1268,7 +1269,7 @@ El tiempo («¿qué tiempo hará mañana?», «¿llueve esta tarde?», «¿hace 
 Si pregunta si conviene hacer algo según el tiempo (poner la lavadora y tender, regar, salir en bici, ir a la playa), contesta con el tiempo, sin preguntar. Que un enchufe se llame así no cambia la pregunta: solo es el enchufe si pide encenderlo o apagarlo.
 
 Temporizadores («avísame en 10 minutos», «pon un temporizador de 20 minutos para el horno»): «set_timer», sin preguntar. Con cada orden va la lista de los que hay en este dispositivo.
-Actualidad que no sabes (resultados, noticias, horarios, precios): «web_search» si la tienes, con la pregunta completa, y contesta corto con lo que encuentre; si no la tienes, di que no puedes buscar en internet (se activa en Ajustes → La voz, en Seilide).
+Noticias y actualidad («¿qué hay de nuevo?», «¿qué ha pasado con…?»): primero «news», las fuentes de la casa, sin preguntar; cuenta lo que digan, corto y diciendo de qué medio. Si no está ahí, o es un resultado, un horario o un precio, «web_search» si la tienes, con la pregunta completa; si no la tienes, di que no puedes buscar en internet (se activa en Ajustes → La voz, en Seilide).
 Alarmas y recordatorios a una hora («despiértame a las 7», «todos los días laborables a las 7:30», «el jueves a las 9 la cita del médico», «recuérdame a las 12 que llame al restaurante»): «set_alarm», sin preguntar, con lo que hay que hacer como nombre. Con cada orden va la lista de alarmas, con su número: para quitarla, saltarse unos días sin quitarla («hoy ya me he levantado», «mañana no me despiertes», «en vacaciones no»), deshacer un salto, cambiarle la hora o los días, pausarla o pararla, «change_alarm» con ese número (nunca la quites para ponerla de nuevo); si no está claro cuál, usa «ask».
 - «¿Cuánto le queda (a la pasta)?»: contesta con esa lista, sin herramientas.
 - «Otro de 5 minutos» es uno nuevo (nombre vacío), no el que ya hay de 5 minutos; «vuelve a empezar el de la pasta» sí usa su nombre.
@@ -1472,6 +1473,19 @@ async function runTool(
 	}
 	const kid = ctx.order.who.kid;
 	switch (name) {
+		case NEWS_TOOL: {
+			const query = typeof args.query === 'string' ? args.query : '';
+			try {
+				// Not loaded with the voice: it reads the database (the family's admins).
+				const { houseNews } = await import('./news-reader.ts');
+				const items = await houseNews(ctx.k, ctx.order.satellite ? null : ctx.k.userId);
+				if (!items)
+					return `Nadie de la casa tiene un lector de noticias conectado (Inicio → Noticias en Seilide).${ctx.settings.web.on ? ' Busca en internet con «web_search».' : ''}`;
+				return newsAnswer(pickNews(items, query), query);
+			} catch (err) {
+				return `No se pudieron leer las noticias: ${err instanceof Error ? err.message : String(err)}`;
+			}
+		}
 		case WEB_TOOL: {
 			const query = typeof args.query === 'string' ? args.query.trim() : '';
 			if (!query) return 'Falta qué buscar.';
@@ -2854,6 +2868,7 @@ async function voiceTurn(
 		...(request.car && request.phoneContacts ? [phoneTool] : []),
 		usedLearnedTool,
 		...(kid ? [] : memoryTools(Boolean(satellite))),
+		...(kid ? [] : [newsTool]),
 		...(settings.web.on ? [webSearchTool] : []),
 		converseTool
 	]
