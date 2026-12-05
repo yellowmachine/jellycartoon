@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { QueueSave } from 'comun/music.ts';
-import { handOver, rememberQueue, SOUNDING_MS, soundingQueue, takeHandOver } from './music-now.ts';
+import { forgetQueue, rememberQueue, SOUNDING_MS, soundingQueue } from './music-now.ts';
 
 const queue = (playing: boolean): QueueSave => ({
 	trackIds: [3, 4, 5],
@@ -25,12 +25,11 @@ describe('the queue a rule takes home (#700)', () => {
 		expect(soundingQueue('nadie')).toBeNull();
 	});
 
-	test('handed over: that session told once, another one not', () => {
+	test('taken home: forgotten, not taken twice; the phone saving again brings it back', () => {
 		rememberQueue('u2', 'luis@ejemplo.es', 's2', queue(true));
-		handOver('u2', 's2');
+		forgetQueue('u2');
 		expect(soundingQueue('u2')).toBeNull();
-		expect(takeHandOver('u2', 'otra')).toBe(false);
-		expect(takeHandOver('u2', 's2')).toBe(true);
-		expect(takeHandOver('u2', 's2')).toBe(false);
+		rememberQueue('u2', 'luis@ejemplo.es', 's2', queue(true));
+		expect(soundingQueue('u2')).not.toBeNull();
 	});
 });

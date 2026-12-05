@@ -14,8 +14,6 @@ interface Left {
 }
 
 const left = new Map<string, Left>();
-/** Whose queue went on in the house, from which session: its next save is told to stop. */
-const handedOver = new Map<string, string>();
 
 /** A queue saved counts as sounding now this long after (the player saves every 15 s). */
 export const SOUNDING_MS = 2 * 60_000;
@@ -30,15 +28,10 @@ export function soundingQueue(userId: string, now = Date.now()) {
 	return l && l.queue.playing === true && now - l.at <= SOUNDING_MS ? l : null;
 }
 
-/** It goes on in the house: that session's player is told so at its next save. */
-export function handOver(userId: string, session: string) {
-	handedOver.set(userId, session);
+/**
+ * It went on in the house: forgotten, so that it is not taken there twice. The phone is not told to
+ * stop: its place says «llegado» some minutes before the door, so it plays until they stop it.
+ */
+export function forgetQueue(userId: string) {
 	left.delete(userId);
-}
-
-/** Whether this save's player has to stop because it goes on in the house: told once. */
-export function takeHandOver(userId: string, session: string) {
-	if (handedOver.get(userId) !== session) return false;
-	handedOver.delete(userId);
-	return true;
 }
