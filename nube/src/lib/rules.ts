@@ -64,7 +64,8 @@ export type PlaceMoment = (typeof PLACE_MOMENTS)[number];
  * post-it or something on the list, something in today's agenda, the weather in the next hours,
  * what the solar panels will do (Energía → Previsión, #513), or the temperature a sensor reads at
  * home (#508, #557: «si en casa hay menos de 15 grados»), or something sounding in the house now
- * (#708: «salvo que haya algo sonando»).
+ * (#708: «salvo que haya algo sonando»); being now at one of one's places (#708, OwnTracks, only
+ * one's own), the time and the day of the week, or night where the family lives.
  */
 export const CONDITIONS = [
 	'de_viaje',
@@ -74,9 +75,34 @@ export const CONDITIONS = [
 	'tiempo',
 	'placas',
 	'temperatura',
-	'casa_suena'
+	'casa_suena',
+	'en_lugar',
+	'franja',
+	'de_noche'
 ] as const;
 export type ConditionKind = (typeof CONDITIONS)[number];
+
+/** The days of the week, as a rule says them; `getUTCDay`'s order from Monday. */
+export const WEEKDAYS = [
+	'lunes',
+	'martes',
+	'miercoles',
+	'jueves',
+	'viernes',
+	'sabado',
+	'domingo'
+] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+/**
+ * A span of the day and the week (#708): from `from` to `to` (`HH:MM`; null, from midnight or to
+ * midnight; `from` after `to`, across midnight), on `days` (none, every day).
+ */
+export interface TimeWindow {
+	from: string | null;
+	to: string | null;
+	days: Weekday[];
+}
 
 /**
  * The panels' (#513 phase 4), as Energía → Previsión forecasts them: sun to spare today (still to
@@ -164,6 +190,8 @@ export interface Condition {
 	temperature?: TemperatureCheck | null;
 	/** For casa_suena (#708): what has to sound, music, the TV or anything. */
 	sounding?: SoundingWhat;
+	/** For franja (#708). */
+	window?: TimeWindow;
 }
 
 export interface RuleNotice {
@@ -340,6 +368,22 @@ const wordList = (v: unknown) =>
 const clock = (v: unknown) =>
 	typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : null;
 
+/**
+ * A rule's span of time (#708) checked: its times as `HH:MM` or null, its days known ones, once
+ * each, in order; null if it says nothing (all day, every day) or from and to are the same.
+ */
+export function windowOf(v: unknown): TimeWindow | null {
+	if (!v || typeof v !== 'object') return null;
+	const w = v as Record<string, unknown>;
+	const from = clock(w.from);
+	const to = clock(w.to);
+	const said = Array.isArray(w.days) ? w.days : [];
+	const days = WEEKDAYS.filter((d) => said.includes(d));
+	if (from && from === to) return null;
+	if (!from && !to && (!days.length || days.length === WEEKDAYS.length)) return null;
+	return { from, to, days: days.length === WEEKDAYS.length ? [] : days };
+}
+
 /** `YYYY-MM-DD`, a real day. */
 const dayOf = (v: unknown) => {
 	if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
@@ -424,6 +468,8 @@ export interface TranslatedRule {
 		temperature?: { sensor: string; compare: string; degrees: number };
 		/** For casa_suena: `cualquiera`, `musica` or `tele`; `ninguno` elsewhere. */
 		sounding?: string;
+		/** For franja; elsewhere, nulls and no days. */
+		window?: { from: string | null; to: string | null; days: string[] };
 	}[];
 	then: string;
 	deduce: { text: string; days: number };
@@ -548,7 +594,8 @@ export function specOf(
 					({ c }) =>
 						isOneOf(CONDITIONS, c?.kind) &&
 						(c.kind !== 'tiempo' || weatherOf(c.weather)) &&
-						(c.kind !== 'placas' || isOneOf(SOLAR_CHECKS, c.solar))
+						(c.kind !== 'placas' || isOneOf(SOLAR_CHECKS, c.solar)) &&
+						(c.kind !== 'franja' || windowOf(c.window))
 				)
 				.slice(0, MAX_CONDITIONS)
 				.map(({ c, temperature }) => ({
@@ -563,7 +610,8 @@ export function specOf(
 					// «Salvo que haya algo sonando»: anything, unless it says music or the TV.
 					...(c.kind === 'casa_suena'
 						? { sounding: isOneOf(SOUNDING, c.sounding) ? c.sounding : 'cualquiera' }
-						: {})
+						: {}),
+					...(c.kind === 'franja' ? { window: windowOf(c.window)! } : {})
 				})),
 			then,
 			deduce:
@@ -676,7 +724,16 @@ export const RULE_SCHEMA = {
 			items: {
 				type: 'object',
 				additionalProperties: false,
-				required: ['kind', 'words', 'negate', 'weather', 'solar', 'temperature', 'sounding'],
+				required: [
+					'kind',
+					'words',
+					'negate',
+					'weather',
+					'solar',
+					'temperature',
+					'sounding',
+					'window'
+				],
 				properties: {
 					kind: { type: 'string', enum: [...CONDITIONS] },
 					words,
@@ -693,7 +750,17 @@ export const RULE_SCHEMA = {
 							degrees: { type: 'number' }
 						}
 					},
-					sounding: { type: 'string', enum: ['ninguno', ...SOUNDING] }
+					sounding: { type: 'string', enum: ['ninguno', ...SOUNDING] },
+					window: {
+						type: 'object',
+						additionalProperties: false,
+						required: ['from', 'to', 'days'],
+						properties: {
+							from: { type: ['string', 'null'] },
+							to: { type: ['string', 'null'] },
+							days: { type: 'array', items: { type: 'string', enum: [...WEEKDAYS] } }
+						}
+					}
 				}
 			}
 		},

@@ -82,6 +82,7 @@ import { PLUG_KINDS } from '#lib/plugs.ts';
 import { EXPENSE_CATEGORIES } from 'comun/expenses.ts';
 import { proposeExpense } from '#lib/server/propose-expense.ts';
 import { owntracksPlaceNames } from '#lib/server/owntracks/places.ts';
+import { owntracks } from '#lib/server/owntracks/owntracks.ts';
 import {
 	MAX_PLUG_MIN,
 	MAX_RULE,
@@ -349,6 +350,9 @@ Qué tiene que cumplirse además («conditions», puede estar vacío), cada una 
 - «placas»: lo que harán las placas solares de la familia según Energía → Previsión, en «solar»: «sobra_sol» (hoy, en las horas que quedan, sobra sol de las placas: buen momento para la lavadora o el termo), «bateria_no_llega» (esta noche la batería se acaba antes de que salga el sol) o «poco_sol_manana» (mañana darán menos de la mitad que hoy). «solar» es «ninguno» en las demás condiciones.
 - «temperatura»: la temperatura que mide ahora un sensor de casa (arriba), en «temperature»: «sensor», su nombre exactamente como está en la lista si dice la habitación («en el dormitorio»), o «casa» si dice la casa o no dice dónde; «compare», «menos_de» o «mas_de»; «degrees», los grados («si en casa hay menos de 15 grados» → {"sensor": "casa", "compare": "menos_de", "degrees": 15}; «si hace frío en casa», menos de 18; «si hace calor en casa», más de 26). Si no hay sensores, «possible» false. En las demás condiciones, {"sensor": "", "compare": "ninguno", "degrees": 0}.
 - «casa_suena»: que ahora suene algo en casa, en «sounding»: «musica» (una canción, la radio o un podcast por los altavoces), «tele» (una serie, una película, un canal o un juego, en la tele, el salón o una tablet de casa) o «cualquiera» (las dos, o sin decir qué). Casi siempre con «negate» true: «salvo que haya algo sonando», «si no hay nada puesto», «si no está la tele puesta» («tele»), «si no suena música» («musica»). Lo que suena en el móvil de alguien no cuenta. En las demás condiciones, «sounding» «ninguno».
+- «en_lugar»: que quien habla esté ahora en uno de sus sitios (arriba), según su móvil con OwnTracks; «words», el sitio en una o dos palabras («casa», «trabajo»); con «negate» true, que no esté («si no estoy en casa», «si estoy fuera de casa»). Solo de quien habla y en sus reglas: para otra persona («si María está en casa»), para nadie («si no hay nadie en casa») o en las reglas de la casa, «possible» false y en «why_not»: «Las reglas solo saben dónde estás tú: cada uno ve solo dónde está él».
+- «franja»: la hora o el día de la semana de ahora, en «window»: «from» y «to» (HH:MM; «from» null, desde las 00:00; «to» null, hasta las 24:00; puede cruzar la medianoche: «de 10 de la noche a 7» → 22:00 y 07:00) y «days», los días que vale (vacío: todos; «entre semana» → lunes a viernes; «el fin de semana» → sabado y domingo; «los martes» → martes). «Solo entre semana», «después de las 10 de la noche» (from 22:00, to null), «antes de las 8» (from null, to 08:00), «salvo de madrugada» (negate true, de 00:00 a 07:00), «por la mañana» (07:00 a 14:00), «por la tarde» (14:00 a 21:00), «por la noche» a una hora, mejor «de_noche» si es por el sol. En las demás condiciones, {"from": null, "to": null, "days": []}.
+- «de_noche»: que ya sea de noche donde vive la familia, entre la puesta y la salida del sol (cambia con las estaciones): «si ya es de noche», «si ha anochecido»; con «negate» true, «si todavía es de día».
 
 Qué hace («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
 «temporizador»: pone un temporizador de la casa que suena en toda la casa al acabar, cuando la regla pide esperar un rato después de lo que pasa («una hora después», «a los 20 minutos», «ponme un temporizador»): «timer.minutes», cuántos minutos; «timer.label», para qué, corto y como se diría al sonar («Sacar las bebidas del congelador»). «notice.text» vacío y «say» false: el temporizador ya suena. Sin temporizador, «timer» {"minutes": 0, "label": ""}.
@@ -735,7 +739,11 @@ function worldOf(
 		},
 		...(now
 			? {
-					soundingAtHome: () => (sounding ??= soundingIn(familyId))
+					soundingAtHome: () => (sounding ??= soundingIn(familyId)),
+					placesNow: async (r: Rule) => {
+						const places = r.userId ? await owntracks.placesInside(r.userId) : null;
+						return places ?? 'no tienes OwnTracks conectado (Ajustes → OwnTracks)';
+					}
 				}
 			: {}),
 		forecast: async (lat, lon, day, time) => {

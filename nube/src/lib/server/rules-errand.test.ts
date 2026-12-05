@@ -94,6 +94,10 @@ mock.module('#lib/server/family-settings.ts', () => ({
 	familyPlace: async () => null,
 	openRouterKey: async () => null
 }));
+// Where one is (#708): not connected.
+mock.module('#lib/server/owntracks/owntracks.ts', () => ({
+	owntracks: { placesInside: async () => null }
+}));
 mock.module('#lib/server/house.ts', () => ({
 	houseAsleep: () => false,
 	familyHasHouse: async () => false,

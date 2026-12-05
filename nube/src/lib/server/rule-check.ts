@@ -1,5 +1,5 @@
 import { addDays, dayName, localTime } from 'comun/agenda.ts';
-import { sunsetOf } from 'comun/sun.ts';
+import { sunriseOf, sunsetOf } from 'comun/sun.ts';
 import { timeLabel } from 'comun/timer-names.ts';
 import type { Occurrence } from 'comun/agenda.ts';
 import { fold } from 'comun/music.ts';
@@ -14,7 +14,9 @@ import {
 	type RuleSpec,
 	type SolarCheck,
 	type TemperatureCheck,
-	type WeatherCheck
+	type TimeWindow,
+	type WeatherCheck,
+	WEEKDAYS
 } from '#lib/rules.ts';
 import type { SolarDay } from '#lib/solar.ts';
 import type { Sounding } from 'comun/sounding.ts';
@@ -117,6 +119,11 @@ export interface World {
 	 * answer). Unset: a moment to come (a simulation), which cannot be known beforehand.
 	 */
 	soundingAtHome?(r: Rule): Promise<Sounding[] | string>;
+	/**
+	 * The places a rule's person is at now, as OwnTracks told it (#708); a string, why it is not
+	 * known (OwnTracks not connected). Unset: a moment to come, not known beforehand.
+	 */
+	placesNow?(r: Rule): Promise<string[] | string>;
 	/**
 	 * Whether `text` is what `r` waits for, by its meaning, when its words do not find it: kept,
 	 * or asked; null, not known (words only).
@@ -372,6 +379,44 @@ async function holds(
 						: 'en casa no suena nada';
 			break;
 		}
+		case 'en_lugar': {
+			// Where one is, only one's own (#593): a house's rule never knows.
+			if (!r.userId) return { ok: false, why: 'una regla de la casa no sabe dónde está nadie' };
+			if (!w.placesNow) return { ok: true, why: 'dónde estés no se sabe de antemano' };
+			const places = await w.placesNow(r);
+			if (typeof places === 'string') return { ok: false, why: places, unknown: true };
+			const place = places.find((p) => hasWords(c.words, p));
+			found = place ? `estás en «${place}»` : null;
+			none = c.words.length
+				? `no estás en ${quoted(c.words)}`
+				: 'no estás en ninguno de tus sitios';
+			break;
+		}
+		case 'franja': {
+			if (!c.window) break;
+			const now = `es ${dayName(today)} y son las ${w.time}`;
+			found = inWindow(c.window, today, w.time) ? now : null;
+			none = now;
+			break;
+		}
+		case 'de_noche': {
+			const home = await w.home(r);
+			if (!home)
+				return {
+					ok: false,
+					why: 'no sé dónde vivís (Ajustes → «Dónde vivís»)',
+					unknown: true
+				};
+			const at: [number, number] = [home.lon, home.lat];
+			const sunset = sunsetOf(at, today);
+			const sunrise = sunriseOf(at, today);
+			const set = sunset ? localTime(sunset) : null;
+			const rise = sunrise ? localTime(sunrise) : null;
+			if (set && w.time >= set) found = `ya es de noche (anocheció a las ${set})`;
+			else if (rise && w.time < rise) found = `todavía es de noche (amanece a las ${rise})`;
+			none = set ? `todavía es de día (anochece a las ${set})` : 'es de día';
+			break;
+		}
 		case 'agenda_hoy': {
 			const o = await firstFitting(
 				w,
@@ -388,6 +433,23 @@ async function holds(
 	}
 	const ok = c.negate ? !found : Boolean(found);
 	return { ok, why: found ?? none };
+}
+
+/** Monday 0 … Sunday 6. */
+const weekdayOf = (day: string) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
+
+/**
+ * Whether `day` at `time` is in a rule's span (#708): one of its days, from `from` (included) to
+ * `to` (not), across midnight if `from` is later; across midnight, its days are those it starts
+ * on (Friday from 22:00 to 7:00 is Saturday's early hours too).
+ */
+export function inWindow(win: TimeWindow, day: string, time: string) {
+	const from = win.from ?? '00:00';
+	const to = win.to ?? '24:00';
+	const dayOk = (d: number) => !win.days.length || win.days.includes(WEEKDAYS[d]!);
+	const today = weekdayOf(day);
+	if (from < to) return dayOk(today) && time >= from && time < to;
+	return (dayOk(today) && time >= from) || (dayOk((today + 6) % 7) && time < to);
 }
 
 /**

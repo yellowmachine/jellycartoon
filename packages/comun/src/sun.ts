@@ -53,3 +53,19 @@ export function sunsetOf(at: LngLat, day: string): Date | null {
 	}
 	return null;
 }
+
+/**
+ * When the sun rises at `at` on `day`, to the minute: the first minute before its noon there with
+ * it above the horizon, going back; null where it does not rise that day. Rules' «si es de noche»
+ * (#708).
+ */
+export function sunriseOf(at: LngLat, day: string): Date | null {
+	const [y, m, d] = day.split('-').map(Number);
+	const noon = Date.UTC(y!, m! - 1, d!, 12) - (at[0] / 15) * 3_600_000;
+	if (!isDaytime(at, new Date(noon))) return null;
+	for (let minute = 1; minute <= 12 * 60; minute++) {
+		if (!isDaytime(at, new Date(noon - minute * 60_000)))
+			return new Date(noon - (minute - 1) * 60_000);
+	}
+	return null;
+}

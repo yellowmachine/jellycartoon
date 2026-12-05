@@ -225,6 +225,29 @@ export function owntracksScope(db: AnyDb, { role }: { role?: string } = {}) {
 		);
 	}
 
+	/**
+	 * Where they are now (#708), for their rules' «si estoy en…»: the places whose last transition
+	 * was arriving; null, OwnTracks not connected (not known).
+	 */
+	function placesInside(userId: string) {
+		return asUser(userId, async (tx) => {
+			const [link] = await tx
+				.select({ userId: owntracksLink.userId })
+				.from(owntracksLink)
+				.where(eq(owntracksLink.userId, userId));
+			if (!link) return null;
+			const last = await tx
+				.selectDistinctOn([owntracksEvent.place], {
+					place: owntracksEvent.place,
+					moment: owntracksEvent.moment
+				})
+				.from(owntracksEvent)
+				.where(eq(owntracksEvent.userId, userId))
+				.orderBy(owntracksEvent.place, desc(owntracksEvent.at));
+			return last.filter((e) => e.moment === 'llega').map((e) => e.place);
+		});
+	}
+
 	/** What is left of the days between two, both included. */
 	function summariesBetween(userId: string, from: string, to: string) {
 		return asUser(userId, (tx) =>
@@ -347,6 +370,7 @@ export function owntracksScope(db: AnyDb, { role }: { role?: string } = {}) {
 		firstDay,
 		summarizeOld,
 		saveTransition,
-		transitionsBetween
+		transitionsBetween,
+		placesInside
 	};
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { plugSaid, ruleSaid, specOf, type TranslatedRule } from './rules.ts';
+import { plugSaid, ruleSaid, specOf, windowOf, type TranslatedRule } from './rules.ts';
 
 const none = { what: 'ninguno', hours: 0, threshold: null, where: 'casa' };
 
@@ -436,6 +436,39 @@ describe('specOf', () => {
 		expect(specOf(answer(), resolve, { sensors })).toMatchObject({
 			spec: { conditions: [{ kind: 'de_viaje' }] }
 		});
+	});
+
+	test('a span of time (#708): times and known days; nothing said, none', () => {
+		expect(windowOf({ from: '22:00', to: '07:00', days: ['viernes', 'lunes', 'x'] })).toEqual({
+			from: '22:00',
+			to: '07:00',
+			days: ['lunes', 'viernes']
+		});
+		expect(windowOf({ from: '25:00', to: null, days: [] })).toBeNull();
+		expect(windowOf({ from: '08:00', to: '08:00', days: [] })).toBeNull();
+		expect(
+			windowOf({
+				from: null,
+				to: '08:00',
+				days: ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo']
+			})
+		).toEqual({ from: null, to: '08:00', days: [] });
+		const spanned = specOf(
+			answer({
+				conditions: [
+					{
+						kind: 'franja',
+						words: [],
+						negate: true,
+						weather: none,
+						window: { from: null, to: null, days: [] }
+					}
+				]
+			}),
+			resolve
+		);
+		// Saying nothing, it is left out.
+		expect('spec' in spanned && spanned.spec.conditions).toEqual([]);
 	});
 
 	test('something sounding at home (#708): what it says, or anything', () => {
