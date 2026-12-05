@@ -138,6 +138,14 @@ function fits(v: Value, type: KeyType): boolean {
 	return true;
 }
 
+/**
+ * A rule read: its spec (its tree, `when`, `once`) and, as the AI wrote them, the sentence it
+ * understood; or only why it is not possible.
+ */
+export type Read =
+	| (Omit<RuleSpec, 'nodes'> & { nodes: RuleNode[]; understood?: string; whyNot?: undefined })
+	| { whyNot: string; understood?: string };
+
 class Parser {
 	private i = 0;
 	/** The answers asked so far, by name: a condition after looks at one asked before. */
@@ -166,22 +174,34 @@ class Parser {
 		while (this.is('nl') || this.is('punct', ';')) this.i++;
 	}
 
-	rule(): Omit<RuleSpec, 'nodes'> & { nodes: RuleNode[] } {
+	rule(): Read {
 		this.skipNl();
 		this.eat('ident', 'rule', `a rule starts with \`rule\`, found ${said(this.tok)}`);
 		const head = this.is('label') ? this.args(true) : { pos: [], kw: new Map() };
 		let once = false;
 		let template: string | undefined;
+		let understood: string | undefined;
+		let whyNot: string | undefined;
 		for (const [k, { v, tok }] of head.kw) {
 			if (k === 'once' && typeof v === 'boolean') once = v;
 			else if (k === 'template' && typeof v === 'string') template = v;
+			else if (k === 'understood' && typeof v === 'string') understood = v;
+			else if (k === 'whyNot' && typeof v === 'string') whyNot = v;
 			else this.fail(`\`rule\` does not take \`${snake(k)}\``, tok);
 		}
 		const body = this.block();
 		this.skipNl();
 		if (!this.is('eof')) this.fail(`unexpected ${said(this.tok)} after the end of the rule`);
+		// Not possible (`why_not:`): nothing more needed.
+		if (whyNot !== undefined) return { whyNot, understood };
 		if (!this.when) this.fail('missing `on`: when the rule is checked');
-		return { when: this.when, nodes: lower(body), once, ...(template ? { template } : {}) };
+		return {
+			when: this.when,
+			nodes: lower(body),
+			once,
+			...(template ? { template } : {}),
+			...(understood !== undefined ? { understood } : {})
+		};
 	}
 
 	/** `do … end` or `{ … }`. */
@@ -214,10 +234,18 @@ class Parser {
 
 	private stmt(top: boolean): Stmt | null {
 		const t = this.tok;
-		if (this.word('on')) {
+		// A trigger's name alone at the top of the rule (`daily(time: "08:00")`, as the AI may
+		// write it): its `on`, left out; it can be nothing else there.
+		const bare =
+			top &&
+			!this.when &&
+			this.is('ident') &&
+			String(this.tok.v) in TRIGGER_NAMES.in &&
+			!(String(this.tok.v) in ACTION_NAMES.in);
+		if (this.word('on') || bare) {
 			if (!top) this.fail('`on` goes at the top of the rule, not inside an `if`');
 			if (this.when) this.fail('a rule has only one `on`');
-			this.i++;
+			if (!bare) this.i++;
 			this.when = this.trigger();
 			return null;
 		}
@@ -272,6 +300,7 @@ class Parser {
 			if (this.word('elsif')) other = [this.ifStmt()];
 			else if (this.word('else')) {
 				this.i++;
+				this.elseSaid();
 				this.eat('punct', '{', 'expected `{` after `else`');
 				other = this.body(['}'], false);
 				this.eat('punct', '}');
@@ -288,10 +317,20 @@ class Parser {
 		}
 		if (this.word('else')) {
 			this.i++;
+			this.elseSaid();
 			other = this.body(['end'], false);
 		}
 		this.eat('ident', 'end', 'missing `end` of the `if`');
 		return { k: 'if', conds, said: saidText, then, else: other };
+	}
+
+	/** `else, said: "…"`, as the AI may write it: an `else` is no step, so its sentence goes. */
+	private elseSaid() {
+		if (!this.is('punct', ',')) return;
+		this.i++;
+		const l = this.eat('label', undefined, 'expected `said:` after the comma');
+		if (l.v !== 'said') this.fail('expected `said:` after the comma', l);
+		this.eat('string', undefined, '`said` is a quoted string');
 	}
 
 	private condition(): Condition {
@@ -481,6 +520,10 @@ class Parser {
 		const own = ACT_FIELD[then];
 		if (own) Object.assign(act, { [own.field]: this.object(kw, own.keys, name, t) });
 		else if (kw.size) this.fail(`\`${name}\` does not take \`${snake([...kw.keys()][0]!)}\``, t);
+		if (act.expense) {
+			const { amount, ...rest } = act.expense as unknown as { amount: number };
+			act.expense = { ...rest, total: Math.round(amount * 100) } as RuleAct['expense'];
+		}
 		return { k: 'do', act, said: saidText };
 	}
 
@@ -521,7 +564,10 @@ class Parser {
 			if (this.is('punct', ',')) {
 				this.i++;
 				if (bracket) this.skipNl();
-			} else if (!ends()) this.fail(`expected \`,\` or the end, found ${said(this.tok)}`);
+			}
+			// Before a `key:` the comma may be left out, as the AI often does: it can only start one.
+			else if (!ends() && !this.is('label'))
+				this.fail(`expected \`,\` or the end, found ${said(this.tok)}`);
 		}
 		if (bracket) this.eat('punct', ')');
 		return out;
@@ -562,7 +608,7 @@ class Parser {
 				hash[k.v as string] = this.value();
 				this.skipNl();
 				if (this.is('punct', ',')) this.i++;
-				else if (!this.is('punct', '}'))
+				else if (!this.is('punct', '}') && !this.is('label'))
 					this.fail(`expected \`,\` or \`}\`, found ${said(this.tok)}`);
 				this.skipNl();
 			}
@@ -609,6 +655,13 @@ export function lower(stmts: Stmt[]): RuleNode[] {
 }
 
 /** A rule in Pizca read into its spec: `{ when, nodes, once }`; or why not, where. */
-export function parseRule(text: string) {
+export function readRule(text: string): Read {
 	return new Parser(lex(text)).rule();
+}
+
+/** A rule in Pizca that is one: its spec; what is not one (`why_not:`), a `PizcaError`. */
+export function parseRule(text: string) {
+	const read = readRule(text);
+	if (read.whyNot !== undefined) throw new PizcaError(1, 1, `not a rule: ${read.whyNot}`);
+	return read;
 }

@@ -161,7 +161,10 @@ export function actOf(a: RuleAct, said: string): string {
 	} else {
 		const own = ACT_FIELD[a.then];
 		const v = own ? a[own.field] : undefined;
-		if (v) args.push(...kwargs(v as unknown as Record<string, unknown>));
+		if (v && a.then === 'gasto' && a.expense) {
+			const { total, ...rest } = a.expense;
+			args.push(...kwargs({ amount: total / 100, ...rest }));
+		} else if (v) args.push(...kwargs(v as unknown as Record<string, unknown>));
 		const notice = noticeChanged(a.notice);
 		if (Object.keys(notice).length) args.push(`notice: ${valueOf(notice)}`);
 	}

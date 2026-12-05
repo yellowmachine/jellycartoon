@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { addDays, dayName, localDay, localTime } from 'comun/agenda.ts';
 import { OWN_WORDS } from 'comun/own-words.ts';
+import { SYSTEM } from '#lib/server/rule-prompt.ts';
 import { rule } from '#lib/server/db/schema.ts';
 import {
 	agendaBetween,
@@ -80,12 +81,10 @@ import { expect as expectCause, satelliteSwitched, unexpect } from '#lib/server/
 import type { CauseInput } from '#lib/plug-cause.ts';
 import { sensorsIn } from '#lib/server/plugs/sensors.ts';
 import { PLUG_KINDS } from '#lib/plugs.ts';
-import { EXPENSE_CATEGORIES } from 'comun/expenses.ts';
 import { proposeExpense } from '#lib/server/propose-expense.ts';
 import { owntracksPlaceNames } from '#lib/server/owntracks/places.ts';
 import { owntracks } from '#lib/server/owntracks/owntracks.ts';
 import {
-	MAX_PLUG_MIN,
 	MAX_RULE,
 	plugSaid,
 	plugVerb,
@@ -102,10 +101,7 @@ import {
 	actsOf,
 	actsSaid,
 	conditionsIn,
-	simpleOf,
-	MAX_ACTS,
-	MAX_ASKS,
-	MAX_NODES
+	simpleOf
 } from '#lib/rules.ts';
 import { askHouse, HouseProblem } from '#lib/server/house.ts';
 import { forgetQueue, soundingQueue } from '#lib/server/music-now.ts';
@@ -317,72 +313,6 @@ async function forgetOldErrands(k: Kitchen, rules: Rule[]) {
 }
 
 // ——— Understanding it ———
-
-const SYSTEM = (
-	today: string,
-	now: string,
-	people: string[],
-	who: string,
-	plugs: string[],
-	sensors: string[],
-	places: string[]
-) =>
-	`Conviertes una regla de una familia, dicha en español, en datos que un programa comprueba solo, sin IA. Hoy es ${dayName(today, true)} (${today}), son las ${now}. La familia: ${people.join(', ') || 'nadie más'}. ${who}
-Enchufes de la familia (Enchufes): ${plugs.join(', ') || 'ninguno'}.
-Sensores de temperatura de la familia: ${sensors.join(', ') || 'ninguno'}.
-Sitios de quien habla, para «lugar»: ${places.join(', ') || 'ninguno'}.
-
-Cuándo se mira («when.kind»), solo una:
-- «agenda»: cuando empieza una cita de la Agenda cuyo título tiene «words» («cuando vengan mis padres» → ["padres"]); «minutes_before» antes (0, al empezar; «la víspera», 1440).
-- «nevera»: cuando alguien pone un post-it o algo en la lista de la compra con «words» (vacío: cualquiera).
-- «recuerdo»: cuando alguien le pide a la voz recordar algo con «words».
-- «viaje_empieza» / «viaje_acaba»: cuando empieza o acaba un viaje de Viajes (de quien habla; de la casa, cualquiera); «minutes_before» antes.
-- «cada_dia»: todos los días a la hora «time» (HH:MM).
-- «en_fecha»: un día concreto, una sola vez, a la hora «time» (HH:MM): «mañana a las 9», «el viernes a las 15:00», «hoy a las 8 de la tarde» (20:00); «day», ese día como YYYY-MM-DD, calculado desde hoy. Sin hora clara, «possible» false. «day» es null en los demás.
-- «tiempo»: cuando el tiempo de «weather» empieza a cumplirse (se mira cada media hora; avisa una vez, y otra si deja de cumplirse y vuelve, o al día siguiente): «si va a llover esta tarde, avísame para recoger la ropa».
-- «dicho»: cuando alguien le dice a la voz algo con «words» («cuando diga que pongo la lavadora» → ["lavadora"]), sea la orden que sea; solo por esas palabras.
-- «toma_sin_marcar»: cuando una toma de Medicación sigue sin marcar «minutes_after» minutos después de su hora (0: media hora); «words», el nombre de la persona que la toma (vacío: cualquiera).
-- «compra»: cuando se guarda en Gastos una compra (un ticket, una factura, un gasto dicho) con algo de «words» («si compro bebida» → ["bebida"]; «words», lo comprado en una o dos palabras, sin «comprar»); se mira una vez por compra.
-- «enchufe»: cuando un aparato enchufado a un enchufe de Enchufes empieza o acaba de funcionar (un lavado, no un momento): «plug» «empieza» o «termina» («cuando acabe la lavadora», «cuando la lavadora termine» → «termina»; «cuando ponga la lavadora», «cuando arranque» → «empieza»; sin decirlo, «termina»); «words», el aparato en una palabra («lavadora», «lavavajillas», «secadora»; vacío: cualquiera). «plug» es «ninguno» en los demás.
-- «lugar»: cuando quien habla llega a uno de sus sitios (arriba) o sale de él, según su móvil con OwnTracks: «place» «llega» («cuando llegue a casa», «al llegar al trabajo») o «sale» («cuando salga del trabajo», «al irme de casa»; sin decirlo, «llega»); «words», el nombre del sitio en una o dos palabras («casa», «trabajo»; vacío: cualquiera). Solo de quien habla: no vale para otra persona («cuando llegue Ana») ni en una regla de la casa; entonces «possible» false. «place» es «ninguno» en los demás.
-- «cita_hecha»: cuando alguien marca como hecha una cita de la Agenda cuyo título tiene «words» («cuando marque como hecha una cita de peluquería», «cuando haya ido a la peluquería» → ["peluquería"]); una vez por cita y día.
-- «anochecer»: cada día al anochecer, cuando se pone el sol donde vive la familia (cambia con las estaciones), o «minutes_before» antes, como mucho 360 («antes de que anochezca», «al atardecer» → 60 si no dice cuánto; «al anochecer», «cuando se haga de noche» → 0). Para «antes de anochecer» o «al anochecer», nunca una hora fija de «cada_dia».
-«words» son pocas palabras clave sueltas, tal como se escribirían en la cita o la nota, sin artículos; «time» es null salvo en «cada_dia».
-«weather» (en «when» y en cada condición; «what» «ninguno» si no hace falta): «what» es «lluvia», «helada», «calor», «viento» o «nieve»; «hours», las próximas horas que mirar («esta tarde» desde ahora, «mañana» hasta mañana por la noche); «threshold», el número si lo dice (lluvia en %, 60 si no; helada y calor en °C, 0 y 35 si no; viento en km/h, 50 si no; nieve, null) o null; «where», «casa» o «donde_este» (donde esté quien habla si está de viaje: «si en Lisboa llueve»).
-
-Qué hace, en pasos («nodes»), el primero donde empieza; cada uno con un «id» corto («p1», «p2»…) y «kind»:
-- «si»: mira sus condiciones («conditions», todas a la vez, al menos una) y sigue por «yes» si se cumplen o por «no» si no (el «id» de otro paso, o null: nada más).
-- «haz»: hace una cosa («then», con lo suyo) y sigue por «next» (otro paso, o null: ya está).
-- «pregunta»: cuando se llega a él, pregunta a la IA algo que no se puede mirar de otra forma, con lo que se sabe entonces, y sigue por «next»; un «si» después mira su respuesta con la condición «respuesta». Solo si la regla pide juzgar algo («si parece importante», «si es de trabajo», «cuántas personas…»); nunca para lo que ya se puede mirar con una condición. «question», la pregunta tal como se le haría, sola y clara; «returns», lo que contesta: «si_no», «numero» u «opcion» (y entonces sus «choices», de 2 a 6 palabras); «into», un nombre corto para su respuesta («importante», «dias»). Como mucho ${MAX_ASKS} «pregunta» por regla: cada una cuesta una consulta a la IA cada vez que se llega a ella. En los demás pasos, «question» y «into» vacíos, «returns» «ninguno» y «choices» [].
-La regla de siempre, «si pasa esto, haz aquello», son dos pasos: un «si» con «yes» al «haz» y «no» null; sin condiciones, un «haz» solo. Con «si no…», el «no» del «si» va a otro paso; con «y además…» o «y luego…», el «next» del «haz» va al siguiente; si las dos ramas siguen igual («y en los dos casos, si ya es de noche…»), las dos van al mismo paso. Nunca se vuelve a un paso anterior. Como mucho ${MAX_NODES} pasos y ${MAX_ACTS} «haz». «said», el paso en pocas palabras para leerlo en una lista: en un «si», la condición («si no suena nada en casa»); en un «haz», lo que hace, en presente y en primera persona, hablándole a quien la dijo («sigo con tu música en toda la casa», «te aviso: ya hay algo puesto», «enciendo «Lámpara salón» 30 min»). Lo que un tipo de paso no usa, vacío: en un «haz», «conditions» [] y «yes»/«no» null; en un «si», «next» null, «then» «avisar» con «notice.text» vacío y lo demás vacío; en una «pregunta», como en un «si» pero con «next» y sin «conditions», y su «said» la pregunta en pocas palabras («pregunto a la IA si hará falta abrigo»).
-Ejemplo: «cuando llegue a casa, si no suena nada sigue con mi música; si suena algo, avísame; y si ya es de noche, enciende la lámpara media hora» → p1 «si» casa_suena negate (yes p2, no p3); p2 «haz» musica (next p4); p3 «haz» avisar (next p4); p4 «si» de_noche (yes p5, no null); p5 «haz» enchufe (next null).
-
-Qué se puede mirar en un «si» («conditions»), cada una con «negate» para lo contrario:
-- «de_viaje»: estar de viaje hoy según Viajes («si estoy fuera», «mientras estoy de viaje»).
-- «recuerdo»: que la voz recuerde algo con «words».
-- «nevera»: que haya en la nevera un post-it o algo en la lista con «words».
-- «agenda_hoy»: que haya hoy en la Agenda algo con «words».
-- «tiempo»: que en las próximas horas haga el tiempo de su «weather» («si mañana hiela»).
-- «placas»: lo que harán las placas solares de la familia según Energía → Previsión, en «solar»: «sobra_sol» (hoy, en las horas que quedan, sobra sol de las placas: buen momento para la lavadora o el termo), «bateria_no_llega» (esta noche la batería se acaba antes de que salga el sol) o «poco_sol_manana» (mañana darán menos de la mitad que hoy). «solar» es «ninguno» en las demás condiciones.
-- «temperatura»: la temperatura que mide ahora un sensor de casa (arriba), en «temperature»: «sensor», su nombre exactamente como está en la lista si dice la habitación («en el dormitorio»), o «casa» si dice la casa o no dice dónde; «compare», «menos_de» o «mas_de»; «degrees», los grados («si en casa hay menos de 15 grados» → {"sensor": "casa", "compare": "menos_de", "degrees": 15}; «si hace frío en casa», menos de 18; «si hace calor en casa», más de 26). Si no hay sensores, «possible» false. En las demás condiciones, {"sensor": "", "compare": "ninguno", "degrees": 0}.
-- «casa_suena»: que ahora suene algo en casa, en «sounding»: «musica» (una canción, la radio o un podcast por los altavoces), «tele» (una serie, una película, un canal o un juego, en la tele, el salón o una tablet de casa) o «cualquiera» (las dos, o sin decir qué). Casi siempre con «negate» true: «salvo que haya algo sonando», «si no hay nada puesto», «si no está la tele puesta» («tele»), «si no suena música» («musica»). Lo que suena en el móvil de alguien no cuenta. En las demás condiciones, «sounding» «ninguno».
-- «en_lugar»: que quien habla esté ahora en uno de sus sitios (arriba), según su móvil con OwnTracks; «words», el sitio en una o dos palabras («casa», «trabajo»); con «negate» true, que no esté («si no estoy en casa», «si estoy fuera de casa»). Solo de quien habla y en sus reglas: para otra persona («si María está en casa»), para nadie («si no hay nadie en casa») o en las reglas de la casa, «possible» false y en «why_not»: «Las reglas solo saben dónde estás tú: cada uno ve solo dónde está él».
-- «franja»: la hora o el día de la semana de ahora, en «window»: «from» y «to» (HH:MM; «from» null, desde las 00:00; «to» null, hasta las 24:00; puede cruzar la medianoche: «de 10 de la noche a 7» → 22:00 y 07:00) y «days», los días que vale (vacío: todos; «entre semana» → lunes a viernes; «el fin de semana» → sabado y domingo; «los martes» → martes). «Solo entre semana», «después de las 10 de la noche» (from 22:00, to null), «antes de las 8» (from null, to 08:00), «salvo de madrugada» (negate true, de 00:00 a 07:00), «por la mañana» (07:00 a 14:00), «por la tarde» (14:00 a 21:00), «por la noche» a una hora, mejor «de_noche» si es por el sol. En las demás condiciones, {"from": null, "to": null, "days": []}.
-- «de_noche»: que ya sea de noche donde vive la familia, entre la puesta y la salida del sol (cambia con las estaciones): «si ya es de noche», «si ha anochecido»; con «negate» true, «si todavía es de día».
-- «respuesta»: lo que contestó una «pregunta» anterior, en «answer»: «name», su «into»; «compare», «si» (contestó que sí; con «negate» true, que no) para «si_no», «mas_de» o «menos_de» para «numero» (y «value», el número), o «es» para «opcion» (y «value», una de sus «choices»). En las demás condiciones, {"name": "", "compare": "ninguno", "value": ""}.
-Ejemplo con pregunta: «cuando empiece algo en la Agenda, si parece de médicos, avísame en voz alta» → p1 «pregunta» «¿Es una cita médica?» si_no into «medico» (next p2); p2 «si» respuesta {"name": "medico", "compare": "si"} (yes p3, no null); p3 «haz» avisar con «say» true. La IA solo sabe lo que ha pasado (la cita, el ticket, lo dicho) y lo mirado antes en la regla: no le preguntes por lo que no puede saber.
-
-Qué hace un «haz» («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
-«temporizador»: pone un temporizador de la casa que suena en toda la casa al acabar, cuando la regla pide esperar un rato después de lo que pasa («una hora después», «a los 20 minutos», «ponme un temporizador»): «timer.minutes», cuántos minutos; «timer.label», para qué, corto y como se diría al sonar («Sacar las bebidas del congelador»). «notice.text» vacío y «say» false: el temporizador ya suena. Sin temporizador, «timer» {"minutes": 0, "label": ""}.
-«enchufe»: enciende o apaga uno de los enchufes de la familia (arriba) cuando llega su momento: «a las 9 pon el termo una hora», «mañana a las 7 apaga la tele». «plug_switch.plug», su nombre exactamente como está en la lista (el que se entiende: «el termo» → el del termo); «on», true para encender y false para apagar; «minutes», cuánto rato y luego vuelve como estaba («una hora», 60; «media hora», 30), como mucho ${MAX_PLUG_MIN}, o 0 si no lo dice (se queda así). «pause» es «ninguno» al encender o apagar; «poner» o «quitar» para poner o quitar su pausa («el lunes a las 8 pon el termo en pausa», «el viernes quita la pausa del termo»: en pausa se apaga y no siguen sus horarios), y entonces «on» false y «minutes» 0. Si no hay un enchufe que encaje, «possible» false. «notice.to» como al avisar (a quién decirle si no se puede), «notice.text» vacío y «say» false. Sin enchufe, «plug_switch» {"plug": "", "on": false, "minutes": 0, "pause": "ninguno"}.
-«musica»: lo que quien habla está escuchando en Seilide en su móvil sigue en toda la casa, por los altavoces (Snapcast), por donde iba; el móvil sigue sonando hasta que lo pare quien escucha (la ubicación avisa de que ha llegado unos minutos antes); solo si estaba sonando: «cuando llegue a casa, sigue con mi música en toda la casa», «al llegar a casa pon en casa lo que estoy escuchando». Si añade «salvo que haya algo sonando» (música, series, la tele…), una condición «casa_suena» con «negate» true; si no lo dice, sin ella. Solo en las reglas de cada uno, no en las de la casa; entonces «possible» false. «notice.to» «yo», «notice.text» vacío y «say» false.
-«gasto»: propone un gasto para Dinero a quien marca la cita, que lo confirma con un toque; nunca se apunta solo. Solo con «cita_hecha» («cuando marque como hecha una cita de peluquería, mete 10 euros en gastos»); con otro «when», «possible» false. «expense.amount», los euros (10); «expense.store», dónde o en qué, corto («Peluquería»); «expense.category», la que más se acerque de ${EXPENSE_CATEGORIES.join(', ')} («Otros» si ninguna). «notice.to» «yo», «notice.text» vacío y «say» false. En «understood», que lo propondrás («Cuando marquéis como hecha una cita con «peluquería», propondré un gasto de 10 € en Peluquería»). Sin gasto, «expense» {"amount": 0, "store": "", "category": "Otros"}.
-A quién y qué («notice», al avisar; al deducir, «text» vacío): «to» es «yo» (quien habla; en la casa, toda la familia), «casa» (toda la familia) o «personas» con sus nombres en «people», de los de la familia. «text» es el aviso tal como lo leerá quien lo recibe, corto y en segunda persona («Recuérdales a tus padres que rieguen las plantas»). «level» es «urgente» solo si lo pide o es un peligro.
-«once» (de toda la regla): true si es para una sola vez («la próxima vez que…», «este viernes»; «en_fecha», siempre).
-«say» (de cada «haz» que avisa): true si además hay que decirlo en voz alta en casa, por los altavoces de la voz: si lo pide («dímelo en voz alta», «avisa en casa», «que lo diga Alexa») o si es de toda la casa; false si es solo para el móvil de quien habla.
-«understood»: la regla en una frase (con sus «si no» y «después», si los tiene), como la comprobará el programa, para leérsela a quien la dijo («Cuando empiece en la Agenda algo con «padres», si estás de viaje, te avisaré: …»). En «en_fecha», sin el día ni la hora, que el programa pone delante y se pueden cambiar luego: «Si en casa hay menos de 15 °C, encenderé «Termo» 1 hora».
-Si solo pide que un enchufe no se encienda solo durante un rato («que no se encienda el termo esta tarde»), no es una regla: «possible» false y en «why_not»: «Eso es saltarse su horario: dilo así ("que no se encienda el termo esta tarde"), sin crear una regla».
-Si no se puede con esto (otra familia, otros aparatos que no sean los enchufes y los sensores de temperatura, algo sin cuándo), «possible» false y en «why_not» por qué, corto; lo demás, lo más parecido posible.`;
 
 /**
  * What was said, understood by the AI as a rule the server can check: its sentence and its data,

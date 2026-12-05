@@ -62,7 +62,8 @@ const oneOf = (list: readonly string[]): KeyType => ({ types: ['string'], oneOf:
 const WEATHER_KEYS: Record<string, KeyType> = {
 	what: oneOf(WEATHERS),
 	hours: num,
-	threshold: num,
+	// nil: each one's usual (WEATHER_THRESHOLD), as the AI may say it.
+	threshold: { types: ['number', 'nil'] },
 	where: oneOf(['casa', 'donde_este'])
 };
 
@@ -106,7 +107,8 @@ export const ACT_FIELD: Partial<
 	enchufe: {
 		field: 'plug',
 		keys: {
-			plugId: str,
+			// The AI knows a plug by its name: its id, found from it.
+			plugId: strOrNil,
 			name: str,
 			on: bool,
 			minutes: { types: ['number', 'nil'] },
@@ -115,7 +117,8 @@ export const ACT_FIELD: Partial<
 	},
 	gasto: {
 		field: 'expense',
-		keys: { total: num, store: str, category: oneOf(EXPENSE_CATEGORIES) }
+		// In euros, as said: the tree keeps cents (`total`).
+		keys: { amount: num, store: str, category: oneOf(EXPENSE_CATEGORIES) }
 	}
 };
 

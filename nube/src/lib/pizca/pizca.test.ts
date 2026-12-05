@@ -220,6 +220,17 @@ rule {
   end
 }`;
 		expect(parseRule(braces)).toEqual(parseRule(HOME_TEXT));
+		// A trigger without its `on`, and an `else` with a sentence, as the AI may write them.
+		expect(
+			parseRule(
+				HOME_TEXT.replace('  on place(', '  place(').replace(
+					'  else\n',
+					'  else, said: "si suena algo"\n'
+				)
+			)
+		).toEqual(parseRule(HOME_TEXT));
+		// The comma before a `key:` may be left out, as the AI often does.
+		expect(parseRule(HOME_TEXT.replace('"p1", name:', '"p1" name:'))).toEqual(parseRule(HOME_TEXT));
 		const chain = `rule do
   on daily(time: "08:00")
   if night
@@ -244,7 +255,7 @@ end`;
 		const read = parseRule(`rule do
   on weather(weather: {what: :frost, hours: 12, threshold: 0, where: :where_they_are})
   if time_window(from: "22:00", to: nil, days: [:monday, :sunday]) and solar(:surplus_today)
-    propose_expense(total: 1000, store: "Peluquería", category: :other)
+    propose_expense(amount: 10, store: "Peluquería", category: :other)
   end
 end`);
 		expect(read.when).toMatchObject({
@@ -257,7 +268,9 @@ end`);
 				{ kind: 'placas', solar: 'sobra_sol' }
 			]
 		});
-		expect(read.nodes[1]).toMatchObject({ do: { then: 'gasto', expense: { category: 'Otros' } } });
+		expect(read.nodes[1]).toMatchObject({
+			do: { then: 'gasto', expense: { total: 1000, category: 'Otros' } }
+		});
 		// The Spanish ones are not Pizca.
 		expect(() => parseRule('rule do\n  on cada_dia(time: "08:00")\nend')).toThrow(
 			'unknown trigger `cada_dia`'
@@ -372,5 +385,21 @@ test('500 trees at random, joined any way: written and read back, each does the 
 		);
 		const spec: RuleSpec = { when: when(), once: false, nodes };
 		expect(unfold(back(spec).nodes)).toEqual(unfold(nodes));
+	}
+});
+
+test("the prompt's own examples (#711, phase 1) are Pizca, and rules", async () => {
+	const { PIZCA_SYSTEM } = await import('#lib/server/rule-prompt.ts');
+	const { specOf } = await import('#lib/rules.ts');
+	const { translatedOf } = await import('./translated.ts');
+	const { readRule } = await import('./parse.ts');
+	const prompt = PIZCA_SYSTEM('2026-12-05', '10:00', ['Ana'], 'Quien habla es Ana.', [], [], []);
+	const examples = [...prompt.matchAll(/→\n(rule[\s\S]*?\nend)/g)].map((m) => m[1]!);
+	expect(examples).toHaveLength(2);
+	for (const text of examples) {
+		const made = specOf(translatedOf(readRule(text)), () => null, {
+			plugs: [{ id: 'p1', name: 'Lámpara salón' }]
+		});
+		expect(made).toHaveProperty('spec');
 	}
 });
