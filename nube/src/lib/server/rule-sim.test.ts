@@ -12,6 +12,7 @@ import {
 	momentOf,
 	conditionsHold,
 	inWindow,
+	walk,
 	type Rule,
 	type SensorNow,
 	type World
@@ -235,7 +236,7 @@ describe('¿Qué pasaría…?', () => {
 		});
 		// Not known: not even negated.
 		const negated = cold(15);
-		negated.spec.conditions[0]!.negate = true;
+		negated.spec.conditions![0]!.negate = true;
 		expect((await conditionsHold(w, negated)).ok).toBe(false);
 		expect(
 			await conditionsHold(
@@ -253,7 +254,7 @@ describe('¿Qué pasaría…?', () => {
 		});
 		// A condition that does not hold besides: not «unknown», it would not do it anyway.
 		const both = cold(25, true, 's2');
-		both.spec.conditions.push({ kind: 'nevera', words: ['pan'], negate: false });
+		both.spec.conditions!.push({ kind: 'nevera', words: ['pan'], negate: false });
 		expect((await conditionsHold(w, both)).unknown).toBe(false);
 	});
 
@@ -572,6 +573,69 @@ describe('y si…', () => {
 		expect(of(work).said).toBe('No avisaría: «Casa» no es «trabajo».');
 		expect(of(others).does).toBeNull();
 		expect(of(house).does).toBeNull();
+	});
+
+	test('a tree (#710): each side by its conditions, and what comes after both', async () => {
+		const lamp = { plugId: 'p1', name: 'Lámpara salón', on: true, minutes: 30 };
+		const notice = (text: string) => ({
+			to: 'yo' as const,
+			userIds: [],
+			names: [],
+			text,
+			level: 'normal' as const
+		});
+		const home = ruleOf({
+			when: when({ kind: 'lugar', words: ['casa'], place: 'llega' }),
+			nodes: [
+				{
+					id: 'p1',
+					said: '',
+					if: [{ kind: 'casa_suena', words: [], negate: true, sounding: 'cualquiera' }],
+					then: 'p2',
+					else: 'p3'
+				},
+				{ id: 'p2', said: '', do: { then: 'musica', notice: notice('') }, next: 'p4' },
+				{
+					id: 'p3',
+					said: '',
+					do: { then: 'avisar', notice: notice('Ya hay algo puesto') },
+					next: 'p4'
+				},
+				{
+					id: 'p4',
+					said: '',
+					if: [{ kind: 'de_noche', words: [], negate: false }],
+					then: 'p5',
+					else: null
+				},
+				{ id: 'p5', said: '', do: { then: 'enchufe', plug: lamp, notice: notice('') }, next: null }
+			]
+		});
+		const tv = async () => [
+			{ what: 'tele' as const, said: 'se está viendo «Friends» en el salón' }
+		];
+		// 19:00 in November: night. Friends on: told, and the lamp.
+		const night = { ...worldAt(minutesOf(DAY, '19:00'), []), soundingAtHome: tv };
+		const out = await walk(night, home);
+		expect(out.steps.map((s) => s.act.then)).toEqual(['avisar', 'enchufe']);
+		expect(out.steps[0]!.why).toEqual(['en casa se está viendo «Friends» en el salón']);
+		expect(out.steps[1]!.why[1]).toContain('ya es de noche');
+		// Noon, nothing on: the music, and no lamp.
+		const noon = { ...worldAt(minutesOf(DAY, '12:00'), []), soundingAtHome: async () => [] };
+		expect((await walk(noon, home)).steps.map((s) => s.act.then)).toEqual(['musica']);
+		// The house not answering: it stops there, nothing done.
+		const asleep = { ...night, soundingAtHome: async () => 'la casa no contestaba' };
+		expect(await walk(asleep, home)).toEqual({
+			steps: [],
+			why: ['la casa no contestaba'],
+			unknown: true
+		});
+		// «¿Qué pasaría…?» arriving at 19:00: what sounds not known beforehand, so the music, then the lamp.
+		const sim = await run([home], '19:00', '19:59', {
+			happens: { kind: 'lugar_llega', text: 'Casa' }
+		});
+		expect(sim.map((o) => o.does)).toEqual(['musica', 'enchufe']);
+		expect(sim[1]!.said).toContain('Encendería «Lámpara salón» 30 min');
 	});
 
 	test('the ready one for the washing (#528): rain soon, not out; dry, hung and then picked up', async () => {

@@ -15,6 +15,10 @@ import {
 	type SolarCheck,
 	type TemperatureCheck,
 	type TimeWindow,
+	type RuleAct,
+	isDo,
+	nodesOf,
+	conditionsIn,
 	type WeatherCheck,
 	WEEKDAYS
 } from '#lib/rules.ts';
@@ -456,14 +460,53 @@ export function inWindow(win: TimeWindow, day: string, time: string) {
  * All of its conditions: whether they hold, and why; `unknown`, one could not be known now (and
  * the others hold: what is missing is only that).
  */
-export async function conditionsHold(w: World, r: Rule) {
+export async function conditionsHold(
+	w: World,
+	r: Rule,
+	/** Unset: all of a rule from before (one «si»; a tree is walked, `walk`). */
+	conditions: Condition[] = conditionsIn(r.spec)
+) {
 	const checked = [];
-	for (const c of r.spec.conditions) checked.push(await holds(w, r, c));
+	for (const c of conditions) checked.push(await holds(w, r, c));
 	return {
 		ok: checked.every((c) => c.ok),
 		why: checked.map((c) => c.why),
 		unknown: checked.some((c) => c.unknown) && checked.every((c) => c.ok || c.unknown)
 	};
+}
+
+/** A step a rule would do now (#710): its action, and why, the conditions it came through. */
+export interface Step {
+	act: RuleAct;
+	why: string[];
+}
+
+/**
+ * Its tree walked now (#710): from the first step, each «si» by its conditions (`then` if they
+ * hold, `else` if not), each «haz» kept as a step to do, until the end. `why`, every condition
+ * looked at on the way; `unknown`, one could not be known (a sensor without a recent reading, the
+ * house not answering): it stops there, and what came before it is still done.
+ */
+export async function walk(w: World, r: Rule) {
+	const nodes = nodesOf(r.spec);
+	const byId = new Map(nodes.map((n) => [n.id, n]));
+	const steps: Step[] = [];
+	const why: string[] = [];
+	let at: string | null = nodes[0]?.id ?? null;
+	for (let guard = 0; at && guard < nodes.length; guard++) {
+		const n = byId.get(at);
+		if (!n) break;
+		if (isDo(n)) {
+			steps.push({ act: n.do, why: [...why] });
+			at = n.next;
+			continue;
+		}
+		const held = await conditionsHold(w, r, n.if);
+		why.push(...held.why);
+		if (held.unknown) return { steps, why, unknown: true };
+		at = held.ok ? n.then : n.else;
+	}
+	return { steps, why, unknown: false };
 }
 
 const degreesSaid = (c: number) => `${c.toLocaleString('es-ES', { maximumFractionDigits: 1 })} °C`;

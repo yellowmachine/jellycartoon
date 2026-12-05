@@ -13,7 +13,7 @@ import {
 	type HappensKind,
 	type WhatIf
 } from '#lib/server/rule-sim.ts';
-import { ruleSaid } from '#lib/rules.ts';
+import { actsOf, ruleSaid, treeLines } from '#lib/rules.ts';
 import {
 	deleteRule,
 	listErrands,
@@ -72,7 +72,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		understood: r.understood,
 		day: r.spec.when.day ?? '',
 		time: r.spec.when.time ?? '',
-		plug: r.spec.then === 'enchufe' && r.spec.plug ? r.spec.plug.name : null,
+		plug: actsOf(r.spec).find((a) => a.then === 'enchufe')?.plug?.name ?? null,
 		lastFiredAt: r.lastFiredAt,
 		lastWhy: r.lastWhy
 	});
@@ -111,15 +111,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			said: r.said,
 			understood: r.understood,
 			paused: r.paused,
-			aloud:
-				r.spec.then !== 'temporizador' &&
-				r.spec.then !== 'enchufe' &&
-				r.spec.then !== 'gasto' &&
-				r.spec.then !== 'musica' &&
-				(r.spec.say ?? !r.userId),
-			timer: r.spec.then === 'temporizador' && r.spec.timer ? r.spec.timer : null,
+			aloud: actsOf(r.spec).some(
+				(a) =>
+					a.then !== 'temporizador' &&
+					a.then !== 'enchufe' &&
+					a.then !== 'gasto' &&
+					a.then !== 'musica' &&
+					(a.say ?? !r.userId)
+			),
+			timer: actsOf(r.spec).find((a) => a.then === 'temporizador')?.timer ?? null,
 			/** The plug it switches (#557). */
-			plug: r.spec.then === 'enchufe' && r.spec.plug ? r.spec.plug : null,
+			plug: actsOf(r.spec).find((a) => a.then === 'enchufe')?.plug ?? null,
+			/** Its tree (#710), in lines; empty for one with no «si no» nor more steps. */
+			tree: treeLines(r.spec),
 			lastFiredAt: r.lastFiredAt,
 			lastWhy: r.lastWhy
 		}))

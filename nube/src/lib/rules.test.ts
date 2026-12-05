@@ -1,30 +1,92 @@
 import { describe, expect, test } from 'bun:test';
-import { plugSaid, ruleSaid, specOf, windowOf, type TranslatedRule } from './rules.ts';
+import {
+	plugSaid,
+	ruleSaid,
+	simpleOf,
+	specOf as specOfNodes,
+	treeLines,
+	windowOf,
+	type RuleSpec,
+	type TranslatedAct,
+	type TranslatedCondition,
+	type TranslatedNode,
+	type TranslatedRule
+} from './rules.ts';
 
 const none = { what: 'ninguno', hours: 0, threshold: null, where: 'casa' };
 
-/** What the AI answers for a rule (#331), checked before it is kept. */
-const answer = (over: Partial<TranslatedRule> = {}): TranslatedRule => ({
-	possible: true,
-	why_not: null,
-	understood: 'Cuando empiece algo con «padres», si estás de viaje, te avisaré.',
-	when: {
-		kind: 'agenda',
-		words: ['padres'],
-		minutes_before: 0,
-		minutes_after: 0,
-		time: null,
-		weather: none
-	},
-	conditions: [{ kind: 'de_viaje', words: [], negate: false, weather: none }],
+/** A rule's answer the old way (#710): its conditions and one action, at the top. */
+type Said = Partial<TranslatedRule> &
+	Partial<TranslatedAct> & { conditions?: TranslatedCondition[] };
+
+const emptyAct: TranslatedAct = {
 	then: 'avisar',
 	deduce: { text: '', days: 0 },
 	timer: { minutes: 0, label: '' },
-	notice: { to: 'yo', people: [], text: 'Recuérdales lo de las plantas', level: 'normal' },
-	once: false,
-	say: false,
-	...over
-});
+	notice: { to: 'yo', people: [], text: '', level: 'normal' },
+	say: false
+};
+
+/**
+ * What the AI answers for a rule (#331), checked before it is kept: given the old way, made its
+ * steps (a «si» with its conditions, then a «haz»; with none, the «haz» alone).
+ */
+const answer = (over: Said = {}): TranslatedRule & Said => {
+	const said = {
+		possible: true,
+		why_not: null,
+		understood: 'Cuando empiece algo con «padres», si estás de viaje, te avisaré.',
+		when: {
+			kind: 'agenda',
+			words: ['padres'],
+			minutes_before: 0,
+			minutes_after: 0,
+			time: null,
+			weather: none
+		},
+		conditions: [{ kind: 'de_viaje', words: [], negate: false, weather: none }],
+		then: 'avisar',
+		deduce: { text: '', days: 0 },
+		timer: { minutes: 0, label: '' },
+		notice: { to: 'yo', people: [], text: 'Recuérdales lo de las plantas', level: 'normal' },
+		once: false,
+		say: false,
+		...over
+	};
+	const step = { said: '', yes: null, no: null, next: null };
+	const does: TranslatedNode = {
+		...step,
+		id: 'haz',
+		kind: 'haz',
+		conditions: [],
+		then: said.then,
+		deduce: said.deduce,
+		timer: said.timer,
+		plug_switch: said.plug_switch,
+		expense: said.expense,
+		notice: said.notice,
+		say: said.say
+	};
+	const nodes: TranslatedNode[] =
+		over.nodes ??
+		(said.conditions.length
+			? [
+					{ ...emptyAct, ...step, id: 'si', kind: 'si', conditions: said.conditions, yes: 'haz' },
+					does
+				]
+			: [does]);
+	return { ...said, nodes };
+};
+
+/** A simple one back the old way, to compare it as before #710: its conditions and its action. */
+const flat = (made: ReturnType<typeof specOfNodes>) => {
+	if (!('spec' in made)) return made;
+	const simple = simpleOf(made.spec);
+	if (!simple) return made;
+	const { nodes: _, ...rest } = made.spec;
+	return { spec: { ...rest, conditions: simple.conditions, ...simple.act } as RuleSpec };
+};
+const specOf = (...args: Parameters<typeof specOfNodes>) => flat(specOfNodes(...args));
 
 const family = [{ userId: 'u-ana', name: 'Ana María' }];
 const resolve = (name: string) =>
@@ -70,7 +132,7 @@ describe('specOf', () => {
 	test('an expense, only for an event done, with how much and where (#600)', () => {
 		const when = { ...answer().when, kind: 'cita_hecha', words: ['peluquería'] };
 		const expense = { amount: 10, store: 'Peluquería', category: 'Otros' };
-		const made = (over: Partial<TranslatedRule>) =>
+		const made = (over: Said) =>
 			specOf(answer({ when, conditions: [], then: 'gasto', expense, say: true, ...over }), resolve);
 		expect(made({})).toMatchObject({
 			spec: {
@@ -467,8 +529,8 @@ describe('specOf', () => {
 			}),
 			resolve
 		);
-		// Saying nothing, it is left out.
-		expect('spec' in spanned && spanned.spec.conditions).toEqual([]);
+		// Saying nothing, its «si» has nothing to look at: not a rule that always does it.
+		expect(spanned).toEqual({ problem: 'No he entendido qué mirar antes de hacerlo.' });
 	});
 
 	test('something sounding at home (#708): what it says, or anything', () => {
@@ -489,7 +551,7 @@ describe('specOf', () => {
 		});
 		// Another condition keeps none.
 		const other = specOf(answer(), resolve);
-		expect('spec' in other && other.spec.conditions[0]).not.toHaveProperty('sounding');
+		expect('spec' in other && other.spec.conditions?.[0]).not.toHaveProperty('sounding');
 	});
 
 	test('an errand (#557): one day at one time, once, switching a plug of the family by its name', () => {
@@ -498,7 +560,7 @@ describe('specOf', () => {
 			{ id: 'p2', name: 'Tele del salón' }
 		];
 		const now = { day: '2026-11-20', time: '18:00' };
-		const errand = (over: Partial<TranslatedRule> = {}) =>
+		const errand = (over: Said = {}) =>
 			specOf(
 				answer({
 					when: {
@@ -626,5 +688,139 @@ describe('a plug’s pause (#557)', () => {
 		expect(plugSaid({ ...p, pause: true }, 'hara')).toBe('pondrá en pausa «Termo»');
 		expect(plugSaid({ ...p, pause: false }, 'hecho')).toBe('quitado la pausa de «Termo»');
 		expect(plugSaid({ ...p, pause: false }, 'hacer')).toBe('quitar la pausa de «Termo»');
+	});
+});
+
+describe('a rule as a tree (#710)', () => {
+	const plugs = [{ id: 'p1', name: 'Lámpara salón' }];
+	const act = (over: Partial<TranslatedAct> = {}): TranslatedAct => ({ ...emptyAct, ...over });
+	const si = (id: string, said: string, kind: string, yes: string | null, no: string | null) => ({
+		...emptyAct,
+		id,
+		kind: 'si',
+		said,
+		conditions: [
+			{
+				kind,
+				words: [],
+				negate: kind === 'casa_suena',
+				weather: none,
+				sounding: kind === 'casa_suena' ? 'cualquiera' : 'ninguno'
+			}
+		],
+		yes,
+		no,
+		next: null
+	});
+	const haz = (id: string, said: string, a: TranslatedAct, next: string | null) => ({
+		...a,
+		id,
+		kind: 'haz',
+		said,
+		conditions: [],
+		yes: null,
+		no: null,
+		next
+	});
+	/** «Cuando llegue a casa, si no suena nada sigue con mi música; si suena algo, avísame; y si ya es de noche, enciende la lámpara media hora». */
+	const home: TranslatedNode[] = [
+		si('p1', 'si no suena nada en casa', 'casa_suena', 'p2', 'p3'),
+		haz('p2', 'sigo con tu música en toda la casa', act({ then: 'musica' }), 'p4'),
+		haz(
+			'p3',
+			'te aviso: ya hay algo puesto en casa',
+			act({ notice: { to: 'yo', people: [], text: 'Ya hay algo puesto', level: 'normal' } }),
+			'p4'
+		),
+		si('p4', 'si ya es de noche', 'de_noche', 'p5', null),
+		haz(
+			'p5',
+			'enciendo «Lámpara salón» 30 min',
+			act({ then: 'enchufe', plug_switch: { plug: 'Lámpara salón', on: true, minutes: 30 } }),
+			null
+		)
+	];
+	const tree = (nodes: TranslatedNode[]) =>
+		specOfNodes(
+			answer({
+				when: { ...answer().when, kind: 'lugar', words: ['casa'], place: 'llega' },
+				nodes
+			}),
+			resolve,
+			{ plugs }
+		);
+
+	test('its steps kept as said, each with its action or its conditions', () => {
+		const made = tree(home);
+		if (!('spec' in made)) throw new Error(made.problem);
+		expect(made.spec.nodes).toMatchObject([
+			{ id: 'p1', if: [{ kind: 'casa_suena', negate: true }], then: 'p2', else: 'p3' },
+			{ id: 'p2', do: { then: 'musica' }, next: 'p4' },
+			{ id: 'p3', do: { then: 'avisar', notice: { text: 'Ya hay algo puesto' } }, next: 'p4' },
+			{ id: 'p4', if: [{ kind: 'de_noche' }], then: 'p5', else: null },
+			{ id: 'p5', do: { then: 'enchufe', plug: { plugId: 'p1', minutes: 30 } }, next: null }
+		]);
+		expect(simpleOf(made.spec)).toBeNull();
+	});
+
+	test('its card: «Si…:», what it does, «Si no:», and «Después:» where both sides meet', () => {
+		const made = tree(home);
+		if (!('spec' in made)) throw new Error(made.problem);
+		expect(treeLines(made.spec)).toEqual([
+			{ depth: 0, text: 'Si no suena nada en casa:' },
+			{ depth: 1, text: '→ Sigo con tu música en toda la casa' },
+			{ depth: 0, text: 'Si no:' },
+			{ depth: 1, text: '→ Te aviso: ya hay algo puesto en casa' },
+			{ depth: 0, text: 'Después:' },
+			{ depth: 0, text: 'Si ya es de noche:' },
+			{ depth: 1, text: '→ Enciendo «Lámpara salón» 30 min' }
+		]);
+		// One of before, or as before: its sentence says it all.
+		const plain = specOfNodes(answer(), resolve);
+		expect('spec' in plain && treeLines(plain.spec)).toEqual([]);
+	});
+
+	test('what it never reaches, left out; a loop, too many, or nothing to do: why not', () => {
+		const lost = tree([
+			...home,
+			haz('p9', 'nunca', act({ notice: { ...emptyAct.notice, text: 'x' } }), null)
+		]);
+		expect('spec' in lost && lost.spec.nodes!.map((n) => n.id)).toEqual([
+			'p1',
+			'p2',
+			'p3',
+			'p4',
+			'p5'
+		]);
+		// A place it does not have: the end.
+		const gone = tree([si('p1', 'si es de noche', 'de_noche', 'p7', null)]);
+		expect(gone).toEqual({ problem: 'No he entendido qué hacer.' });
+		const loop = tree([
+			si('p1', 'si es de noche', 'de_noche', 'p2', null),
+			haz('p2', 'aviso', act({ notice: { ...emptyAct.notice, text: 'x' } }), 'p1')
+		]);
+		expect(loop).toEqual({ problem: 'Los pasos de la regla dan vueltas sin acabar.' });
+		const many = tree(
+			Array.from({ length: 5 }, (_, i) =>
+				haz(
+					`p${i}`,
+					'aviso',
+					act({ notice: { ...emptyAct.notice, text: 'x' } }),
+					i < 4 ? `p${i + 1}` : null
+				)
+			)
+		);
+		expect(many).toEqual({ problem: 'Demasiadas cosas que hacer en una regla: como mucho 4.' });
+		expect(tree([])).toEqual({ problem: 'No he entendido qué hacer.' });
+		// A step's own problem, said: a plug there is not.
+		const plug = tree([
+			haz(
+				'p1',
+				'enciendo',
+				act({ then: 'enchufe', plug_switch: { plug: 'Estufa', on: true, minutes: 0 } }),
+				null
+			)
+		]);
+		expect(plug).toEqual({ problem: 'No hay un enchufe «Estufa»: los hay «Lámpara salón».' });
 	});
 });

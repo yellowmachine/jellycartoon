@@ -36,7 +36,6 @@ import { listPlannedTrips } from '#lib/server/trips/planned.ts';
 import { hasWords } from '#lib/server/voice/learned.ts';
 import {
 	awayOn,
-	conditionsHold,
 	dueIn,
 	fits,
 	boughtWhy,
@@ -61,7 +60,9 @@ import {
 	type PlugHappened,
 	type Rule,
 	type Trip,
-	type World
+	type World,
+	type Step,
+	walk
 } from '#lib/server/rule-check.ts';
 import {
 	DRAFT_ID,
@@ -91,12 +92,17 @@ import {
 	ruleSaid,
 	RULE_SCHEMA,
 	specOf,
-	timerSaid,
 	type RulePlug,
-	expenseSaid,
-	musicSaid,
 	type RuleSpec,
-	type TranslatedRule
+	type TranslatedRule,
+	type RuleAct,
+	type Deduction,
+	actsOf,
+	actsSaid,
+	conditionsIn,
+	simpleOf,
+	MAX_ACTS,
+	MAX_NODES
 } from '#lib/rules.ts';
 import { askHouse, HouseProblem } from '#lib/server/house.ts';
 import { forgetQueue, soundingQueue } from '#lib/server/music-now.ts';
@@ -341,7 +347,13 @@ Cuándo se mira («when.kind»), solo una:
 «words» son pocas palabras clave sueltas, tal como se escribirían en la cita o la nota, sin artículos; «time» es null salvo en «cada_dia».
 «weather» (en «when» y en cada condición; «what» «ninguno» si no hace falta): «what» es «lluvia», «helada», «calor», «viento» o «nieve»; «hours», las próximas horas que mirar («esta tarde» desde ahora, «mañana» hasta mañana por la noche); «threshold», el número si lo dice (lluvia en %, 60 si no; helada y calor en °C, 0 y 35 si no; viento en km/h, 50 si no; nieve, null) o null; «where», «casa» o «donde_este» (donde esté quien habla si está de viaje: «si en Lisboa llueve»).
 
-Qué tiene que cumplirse además («conditions», puede estar vacío), cada una con «negate» para lo contrario:
+Qué hace, en pasos («nodes»), el primero donde empieza; cada uno con un «id» corto («p1», «p2»…) y «kind»:
+- «si»: mira sus condiciones («conditions», todas a la vez, al menos una) y sigue por «yes» si se cumplen o por «no» si no (el «id» de otro paso, o null: nada más).
+- «haz»: hace una cosa («then», con lo suyo) y sigue por «next» (otro paso, o null: ya está).
+La regla de siempre, «si pasa esto, haz aquello», son dos pasos: un «si» con «yes» al «haz» y «no» null; sin condiciones, un «haz» solo. Con «si no…», el «no» del «si» va a otro paso; con «y además…» o «y luego…», el «next» del «haz» va al siguiente; si las dos ramas siguen igual («y en los dos casos, si ya es de noche…»), las dos van al mismo paso. Nunca se vuelve a un paso anterior. Como mucho ${MAX_NODES} pasos y ${MAX_ACTS} «haz». «said», el paso en pocas palabras para leerlo en una lista: en un «si», la condición («si no suena nada en casa»); en un «haz», lo que hace, en presente y en primera persona, hablándole a quien la dijo («sigo con tu música en toda la casa», «te aviso: ya hay algo puesto», «enciendo «Lámpara salón» 30 min»). Lo que un tipo de paso no usa, vacío: en un «haz», «conditions» [] y «yes»/«no» null; en un «si», «next» null, «then» «avisar» con «notice.text» vacío y lo demás vacío.
+Ejemplo: «cuando llegue a casa, si no suena nada sigue con mi música; si suena algo, avísame; y si ya es de noche, enciende la lámpara media hora» → p1 «si» casa_suena negate (yes p2, no p3); p2 «haz» musica (next p4); p3 «haz» avisar (next p4); p4 «si» de_noche (yes p5, no null); p5 «haz» enchufe (next null).
+
+Qué se puede mirar en un «si» («conditions»), cada una con «negate» para lo contrario:
 - «de_viaje»: estar de viaje hoy según Viajes («si estoy fuera», «mientras estoy de viaje»).
 - «recuerdo»: que la voz recuerde algo con «words».
 - «nevera»: que haya en la nevera un post-it o algo en la lista con «words».
@@ -354,15 +366,15 @@ Qué tiene que cumplirse además («conditions», puede estar vacío), cada una 
 - «franja»: la hora o el día de la semana de ahora, en «window»: «from» y «to» (HH:MM; «from» null, desde las 00:00; «to» null, hasta las 24:00; puede cruzar la medianoche: «de 10 de la noche a 7» → 22:00 y 07:00) y «days», los días que vale (vacío: todos; «entre semana» → lunes a viernes; «el fin de semana» → sabado y domingo; «los martes» → martes). «Solo entre semana», «después de las 10 de la noche» (from 22:00, to null), «antes de las 8» (from null, to 08:00), «salvo de madrugada» (negate true, de 00:00 a 07:00), «por la mañana» (07:00 a 14:00), «por la tarde» (14:00 a 21:00), «por la noche» a una hora, mejor «de_noche» si es por el sol. En las demás condiciones, {"from": null, "to": null, "days": []}.
 - «de_noche»: que ya sea de noche donde vive la familia, entre la puesta y la salida del sol (cambia con las estaciones): «si ya es de noche», «si ha anochecido»; con «negate» true, «si todavía es de día».
 
-Qué hace («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
+Qué hace un «haz» («then»): «avisar» (con «notice»), «temporizador», «enchufe» o «deducir»: guardar un dato que luego sirve a otras reglas, sin avisar a nadie («si pongo la lavadora, ese día hay ropa tendida» → «deduce»: {"text": "Hay ropa tendida", "days": 0}). «deduce.text», el dato en una frase que se entienda sola, sin fechas; «deduce.days», cuántos días más vale (0, solo ese día; en «compra», 7 si no lo dice). Si la regla dice que es probable («probablemente», «seguramente»), el dato también: «Probablemente hay bebida en la nevera». Sin deducir, «deduce» {"text": "", "days": 0}.
 «temporizador»: pone un temporizador de la casa que suena en toda la casa al acabar, cuando la regla pide esperar un rato después de lo que pasa («una hora después», «a los 20 minutos», «ponme un temporizador»): «timer.minutes», cuántos minutos; «timer.label», para qué, corto y como se diría al sonar («Sacar las bebidas del congelador»). «notice.text» vacío y «say» false: el temporizador ya suena. Sin temporizador, «timer» {"minutes": 0, "label": ""}.
 «enchufe»: enciende o apaga uno de los enchufes de la familia (arriba) cuando llega su momento: «a las 9 pon el termo una hora», «mañana a las 7 apaga la tele». «plug_switch.plug», su nombre exactamente como está en la lista (el que se entiende: «el termo» → el del termo); «on», true para encender y false para apagar; «minutes», cuánto rato y luego vuelve como estaba («una hora», 60; «media hora», 30), como mucho ${MAX_PLUG_MIN}, o 0 si no lo dice (se queda así). «pause» es «ninguno» al encender o apagar; «poner» o «quitar» para poner o quitar su pausa («el lunes a las 8 pon el termo en pausa», «el viernes quita la pausa del termo»: en pausa se apaga y no siguen sus horarios), y entonces «on» false y «minutes» 0. Si no hay un enchufe que encaje, «possible» false. «notice.to» como al avisar (a quién decirle si no se puede), «notice.text» vacío y «say» false. Sin enchufe, «plug_switch» {"plug": "", "on": false, "minutes": 0, "pause": "ninguno"}.
 «musica»: lo que quien habla está escuchando en Seilide en su móvil sigue en toda la casa, por los altavoces (Snapcast), por donde iba; el móvil sigue sonando hasta que lo pare quien escucha (la ubicación avisa de que ha llegado unos minutos antes); solo si estaba sonando: «cuando llegue a casa, sigue con mi música en toda la casa», «al llegar a casa pon en casa lo que estoy escuchando». Si añade «salvo que haya algo sonando» (música, series, la tele…), una condición «casa_suena» con «negate» true; si no lo dice, sin ella. Solo en las reglas de cada uno, no en las de la casa; entonces «possible» false. «notice.to» «yo», «notice.text» vacío y «say» false.
 «gasto»: propone un gasto para Dinero a quien marca la cita, que lo confirma con un toque; nunca se apunta solo. Solo con «cita_hecha» («cuando marque como hecha una cita de peluquería, mete 10 euros en gastos»); con otro «when», «possible» false. «expense.amount», los euros (10); «expense.store», dónde o en qué, corto («Peluquería»); «expense.category», la que más se acerque de ${EXPENSE_CATEGORIES.join(', ')} («Otros» si ninguna). «notice.to» «yo», «notice.text» vacío y «say» false. En «understood», que lo propondrás («Cuando marquéis como hecha una cita con «peluquería», propondré un gasto de 10 € en Peluquería»). Sin gasto, «expense» {"amount": 0, "store": "", "category": "Otros"}.
 A quién y qué («notice», al avisar; al deducir, «text» vacío): «to» es «yo» (quien habla; en la casa, toda la familia), «casa» (toda la familia) o «personas» con sus nombres en «people», de los de la familia. «text» es el aviso tal como lo leerá quien lo recibe, corto y en segunda persona («Recuérdales a tus padres que rieguen las plantas»). «level» es «urgente» solo si lo pide o es un peligro.
-«once»: true si es para una sola vez («la próxima vez que…», «este viernes»; «en_fecha», siempre).
-«say»: true si además hay que decirlo en voz alta en casa, por los altavoces de la voz: si lo pide («dímelo en voz alta», «avisa en casa», «que lo diga Alexa») o si es de toda la casa; false si es solo para el móvil de quien habla.
-«understood»: la regla en una frase, como la comprobará el programa, para leérsela a quien la dijo («Cuando empiece en la Agenda algo con «padres», si estás de viaje, te avisaré: …»). En «en_fecha», sin el día ni la hora, que el programa pone delante y se pueden cambiar luego: «Si en casa hay menos de 15 °C, encenderé «Termo» 1 hora».
+«once» (de toda la regla): true si es para una sola vez («la próxima vez que…», «este viernes»; «en_fecha», siempre).
+«say» (de cada «haz» que avisa): true si además hay que decirlo en voz alta en casa, por los altavoces de la voz: si lo pide («dímelo en voz alta», «avisa en casa», «que lo diga Alexa») o si es de toda la casa; false si es solo para el móvil de quien habla.
+«understood»: la regla en una frase (con sus «si no» y «después», si los tiene), como la comprobará el programa, para leérsela a quien la dijo («Cuando empiece en la Agenda algo con «padres», si estás de viaje, te avisaré: …»). En «en_fecha», sin el día ni la hora, que el programa pone delante y se pueden cambiar luego: «Si en casa hay menos de 15 °C, encenderé «Termo» 1 hora».
 Si solo pide que un enchufe no se encienda solo durante un rato («que no se encienda el termo esta tarde»), no es una regla: «possible» false y en «why_not»: «Eso es saltarse su horario: dilo así ("que no se encienda el termo esta tarde"), sin crear una regla».
 Si no se puede con esto (otra familia, otros aparatos que no sean los enchufes y los sensores de temperatura, algo sin cuándo), «possible» false y en «why_not» por qué, corto; lo demás, lo más parecido posible.`;
 
@@ -431,7 +443,7 @@ export async function translateRule(
 				'Para saber cuándo anochece hace falta dónde vivís: ponlo en Ajustes → «Dónde vivís».'
 		};
 	// Their music (#700): a house's rule has no phone playing.
-	if (made.spec.then === 'musica' && !who)
+	if (actsOf(made.spec).some((a) => a.then === 'musica') && !who)
 		return {
 			problem:
 				'Seguir con la música en casa solo vale en las reglas de cada uno, no en las de la casa.'
@@ -789,9 +801,9 @@ async function soundingIn(familyId: string): Promise<Sounding[] | string> {
 
 // ——— Doing it ———
 
-/** Whom a rule's notice is for: their accounts. */
-async function recipients(k: Kitchen, r: Rule) {
-	const { notice } = r.spec;
+/** Whom a step's notice is for: their accounts. */
+async function recipients(k: Kitchen, r: Rule, act: RuleAct) {
+	const { notice } = act;
 	return notice.to === 'personas'
 		? notice.userIds
 		: notice.to === 'yo' && r.userId
@@ -799,12 +811,16 @@ async function recipients(k: Kitchen, r: Rule) {
 			: await familyAccounts(k);
 }
 
-/** Told: once for `key` (two servers, or a minute again, tell nothing), to whom it says. */
+/**
+ * Done: once for `key` (two servers, or a minute again, do nothing), each step it came to (#710)
+ * with `because` and the conditions on its way as why; kept with all of them as its last why.
+ */
 async function fire(
 	k: Kitchen,
 	r: Rule,
 	key: string,
-	why: string,
+	because: string,
+	run: { steps: Step[]; why: string[] },
 	chain: number[],
 	done?: DoneEvent
 ) {
@@ -815,7 +831,7 @@ async function fire(
 			.set({
 				fired,
 				lastFiredAt: new Date(),
-				lastWhy: why,
+				lastWhy: [because, ...run.why].join(' y '),
 				...(r.spec.once ? { paused: true } : {})
 			})
 			.where(
@@ -828,32 +844,41 @@ async function fire(
 			.returning({ id: rule.id })
 	);
 	if (!claimed) return false;
-	if (r.spec.then === 'deducir' && r.spec.deduce) {
-		await deduce(k, r, why, chain);
-		return true;
-	}
-	if (r.spec.then === 'temporizador' && r.spec.timer) {
-		const { minutes, label } = r.spec.timer;
+	for (const step of run.steps)
+		await doStep(k, r, step.act, key, [because, ...step.why].join(' y '), chain, done);
+	return true;
+}
+
+/** One step done (#710): its action, with why. */
+async function doStep(
+	k: Kitchen,
+	r: Rule,
+	act: RuleAct,
+	key: string,
+	why: string,
+	chain: number[],
+	done?: DoneEvent
+) {
+	if (act.then === 'deducir' && act.deduce) return deduce(k, r, act.deduce, why, chain);
+	if (act.then === 'temporizador' && act.timer) {
+		const { minutes, label } = act.timer;
 		const name = await startTimerAt(k, 'casa', { label, seconds: minutes * 60 });
 		console.info(`[reglas] «${r.understood}»: temporizador «${name}», ${minutes} min: ${why}`, {
 			id: r.id
 		});
-		return true;
+		return;
 	}
-	if (r.spec.then === 'enchufe' && r.spec.plug) {
-		await switchFor(k, r, r.spec.plug, why);
-		return true;
+	if (act.then === 'enchufe' && act.plug) return switchFor(k, r, act, act.plug, why);
+	if (act.then === 'gasto') {
+		if (act.expense && done) await proposeExpense(k, r.id, act.expense, done);
+		return;
 	}
-	if (r.spec.then === 'gasto') {
-		if (r.spec.expense && done) await proposeExpense(k, r.id, r.spec.expense, done);
-		return true;
-	}
-	if (r.spec.then === 'musica') {
+	if (act.then === 'musica') {
 		if (r.userId) musicHome(k, r, r.userId, why);
-		return true;
+		return;
 	}
-	const { notice } = r.spec;
-	const to = await recipients(k, r);
+	const { notice } = act;
+	const to = await recipients(k, r, act);
 	await tell(k.familyId, to, {
 		kind: 'regla',
 		level: notice.level,
@@ -863,9 +888,8 @@ async function fire(
 		url: '/reglas',
 		ttl: 6 * 3600
 	});
-	await sayAtHome(k, r, to);
+	await sayAtHome(k, r, act, to);
 	console.info(`[reglas] «${r.understood}»: ${why}`, { id: r.id });
-	return true;
 }
 
 /**
@@ -957,7 +981,7 @@ function musicHome(k: Kitchen, r: Rule, userId: string, why: string, attempt = 0
  * with why. If it cannot (its padlock, paused, not connected, gone), whom it is for told so: they
  * counted on it.
  */
-async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
+async function switchFor(k: Kitchen, r: Rule, act: RuleAct, p: RulePlug, why: string) {
 	let failed: string | null;
 	let heats = false;
 	// Kept by its satellite to be asked for (#651, phase 4): it does what was signed, now.
@@ -1019,7 +1043,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 	console.info(`[reglas] «${r.understood}»: ${did}`, { id: r.id });
 	if (!failed) {
 		// What it did, to look at later (#557, phase 3): in the Buzón, not on the phone.
-		await keepQuietly(k.familyId, await recipients(k, r), {
+		await keepQuietly(k.familyId, await recipients(k, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: `🔌 ${capital(plugSaid(p, 'hecho'))}`,
@@ -1030,7 +1054,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
 		});
 		return;
 	}
-	await tell(k.familyId, await recipients(k, r), {
+	await tell(k.familyId, await recipients(k, r, act), {
 		kind: 'regla',
 		level: 'normal',
 		title: `🔌 No he podido ${plugVerb(p, 'hacer')} «${p.name}»`,
@@ -1046,9 +1070,7 @@ async function switchFor(k: Kitchen, r: Rule, p: RulePlug, why: string) {
  * are over, with why («porque han dicho «voy a poner la lavadora» a las 10:05»); and then the rules
  * waiting for memories are told, as for one said, through this one (`chain`).
  */
-async function deduce(k: Kitchen, r: Rule, why: string, chain: number[]) {
-	const { deduce } = r.spec;
-	if (!deduce) return;
+async function deduce(k: Kitchen, r: Rule, deduce: Deduction, why: string, chain: number[]) {
 	await remember(
 		k,
 		r.userId,
@@ -1067,12 +1089,13 @@ async function deduce(k: Kitchen, r: Rule, why: string, chain: number[]) {
 async function aloud(
 	k: Kitchen,
 	r: Rule,
+	act: RuleAct,
 	to: string[],
 	w: World,
 	away: (userId: string) => boolean = () => false
 ) {
-	const { notice } = r.spec;
-	if (!(r.spec.say ?? !r.userId)) return null;
+	const { notice } = act;
+	if (!(act.say ?? !r.userId)) return null;
 	const [satellites, settings] = await Promise.all([
 		familySatellites(k.familyId),
 		voiceSettings(k)
@@ -1088,14 +1111,14 @@ async function aloud(
 }
 
 /** Out loud too, if it says so and can (`aloud`), once. */
-async function sayAtHome(k: Kitchen, r: Rule, to: string[]) {
-	const out = await aloud(k, r, to, worldNow(k.familyId));
+async function sayAtHome(k: Kitchen, r: Rule, act: RuleAct, to: string[]) {
+	const out = await aloud(k, r, act, to, worldNow(k.familyId));
 	if (!out?.satellites.length) return;
-	const names = r.spec.notice.to === 'personas' ? r.spec.notice.names : [];
+	const names = act.notice.to === 'personas' ? act.notice.names : [];
 	// Its words as written; the «Aviso para…» in each satellite's language (#647).
 	sayOnSatellites(
 		out.satellites,
-		(language) => `${OWN_WORDS[language].noticeFor(names)}${r.spec.notice.text}`
+		(language) => `${OWN_WORDS[language].noticeFor(names)}${act.notice.text}`
 	);
 }
 
@@ -1117,8 +1140,9 @@ async function tryFire(
 		if (chain.length) console.info('[reglas] Cadena cortada', { id: r.id, chain });
 		return false;
 	}
-	const { ok, why, unknown } = await conditionsHold(w, r);
-	if (!ok) {
+	const run = await walk(w, r);
+	const { why, unknown } = run;
+	if (!run.steps.length) {
 		// One day at one time (#557): why not, kept, in case its moment goes by so.
 		const not = `${unknown ? NOT_KNOWN : HELD_NOT}${why.join(' y ')}`;
 		if (r.spec.when.kind === 'en_fecha' && r.lastWhy !== not) {
@@ -1127,7 +1151,7 @@ async function tryFire(
 		}
 		return false;
 	}
-	return fire(k, r, key, [because, ...why].join(' y '), chain, done);
+	return fire(k, r, key, because, run, chain, done);
 }
 
 /** In `lastWhy`, while its moment lasts (#557): what did not hold, or what was not known. */
@@ -1146,9 +1170,11 @@ async function missedMoment(k: Kitchen, r: Rule) {
 		: unknown
 			? r.lastWhy!.slice(NOT_KNOWN.length)
 			: 'no se pudo mirar a su hora';
+	// An errand does one thing (#557): its plug, if it switches one, and whom it is for.
+	const act = actsOf(r.spec)[0]!;
+	const p = act.then === 'enchufe' ? (act.plug ?? null) : null;
 	if (unknown) {
-		const p = r.spec.then === 'enchufe' ? r.spec.plug : null;
-		await tell(k.familyId, await recipients(k, r), {
+		await tell(k.familyId, await recipients(k, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: p
@@ -1169,8 +1195,7 @@ async function missedMoment(k: Kitchen, r: Rule) {
 	);
 	// What did not hold (#557, phase 3): in the Buzón, quietly; not known was told above.
 	if (paused && !unknown) {
-		const p = r.spec.then === 'enchufe' ? r.spec.plug : null;
-		await keepQuietly(k.familyId, await recipients(k, r), {
+		await keepQuietly(k.familyId, await recipients(k, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: p ? `🔌 No he ${plugVerb(p, 'hecho')} «${p.name}»` : '🔔 No ha hecho falta',
@@ -1408,32 +1433,20 @@ export async function tryRule(k: Kitchen, userId: string | null, id: number) {
 	const r = (await listRules(k, userId)).find((r) => r.id === id);
 	if (!r) return null;
 	const w = worldNow(k.familyId);
-	const { ok, why } = await conditionsHold(w, r);
+	const run = await walk(w, r);
+	const doing = run.steps.map((s) => s.act);
 	const { weather } = r.spec.when;
 	// Waiting for the weather: it is part of what has to hold now.
 	if (r.spec.when.kind === 'tiempo' && weather) {
 		const found = await weatherFor(w, r, weather);
-		return found.hit && ok
-			? `Ahora sí avisaría: ${[found.hit, ...why].join(' y ')}.`
-			: `Ahora no avisaría: ${[found.hit ?? found.none, ...why].join(' y ')}.`;
+		return found.hit && doing.length
+			? `Ahora sí ${actsSaid(doing, true)}: ${[found.hit, ...run.why].join(' y ')}.`
+			: `Ahora no ${actsSaid(doing.length ? doing : actsOf(r.spec), true)}: ${[found.hit ?? found.none, ...run.why].join(' y ')}.`;
 	}
-	const [does, will] =
-		r.spec.then === 'deducir' && r.spec.deduce
-			? [`deduciría «${r.spec.deduce.text}»`, `deducirá «${r.spec.deduce.text}»`]
-			: r.spec.then === 'temporizador' && r.spec.timer
-				? [timerSaid(r.spec.timer, 'pondría'), timerSaid(r.spec.timer, 'pondrá')]
-				: r.spec.then === 'enchufe' && r.spec.plug
-					? [plugSaid(r.spec.plug, 'haria'), plugSaid(r.spec.plug, 'hara')]
-					: r.spec.then === 'gasto' && r.spec.expense
-						? [expenseSaid(r.spec.expense, 'propondría'), expenseSaid(r.spec.expense, 'propondrá')]
-						: r.spec.then === 'musica'
-							? [musicSaid('seguiría'), musicSaid('seguirá')]
-							: ['avisaría', 'avisará'];
-	if (!r.spec.conditions.length)
-		return `No tiene condiciones: ${will} siempre que llegue su momento.`;
-	return ok
-		? `Ahora sí se cumple (${why.join(' y ')}): ${does} en cuanto llegue su momento.`
-		: `Ahora no ${does}: ${why.join(' y ')}.`;
+	if (!conditionsIn(r.spec).length)
+		return `No tiene condiciones: ${actsSaid(actsOf(r.spec), false)} siempre que llegue su momento.`;
+	if (!doing.length) return `Ahora no ${actsSaid(actsOf(r.spec), true)}: ${run.why.join(' y ')}.`;
+	return `Ahora sí se cumple (${run.why.join(' y ')}): ${actsSaid(doing, true)} en cuanto llegue su momento.`;
 }
 
 // ——— «¿Qué pasaría…?» (#389) ———
@@ -1462,19 +1475,25 @@ const listed = (names: string[]) =>
  * To whom and how a notice would go then: «te avisaría en el Buzón y en el móvil, y en voz alta en
  * casa»; and, not out loud though it says so, why not.
  */
-async function tellsSaid(familyId: string, r: Rule, w: World, away: (userId: string) => boolean) {
+async function tellsSaid(
+	familyId: string,
+	r: Rule,
+	act: RuleAct,
+	w: World,
+	away: (userId: string) => boolean
+) {
 	const k = await kitchenFor(familyId, r.userId);
-	const to = await recipients(k, r);
+	const to = await recipients(k, r, act);
 	const people = await familyPeople(k);
 	const names = to.map((id) => people.find((p) => p.userId === id)?.name ?? '').filter(Boolean);
 	const who =
-		r.spec.notice.to === 'yo' && r.userId
+		act.notice.to === 'yo' && r.userId
 			? 'te avisaría'
 			: names.length
 				? `avisaría a ${listed(names)}`
 				: 'avisaría (a nadie con cuenta)';
-	const out = await aloud(k, r, to, w, away);
-	const how = `${who} en el Buzón y en el móvil${r.spec.notice.level === 'urgente' ? ' (urgente)' : ''}`;
+	const out = await aloud(k, r, act, to, w, away);
+	const how = `${who} en el Buzón y en el móvil${act.notice.level === 'urgente' ? ' (urgente)' : ''}`;
 	if (!out) return { how };
 	return out.satellites.length
 		? { how: `${how}, y en voz alta en casa` }
@@ -1559,7 +1578,7 @@ export async function simulateRules(k: Kitchen, userId: string, who: string, o: 
 				userId
 			);
 		},
-		tells: (r, w) => tellsSaid(k.familyId, r, w, (id) => o.ifs.away && id === userId)
+		tells: (r, act, w) => tellsSaid(k.familyId, r, act, w, (id) => o.ifs.away && id === userId)
 	});
 	let cost: number | null = 0;
 	for (const letters of unasked.values()) {
@@ -1598,7 +1617,7 @@ export interface FactNow {
 
 /** Whether `r` has `text` as a condition (not negated): by its words, or by its meaning kept. */
 const waitsOnFact = (r: Rule, text: string) =>
-	r.spec.conditions.some(
+	conditionsIn(r.spec).some(
 		(c) =>
 			c.kind === 'recuerdo' &&
 			!c.negate &&
@@ -1637,7 +1656,7 @@ export async function rulesNow(k: Kitchen, userId: string): Promise<FactNow[]> {
 							{ meaning: async (r, kind, text) => r.matches[matchKey(kind, text)] ?? null, deduced }
 						);
 					},
-					tells: (r, w) => tellsSaid(k.familyId, r, w, () => false)
+					tells: (r, act, w) => tellsSaid(k.familyId, r, act, w, () => false)
 				})
 			: [];
 	return facts.map((m) => {
@@ -1698,8 +1717,10 @@ export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDon
 			.from(rule)
 			.where(and(eq(rule.familyId, k.familyId), eq(rule.id, d.id)))
 	);
-	const p = r?.spec.then === 'enchufe' ? r.spec.plug : null;
-	if (!r || !p) return false;
+	// A satellite keeps only a rule of one plug alone (satellite-rule-of.ts).
+	const act = r ? simpleOf(r.spec)?.act : undefined;
+	const p = act?.then === 'enchufe' ? act.plug : null;
+	if (!r || !act || !p) return false;
 	const key = `satelite:${d.key}`;
 	if (r.fired.includes(key)) return false;
 	const when = new Date(d.at);
@@ -1738,7 +1759,7 @@ export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDon
 				? { until: new Date(d.at + p.minutes * 60_000).toISOString() }
 				: {})
 		});
-		await keepQuietly(k.familyId, await recipients(rk, r), {
+		await keepQuietly(k.familyId, await recipients(rk, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: `🔌 ${capital(plugSaid(p, 'hecho'))}`,
@@ -1750,7 +1771,7 @@ export async function satelliteDid(k: Kitchen, satelliteName: string, d: RuleDon
 		return true;
 	}
 	if (Date.now() - d.at <= SATELLITE_TELL_MS)
-		await tell(k.familyId, await recipients(rk, r), {
+		await tell(k.familyId, await recipients(rk, r, act), {
 			kind: 'regla',
 			level: 'normal',
 			title: `🔌 No he podido ${plugVerb(p, 'hacer')} «${p.name}»`,

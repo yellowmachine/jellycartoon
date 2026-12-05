@@ -304,30 +304,200 @@ export const ACTIONS = ['avisar', 'deducir', 'temporizador', 'enchufe', 'gasto',
 export const musicSaid = (verb: string) => `${verb} con tu música en toda la casa`;
 export type RuleAction = (typeof ACTIONS)[number];
 
-export interface RuleSpec {
-	when: Trigger;
-	conditions: Condition[];
-	/**
-	 * What it does: tell (`notice`), deduce (`deduce`), start a timer in the house (`timer`) or
-	 * switch a plug (`plug`, #557; its notice, only if it cannot) or propose an expense (`expense`,
-	 * #600) or take its person's music home (`musica`, #700); unset (older ones), tell.
-	 */
-	then?: RuleAction;
+/**
+ * What a step does, in words (#710): «deduciría «Hay ropa tendida»», «pondrá un temporizador…»,
+ * «avisaría»; `would`, as it would now, else as it will.
+ */
+export function actSaid(
+	act: Pick<RuleAct, 'then' | 'deduce' | 'timer' | 'plug' | 'expense'>,
+	would: boolean
+) {
+	if (act.then === 'deducir' && act.deduce)
+		return `${would ? 'deduciría' : 'deducirá'} «${act.deduce.text}»`;
+	if (act.then === 'temporizador' && act.timer)
+		return timerSaid(act.timer, would ? 'pondría' : 'pondrá');
+	if (act.then === 'enchufe' && act.plug) return plugSaid(act.plug, would ? 'haria' : 'hara');
+	if (act.then === 'gasto' && act.expense)
+		return expenseSaid(act.expense, would ? 'propondría' : 'propondrá');
+	if (act.then === 'musica') return musicSaid(would ? 'seguiría' : 'seguirá');
+	return would ? 'avisaría' : 'avisará';
+}
+
+/** Several, «avisaría y encendería «Lámpara» 30 min». */
+export const actsSaid = (acts: Parameters<typeof actSaid>[0][], would: boolean) =>
+	acts.map((a) => actSaid(a, would)).join(' y ');
+
+/**
+ * What one step of a rule does (#710): what a whole rule did before, one action: tell (`notice`),
+ * deduce (`deduce`), start a timer in the house (`timer`), switch a plug (`plug`, #557; its notice,
+ * only if it cannot), propose an expense (`expense`, #600) or take its person's music home
+ * (`musica`, #700).
+ */
+export interface RuleAct {
+	then: RuleAction;
 	deduce?: Deduction | null;
 	timer?: RuleTimer | null;
 	plug?: RulePlug | null;
 	expense?: RuleExpense | null;
 	notice: RuleNotice;
-	/** Told once, and then paused. */
-	once: boolean;
 	/**
 	 * Said out loud too, on the family's satellites, when one it is for is at home (not on a trip)
-	 * and it is not the quiet hours (an urgent one, even then). Unset (older ones): the house's.
+	 * and it is not the quiet hours (an urgent one, even then). Unset: the house's.
 	 */
 	say?: boolean;
+}
+
+/**
+ * A rule's tree (#710), as a list (a strict schema takes no recursion): a node asks (`if`, all its
+ * conditions at once) and goes on by `then` or `else`, or does (`do`) and goes on by `next`; null,
+ * the end. The first is where it starts. `said`, the step in words, for its card: «si no suena nada
+ * en casa», «sigo con tu música en toda la casa».
+ */
+export interface RuleIf {
+	id: string;
+	said: string;
+	if: Condition[];
+	then: string | null;
+	else: string | null;
+}
+export interface RuleDo {
+	id: string;
+	said: string;
+	do: RuleAct;
+	next: string | null;
+}
+export type RuleNode = RuleIf | RuleDo;
+
+export const isDo = (n: RuleNode): n is RuleDo => 'do' in n;
+
+/** At most this many steps in a rule, and of them doing. */
+export const MAX_NODES = 8;
+export const MAX_ACTS = 4;
+
+export interface RuleSpec {
+	when: Trigger;
+	/** Its tree (#710). Unset: one from before, or a template: its conditions and its action below. */
+	nodes?: RuleNode[];
+	/** Told once, and then paused. */
+	once: boolean;
 	/** Activated from one ready (rule-templates.ts, phase 7): which. */
 	template?: string;
+	// Before #710 (and the templates): all its conditions, and one action.
+	conditions?: Condition[];
+	then?: RuleAction;
+	deduce?: Deduction | null;
+	timer?: RuleTimer | null;
+	plug?: RulePlug | null;
+	expense?: RuleExpense | null;
+	notice?: RuleNotice;
+	say?: boolean;
 }
+
+const NO_NOTICE: RuleNotice = { to: 'yo', userIds: [], names: [], text: '', level: 'normal' };
+
+/**
+ * A rule's tree (#710): its own; one from before, its conditions (if any) and then its action, as
+ * a tree of one or two steps.
+ */
+export function nodesOf(spec: RuleSpec): RuleNode[] {
+	if (spec.nodes?.length) return spec.nodes;
+	const act: RuleAct = {
+		then: spec.then ?? 'avisar',
+		deduce: spec.deduce ?? null,
+		timer: spec.timer ?? null,
+		plug: spec.plug ?? null,
+		expense: spec.expense ?? null,
+		notice: spec.notice ?? NO_NOTICE,
+		...(spec.say === undefined ? {} : { say: spec.say })
+	};
+	const does: RuleDo = { id: 'haz', said: '', do: act, next: null };
+	const conditions = spec.conditions ?? [];
+	return conditions.length
+		? [{ id: 'si', said: '', if: conditions, then: 'haz', else: null }, does]
+		: [does];
+}
+
+/** All it may do, in its order. */
+export const actsOf = (spec: RuleSpec) =>
+	nodesOf(spec)
+		.filter(isDo)
+		.map((n) => n.do);
+
+/** All the conditions it may look at. */
+export const conditionsIn = (spec: RuleSpec) => nodesOf(spec).flatMap((n) => (isDo(n) ? [] : n.if));
+
+/**
+ * The rule as it was before #710, if it is one: its conditions (all at once) and one action, with
+ * no «si no» nor «después»; null, a tree. What one action alone is about (an errand, a plug kept
+ * by its satellite) asks this.
+ */
+export function simpleOf(spec: RuleSpec): { conditions: Condition[]; act: RuleAct } | null {
+	const nodes = nodesOf(spec);
+	const [first, second] = nodes;
+	if (nodes.length === 1 && isDo(first!) && first.next === null)
+		return { conditions: [], act: first.do };
+	if (
+		nodes.length === 2 &&
+		!isDo(first!) &&
+		first.else === null &&
+		isDo(second!) &&
+		first.then === second.id &&
+		second.next === null
+	)
+		return { conditions: first.if, act: second.do };
+	return null;
+}
+
+/**
+ * Its tree as its card reads it (#710), in lines with their depth: «Si no suena nada en casa:»,
+ * then what it does, «Si no:» and the other side; what comes after a step, at its depth. Empty for
+ * one from before (its sentence says it all).
+ */
+export function treeLines(spec: RuleSpec): { depth: number; text: string }[] {
+	if (!spec.nodes?.length || simpleOf(spec)) return [];
+	const byId = new Map(spec.nodes.map((n) => [n.id, n]));
+	const next = (n: RuleNode) => (isDo(n) ? [n.next] : [n.then, n.else]);
+	// Every step reachable from `id`, nearest first.
+	const reach = (id: string | null) => {
+		const found: string[] = [];
+		const queue = [id];
+		while (queue.length) {
+			const at = queue.shift();
+			const n = at ? byId.get(at) : undefined;
+			if (!n || found.includes(n.id)) continue;
+			found.push(n.id);
+			queue.push(...next(n));
+		}
+		return found;
+	};
+	const lines: { depth: number; text: string }[] = [];
+	const from = (id: string | null, depth: number, stop: string | null) => {
+		while (id && id !== stop && lines.length < 3 * MAX_NODES) {
+			const n = byId.get(id);
+			if (!n) return;
+			if (isDo(n)) {
+				lines.push({ depth, text: `→ ${capitalized(n.said)}` });
+				id = n.next;
+				continue;
+			}
+			// Where both sides meet again: after them, at this depth.
+			const other = reach(n.else);
+			const join = reach(n.then).find((x) => other.includes(x)) ?? null;
+			lines.push({ depth, text: `${capitalized(n.said)}:` });
+			from(n.then, depth + 1, join);
+			if (n.else && n.else !== join) {
+				lines.push({ depth, text: 'Si no:' });
+				from(n.else, depth + 1, join);
+			}
+			if (join) lines.push({ depth, text: 'Después:' });
+			id = join;
+		}
+	};
+	from(spec.nodes[0]!.id, 0, null);
+	return lines;
+}
+
+const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** «Al anochecer» before sunset (#666) at most this long: further, it is an afternoon. */
 export const MAX_BEFORE_SUNSET_MIN = 6 * 60;
@@ -438,6 +608,52 @@ function temperatureOf(
 	};
 }
 
+/** A condition as the AI answers it (`RULE_SCHEMA`). */
+export interface TranslatedCondition {
+	kind: string;
+	words: string[];
+	negate: boolean;
+	weather: TranslatedWeather;
+	/** `ninguno` where there is none. */
+	solar?: string;
+	/** For temperatura: the sensor's name as in the list or «casa», and `ninguno` elsewhere. */
+	temperature?: { sensor: string; compare: string; degrees: number };
+	/** For casa_suena: `cualquiera`, `musica` or `tele`; `ninguno` elsewhere. */
+	sounding?: string;
+	/** For franja; elsewhere, nulls and no days. */
+	window?: { from: string | null; to: string | null; days: string[] };
+}
+
+/** An action as the AI answers it: what a step that does keeps. */
+export interface TranslatedAct {
+	then: string;
+	deduce: { text: string; days: number };
+	timer: { minutes: number; label: string };
+	/**
+	 * For «enchufe»: the plug's name as in the list, on or off, and minutes (0, it stays so); or its
+	 * pause put or taken off (`ninguno`, switched).
+	 */
+	plug_switch?: { plug: string; on: boolean; minutes: number; pause?: string };
+	/** For «gasto»: in euros. */
+	expense?: { amount: number; store: string; category: string };
+	notice: { to: string; people: string[]; text: string; level: string };
+	say: boolean;
+}
+
+/**
+ * A step of the tree (#710) as the AI answers it: `si` asks (its conditions; `yes` and `no`, the
+ * ids where it goes) or `haz` does (its action; `next`). What a kind does not use, empty.
+ */
+export interface TranslatedNode extends TranslatedAct {
+	id: string;
+	kind: string;
+	said: string;
+	conditions: TranslatedCondition[];
+	yes: string | null;
+	no: string | null;
+	next: string | null;
+}
+
 /** What the AI answered, as the AI's schema has it (`RULE_SCHEMA`). */
 export interface TranslatedRule {
 	possible: boolean;
@@ -457,33 +673,195 @@ export interface TranslatedRule {
 		/** For lugar: `llega` or `sale`; `ninguno` in the others. */
 		place?: string;
 	};
-	conditions: {
-		kind: string;
-		words: string[];
-		negate: boolean;
-		weather: TranslatedWeather;
-		/** `ninguno` where there is none. */
-		solar?: string;
-		/** For temperatura: the sensor's name as in the list or «casa», and `ninguno` elsewhere. */
-		temperature?: { sensor: string; compare: string; degrees: number };
-		/** For casa_suena: `cualquiera`, `musica` or `tele`; `ninguno` elsewhere. */
-		sounding?: string;
-		/** For franja; elsewhere, nulls and no days. */
-		window?: { from: string | null; to: string | null; days: string[] };
-	}[];
-	then: string;
-	deduce: { text: string; days: number };
-	timer: { minutes: number; label: string };
-	/**
-	 * For «enchufe»: the plug's name as in the list, on or off, and minutes (0, it stays so); or its
-	 * pause put or taken off (`ninguno`, switched).
-	 */
-	plug_switch?: { plug: string; on: boolean; minutes: number; pause?: string };
-	/** For «gasto»: in euros. */
-	expense?: { amount: number; store: string; category: string };
-	notice: { to: string; people: string[]; text: string; level: string };
+	/** Its steps, the first where it starts (#710). */
+	nodes: TranslatedNode[];
 	once: boolean;
-	say: boolean;
+}
+
+type Checked<T> = T | { problem: string };
+const failed = <T>(x: Checked<T>): x is { problem: string } =>
+	typeof x === 'object' && x !== null && 'problem' in x;
+
+interface SpecContext {
+	resolve: (name: string) => { userId: string; name: string } | null;
+	/** The family's plugs (#557), to switch one by its name. */
+	plugs: { id: string; name: string }[];
+	/** Its temperature sensors (#557), to look at one by its name. */
+	sensors: { id: string; name: string }[];
+	when: TriggerKind;
+}
+
+/** A step's conditions checked: the ones the server can look at, at most `MAX_CONDITIONS`. */
+function conditionsOf(list: unknown, ctx: SpecContext): Checked<Condition[]> {
+	const said = (Array.isArray(list) ? list : []) as TranslatedCondition[];
+	// A sensor's temperature (#557): by its name, or «la casa»'s; one there is not, said.
+	const temperatures = said.map((c) =>
+		c?.kind === 'temperatura' ? temperatureOf(c.temperature, ctx.sensors) : null
+	);
+	const wrong = temperatures.find((x) => typeof x === 'string');
+	if (wrong) return { problem: wrong };
+	return said
+		.map((c, i) => ({ c, temperature: temperatures[i] }))
+		.filter(
+			({ c }) =>
+				isOneOf(CONDITIONS, c?.kind) &&
+				(c.kind !== 'tiempo' || weatherOf(c.weather)) &&
+				(c.kind !== 'placas' || isOneOf(SOLAR_CHECKS, c.solar)) &&
+				(c.kind !== 'franja' || windowOf(c.window))
+		)
+		.slice(0, MAX_CONDITIONS)
+		.map(({ c, temperature }) => ({
+			kind: c.kind as ConditionKind,
+			words: wordList(c.words),
+			negate: c.negate === true,
+			...(c.kind === 'tiempo' ? { weather: weatherOf(c.weather) } : {}),
+			...(c.kind === 'placas' ? { solar: c.solar as SolarCheck } : {}),
+			...(c.kind === 'temperatura' && temperature && typeof temperature !== 'string'
+				? { temperature }
+				: {}),
+			// «Salvo que haya algo sonando»: anything, unless it says music or the TV.
+			...(c.kind === 'casa_suena'
+				? { sounding: isOneOf(SOUNDING, c.sounding) ? c.sounding : 'cualquiera' }
+				: {}),
+			...(c.kind === 'franja' ? { window: windowOf(c.window)! } : {})
+		}));
+}
+
+/** A step's action checked: what it needs, there. */
+function actOf(t: TranslatedAct, ctx: SpecContext): Checked<RuleAct> {
+	const { plugs, resolve } = ctx;
+	const then = isOneOf(ACTIONS, t.then) ? t.then : 'avisar';
+	const asked = t.plug_switch;
+	const switched = then === 'enchufe' ? (plugs.find((p) => p.name === asked?.plug) ?? null) : null;
+	if (then === 'enchufe' && !switched)
+		return {
+			problem: plugs.length
+				? `No hay un enchufe «${asked?.plug ?? ''}»: los hay ${plugs.map((p) => `«${p.name}»`).join(', ')}.`
+				: 'La familia no tiene enchufes en Enchufes.'
+		};
+	const pause = asked?.pause === 'poner' ? true : asked?.pause === 'quitar' ? false : undefined;
+	const plugMinutes = pause === undefined ? Math.round(Number(asked?.minutes) || 0) : 0;
+	if (then === 'enchufe' && (plugMinutes < 0 || plugMinutes > MAX_PLUG_MIN))
+		return { problem: `Un enchufe se programa como mucho ${timeLabel(MAX_PLUG_MIN * 60)}.` };
+	const deduced = (t.deduce?.text ?? '').trim().slice(0, MAX_RULE);
+	if (then === 'deducir' && !deduced) return { problem: 'Falta qué deducir.' };
+	const minutes = Math.round(Number(t.timer?.minutes));
+	if (then === 'temporizador' && !(minutes > 0))
+		return { problem: 'Falta cuánto tiene que durar el temporizador.' };
+	const label = (t.timer?.label ?? '').trim().slice(0, 60);
+	if (then === 'temporizador' && !label) return { problem: 'Falta para qué es el temporizador.' };
+	const total = Math.round(Number(t.expense?.amount) * 100);
+	const store = (t.expense?.store ?? '').trim().slice(0, 120);
+	if (then === 'gasto') {
+		if (ctx.when !== 'cita_hecha')
+			return { problem: 'Un gasto solo se propone al marcar como hecha una cita de la Agenda.' };
+		if (!(total > 0) || total > MAX_CENTS) return { problem: 'Falta de cuánto es el gasto.' };
+		if (!store) return { problem: 'Falta en qué es el gasto.' };
+	}
+	const text = (t.notice?.text ?? '').trim().slice(0, MAX_RULE);
+	if (then === 'avisar' && !text) return { problem: 'Falta qué avisar.' };
+	const to = isOneOf(['yo', 'casa', 'personas'] as const, t.notice?.to) ? t.notice.to : 'yo';
+	const people =
+		to === 'personas' ? (t.notice.people ?? []).map((n) => ({ n, p: resolve(n) })) : [];
+	const missing = people.filter((x) => !x.p).map((x) => x.n);
+	if (missing.length)
+		return { problem: `No hay nadie con cuenta llamado ${missing.join(', ')} en la familia.` };
+	if (then === 'avisar' && to === 'personas' && !people.length)
+		return { problem: 'Falta a quién avisar.' };
+	return {
+		then,
+		deduce:
+			then === 'deducir'
+				? { text: deduced, days: within(t.deduce.days, 0, MAX_DEDUCED_DAYS, 0) }
+				: null,
+		timer: then === 'temporizador' ? { minutes: Math.min(minutes, MAX_TIMER_MIN), label } : null,
+		...(then === 'enchufe' && switched
+			? {
+					plug: {
+						plugId: switched.id,
+						name: switched.name,
+						on: pause === undefined && asked?.on !== false,
+						minutes: plugMinutes || null,
+						...(pause === undefined ? {} : { pause })
+					}
+				}
+			: {}),
+		...(then === 'gasto'
+			? {
+					expense: {
+						total,
+						store,
+						category: isCategory(t.expense?.category) ? t.expense.category : 'Otros'
+					}
+				}
+			: {}),
+		notice: {
+			to,
+			userIds: people.map((x) => x.p!.userId),
+			names: people.map((x) => x.p!.name),
+			text,
+			level: t.notice?.level === 'urgente' ? 'urgente' : 'normal'
+		},
+		// A timer rings in the whole house by itself; a plug only tells if it cannot.
+		say:
+			then === 'temporizador' || then === 'enchufe' || then === 'gasto' || then === 'musica'
+				? false
+				: t.say === true
+	};
+}
+
+/**
+ * Its steps checked (#710): known kinds, ids once each, where they go there or null, no going back
+ * (no loops), at most `MAX_NODES` steps and `MAX_ACTS` doing, something to do; the steps it never
+ * reaches from the first, left out.
+ */
+function nodesOfAnswer(list: unknown, ctx: SpecContext): Checked<RuleNode[]> {
+	const said = (Array.isArray(list) ? list : []) as TranslatedNode[];
+	if (!said.length) return { problem: 'No he entendido qué hacer.' };
+	if (said.length > MAX_NODES)
+		return { problem: `Demasiados pasos para una regla: como mucho ${MAX_NODES}.` };
+	const ids = said.map((n) => String(n?.id ?? '').trim());
+	if (ids.some((id) => !id) || new Set(ids).size !== ids.length)
+		return { problem: 'No he entendido los pasos de la regla.' };
+	const ref = (v: unknown) => {
+		const id = typeof v === 'string' ? v.trim() : '';
+		return id && ids.includes(id) ? id : null;
+	};
+	const nodes: RuleNode[] = [];
+	for (const [i, n] of said.entries()) {
+		const id = ids[i]!;
+		const text = String(n.said ?? '')
+			.trim()
+			.slice(0, 200);
+		if (n.kind === 'si') {
+			const conditions = conditionsOf(n.conditions, ctx);
+			if (failed(conditions)) return conditions;
+			if (!conditions.length) return { problem: 'No he entendido qué mirar antes de hacerlo.' };
+			nodes.push({ id, said: text, if: conditions, then: ref(n.yes), else: ref(n.no) });
+		} else {
+			const act = actOf(n, ctx);
+			if (failed(act)) return act;
+			nodes.push({ id, said: text, do: act, next: ref(n.next) });
+		}
+	}
+	// From the first, never back to a step on the way (a loop); what it reaches, kept.
+	const byId = new Map(nodes.map((n) => [n.id, n]));
+	const reached = new Set<string>();
+	const go = (id: string | null, path: string[]): boolean => {
+		if (!id) return true;
+		if (path.includes(id)) return false;
+		reached.add(id);
+		const n = byId.get(id)!;
+		const on = [...path, id];
+		return isDo(n) ? go(n.next, on) : go(n.then, on) && go(n.else, on);
+	};
+	if (!go(nodes[0]!.id, [])) return { problem: 'Los pasos de la regla dan vueltas sin acabar.' };
+	const kept = nodes.filter((n) => reached.has(n.id));
+	const acts = kept.filter(isDo).length;
+	if (!acts) return { problem: 'No he entendido qué hacer.' };
+	if (acts > MAX_ACTS)
+		return { problem: `Demasiadas cosas que hacer en una regla: como mucho ${MAX_ACTS}.` };
+	return kept;
 }
 
 /**
@@ -517,50 +895,8 @@ export function specOf(
 		return { problem: `Las ${time} del ${day} ya han pasado.` };
 	const weather = weatherOf(t.when.weather);
 	if (t.when.kind === 'tiempo' && !weather) return { problem: 'Falta qué tiempo esperar.' };
-	const then = isOneOf(ACTIONS, t.then) ? t.then : 'avisar';
-	const asked = t.plug_switch;
-	const switched = then === 'enchufe' ? (plugs.find((p) => p.name === asked?.plug) ?? null) : null;
-	if (then === 'enchufe' && !switched)
-		return {
-			problem: plugs.length
-				? `No hay un enchufe «${asked?.plug ?? ''}»: los hay ${plugs.map((p) => `«${p.name}»`).join(', ')}.`
-				: 'La familia no tiene enchufes en Enchufes.'
-		};
-	// A sensor's temperature (#557): by its name, or «la casa»'s; one there is not, said.
-	const temperatures = (Array.isArray(t.conditions) ? t.conditions : []).map((c) =>
-		c?.kind === 'temperatura' ? temperatureOf(c.temperature, sensors) : null
-	);
-	const wrong = temperatures.find((x) => typeof x === 'string');
-	if (wrong) return { problem: wrong };
-	const pause = asked?.pause === 'poner' ? true : asked?.pause === 'quitar' ? false : undefined;
-	const plugMinutes = pause === undefined ? Math.round(Number(asked?.minutes) || 0) : 0;
-	if (then === 'enchufe' && (plugMinutes < 0 || plugMinutes > MAX_PLUG_MIN))
-		return { problem: `Un enchufe se programa como mucho ${timeLabel(MAX_PLUG_MIN * 60)}.` };
-	const deduced = (t.deduce?.text ?? '').trim().slice(0, MAX_RULE);
-	if (then === 'deducir' && !deduced) return { problem: 'Falta qué deducir.' };
-	const minutes = Math.round(Number(t.timer?.minutes));
-	if (then === 'temporizador' && !(minutes > 0))
-		return { problem: 'Falta cuánto tiene que durar el temporizador.' };
-	const label = (t.timer?.label ?? '').trim().slice(0, 60);
-	if (then === 'temporizador' && !label) return { problem: 'Falta para qué es el temporizador.' };
-	const total = Math.round(Number(t.expense?.amount) * 100);
-	const store = (t.expense?.store ?? '').trim().slice(0, 120);
-	if (then === 'gasto') {
-		if (t.when.kind !== 'cita_hecha')
-			return { problem: 'Un gasto solo se propone al marcar como hecha una cita de la Agenda.' };
-		if (!(total > 0) || total > MAX_CENTS) return { problem: 'Falta de cuánto es el gasto.' };
-		if (!store) return { problem: 'Falta en qué es el gasto.' };
-	}
-	const text = (t.notice?.text ?? '').trim().slice(0, MAX_RULE);
-	if (then === 'avisar' && !text) return { problem: 'Falta qué avisar.' };
-	const to = isOneOf(['yo', 'casa', 'personas'] as const, t.notice.to) ? t.notice.to : 'yo';
-	const people =
-		to === 'personas' ? (t.notice.people ?? []).map((n) => ({ n, p: resolve(n) })) : [];
-	const missing = people.filter((x) => !x.p).map((x) => x.n);
-	if (missing.length)
-		return { problem: `No hay nadie con cuenta llamado ${missing.join(', ')} en la familia.` };
-	if (then === 'avisar' && to === 'personas' && !people.length)
-		return { problem: 'Falta a quién avisar.' };
+	const nodes = nodesOfAnswer(t.nodes, { resolve, plugs, sensors, when: t.when.kind });
+	if (failed(nodes)) return nodes;
 	return {
 		spec: {
 			when: {
@@ -588,71 +924,9 @@ export function specOf(
 					? { place: isOneOf(PLACE_MOMENTS, t.when.place) ? t.when.place : 'llega' }
 					: {})
 			},
-			conditions: (Array.isArray(t.conditions) ? t.conditions : [])
-				.map((c, i) => ({ c, temperature: temperatures[i] }))
-				.filter(
-					({ c }) =>
-						isOneOf(CONDITIONS, c?.kind) &&
-						(c.kind !== 'tiempo' || weatherOf(c.weather)) &&
-						(c.kind !== 'placas' || isOneOf(SOLAR_CHECKS, c.solar)) &&
-						(c.kind !== 'franja' || windowOf(c.window))
-				)
-				.slice(0, MAX_CONDITIONS)
-				.map(({ c, temperature }) => ({
-					kind: c.kind as ConditionKind,
-					words: wordList(c.words),
-					negate: c.negate === true,
-					...(c.kind === 'tiempo' ? { weather: weatherOf(c.weather) } : {}),
-					...(c.kind === 'placas' ? { solar: c.solar as SolarCheck } : {}),
-					...(c.kind === 'temperatura' && temperature && typeof temperature !== 'string'
-						? { temperature }
-						: {}),
-					// «Salvo que haya algo sonando»: anything, unless it says music or the TV.
-					...(c.kind === 'casa_suena'
-						? { sounding: isOneOf(SOUNDING, c.sounding) ? c.sounding : 'cualquiera' }
-						: {}),
-					...(c.kind === 'franja' ? { window: windowOf(c.window)! } : {})
-				})),
-			then,
-			deduce:
-				then === 'deducir'
-					? { text: deduced, days: within(t.deduce.days, 0, MAX_DEDUCED_DAYS, 0) }
-					: null,
-			timer: then === 'temporizador' ? { minutes: Math.min(minutes, MAX_TIMER_MIN), label } : null,
-			...(then === 'enchufe' && switched
-				? {
-						plug: {
-							plugId: switched.id,
-							name: switched.name,
-							on: pause === undefined && asked?.on !== false,
-							minutes: plugMinutes || null,
-							...(pause === undefined ? {} : { pause })
-						}
-					}
-				: {}),
-			...(then === 'gasto'
-				? {
-						expense: {
-							total,
-							store,
-							category: isCategory(t.expense?.category) ? t.expense.category : 'Otros'
-						}
-					}
-				: {}),
-			notice: {
-				to,
-				userIds: people.map((x) => x.p!.userId),
-				names: people.map((x) => x.p!.name),
-				text,
-				level: t.notice.level === 'urgente' ? 'urgente' : 'normal'
-			},
+			nodes,
 			// One day at one time: once, whatever it said.
-			once: t.once === true || t.when.kind === 'en_fecha',
-			// A timer rings in the whole house by itself; a plug only tells if it cannot.
-			say:
-				then === 'temporizador' || then === 'enchufe' || then === 'gasto' || then === 'musica'
-					? false
-					: t.say === true
+			once: t.once === true || t.when.kind === 'en_fecha'
 		}
 	};
 }
@@ -674,21 +948,7 @@ const weatherSchema = {
 export const RULE_SCHEMA = {
 	type: 'object',
 	additionalProperties: false,
-	required: [
-		'possible',
-		'why_not',
-		'understood',
-		'when',
-		'conditions',
-		'then',
-		'deduce',
-		'timer',
-		'plug_switch',
-		'expense',
-		'notice',
-		'once',
-		'say'
-	],
+	required: ['possible', 'why_not', 'understood', 'when', 'nodes', 'once'],
 	properties: {
 		possible: { type: 'boolean' },
 		why_not: { type: ['string', 'null'] },
@@ -719,97 +979,128 @@ export const RULE_SCHEMA = {
 				place: { type: 'string', enum: ['ninguno', ...PLACE_MOMENTS] }
 			}
 		},
-		conditions: {
+		nodes: {
 			type: 'array',
 			items: {
 				type: 'object',
 				additionalProperties: false,
 				required: [
+					'id',
 					'kind',
-					'words',
-					'negate',
-					'weather',
-					'solar',
-					'temperature',
-					'sounding',
-					'window'
+					'said',
+					'conditions',
+					'yes',
+					'no',
+					'next',
+					'then',
+					'deduce',
+					'timer',
+					'plug_switch',
+					'expense',
+					'notice',
+					'say'
 				],
 				properties: {
-					kind: { type: 'string', enum: [...CONDITIONS] },
-					words,
-					negate: { type: 'boolean' },
-					weather: weatherSchema,
-					solar: { type: 'string', enum: ['ninguno', ...SOLAR_CHECKS] },
-					temperature: {
-						type: 'object',
-						additionalProperties: false,
-						required: ['sensor', 'compare', 'degrees'],
-						properties: {
-							sensor: { type: 'string' },
-							compare: { type: 'string', enum: ['ninguno', 'menos_de', 'mas_de'] },
-							degrees: { type: 'number' }
+					id: { type: 'string' },
+					kind: { type: 'string', enum: ['si', 'haz'] },
+					said: { type: 'string' },
+					yes: { type: ['string', 'null'] },
+					no: { type: ['string', 'null'] },
+					next: { type: ['string', 'null'] },
+					conditions: {
+						type: 'array',
+						items: {
+							type: 'object',
+							additionalProperties: false,
+							required: [
+								'kind',
+								'words',
+								'negate',
+								'weather',
+								'solar',
+								'temperature',
+								'sounding',
+								'window'
+							],
+							properties: {
+								kind: { type: 'string', enum: [...CONDITIONS] },
+								words,
+								negate: { type: 'boolean' },
+								weather: weatherSchema,
+								solar: { type: 'string', enum: ['ninguno', ...SOLAR_CHECKS] },
+								temperature: {
+									type: 'object',
+									additionalProperties: false,
+									required: ['sensor', 'compare', 'degrees'],
+									properties: {
+										sensor: { type: 'string' },
+										compare: { type: 'string', enum: ['ninguno', 'menos_de', 'mas_de'] },
+										degrees: { type: 'number' }
+									}
+								},
+								sounding: { type: 'string', enum: ['ninguno', ...SOUNDING] },
+								window: {
+									type: 'object',
+									additionalProperties: false,
+									required: ['from', 'to', 'days'],
+									properties: {
+										from: { type: ['string', 'null'] },
+										to: { type: ['string', 'null'] },
+										days: { type: 'array', items: { type: 'string', enum: [...WEEKDAYS] } }
+									}
+								}
+							}
 						}
 					},
-					sounding: { type: 'string', enum: ['ninguno', ...SOUNDING] },
-					window: {
+					then: { type: 'string', enum: [...ACTIONS] },
+					deduce: {
 						type: 'object',
 						additionalProperties: false,
-						required: ['from', 'to', 'days'],
+						required: ['text', 'days'],
+						properties: { text: { type: 'string' }, days: { type: 'integer' } }
+					},
+					timer: {
+						type: 'object',
+						additionalProperties: false,
+						required: ['minutes', 'label'],
+						properties: { minutes: { type: 'integer' }, label: { type: 'string' } }
+					},
+					plug_switch: {
+						type: 'object',
+						additionalProperties: false,
+						required: ['plug', 'on', 'minutes', 'pause'],
 						properties: {
-							from: { type: ['string', 'null'] },
-							to: { type: ['string', 'null'] },
-							days: { type: 'array', items: { type: 'string', enum: [...WEEKDAYS] } }
+							plug: { type: 'string' },
+							on: { type: 'boolean' },
+							minutes: { type: 'integer' },
+							pause: { type: 'string', enum: ['ninguno', 'poner', 'quitar'] }
 						}
-					}
+					},
+					expense: {
+						type: 'object',
+						additionalProperties: false,
+						required: ['amount', 'store', 'category'],
+						properties: {
+							amount: { type: 'number' },
+							store: { type: 'string' },
+							category: { type: 'string', enum: [...EXPENSE_CATEGORIES] }
+						}
+					},
+					notice: {
+						type: 'object',
+						additionalProperties: false,
+						required: ['to', 'people', 'text', 'level'],
+						properties: {
+							to: { type: 'string', enum: ['yo', 'casa', 'personas'] },
+							people: words,
+							text: { type: 'string' },
+							level: { type: 'string', enum: ['normal', 'urgente'] }
+						}
+					},
+					say: { type: 'boolean' }
 				}
 			}
 		},
-		then: { type: 'string', enum: [...ACTIONS] },
-		deduce: {
-			type: 'object',
-			additionalProperties: false,
-			required: ['text', 'days'],
-			properties: { text: { type: 'string' }, days: { type: 'integer' } }
-		},
-		timer: {
-			type: 'object',
-			additionalProperties: false,
-			required: ['minutes', 'label'],
-			properties: { minutes: { type: 'integer' }, label: { type: 'string' } }
-		},
-		plug_switch: {
-			type: 'object',
-			additionalProperties: false,
-			required: ['plug', 'on', 'minutes', 'pause'],
-			properties: {
-				plug: { type: 'string' },
-				on: { type: 'boolean' },
-				minutes: { type: 'integer' },
-				pause: { type: 'string', enum: ['ninguno', 'poner', 'quitar'] }
-			}
-		},
-		expense: {
-			type: 'object',
-			additionalProperties: false,
-			required: ['amount', 'store', 'category'],
-			properties: {
-				amount: { type: 'number' },
-				store: { type: 'string' },
-				category: { type: 'string', enum: [...EXPENSE_CATEGORIES] }
-			}
-		},
-		notice: {
-			type: 'object',
-			additionalProperties: false,
-			required: ['to', 'people', 'text', 'level'],
-			properties: {
-				to: { type: 'string', enum: ['yo', 'casa', 'personas'] },
-				people: words,
-				text: { type: 'string' },
-				level: { type: 'string', enum: ['normal', 'urgente'] }
-			}
-		},
-		once: { type: 'boolean' },
-		say: { type: 'boolean' }
+		once: { type: 'boolean' }
 	}
 } as const;

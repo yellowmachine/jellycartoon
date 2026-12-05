@@ -1,6 +1,7 @@
 import { MAX_PLUG_MIN, type SatelliteRule } from 'comun/plug-rules.ts';
 import { PLUG_KINDS } from '#lib/plugs.ts';
 import type { Rule } from '#lib/server/rule-check.ts';
+import { simpleOf } from '#lib/rules.ts';
 import { hasWords } from '#lib/server/voice/learned.ts';
 
 /**
@@ -23,20 +24,22 @@ export interface PlugRow {
  */
 export function satelliteRuleOf(r: Rule, plugs: PlugRow[], fp: string): SatelliteRule | null {
 	const s = r.spec;
-	if (r.paused || s.then !== 'enchufe' || !s.plug || s.plug.pause !== undefined) return null;
+	// Only one plug alone (#710): a tree, with a «si no» or more steps, stays with Seilide.
+	const simple = simpleOf(s);
+	const plug = simple?.act.then === 'enchufe' ? simple.act.plug : null;
+	if (r.paused || !simple || !plug || plug.pause !== undefined) return null;
 	// Done already, once: nothing left to do.
 	if (s.once && r.lastFiredAt) return null;
-	const target = plugs.find((p) => p.id === s.plug!.plugId);
+	const target = plugs.find((p) => p.id === plug.plugId);
 	if (!target?.deviceId || target.satelliteFp !== fp) return null;
-	const minutes =
-		s.plug.minutes === null ? null : Math.min(Math.round(s.plug.minutes), MAX_PLUG_MIN);
+	const minutes = plug.minutes === null ? null : Math.min(Math.round(plug.minutes), MAX_PLUG_MIN);
 	const base = {
 		id: r.id,
 		plug: target.deviceId,
-		on: s.plug.on,
+		on: plug.on,
 		minutes,
 		once: s.once,
-		...(s.conditions.length ? { asked: true as const } : {})
+		...(simple.conditions.length ? { asked: true as const } : {})
 	};
 	const asked = { ...base, asked: true as const, when: { kind: 'seilide' as const } };
 	const w = s.when;

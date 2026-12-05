@@ -199,6 +199,79 @@ test('at its time: the plug on for an hour with its own timer, once, and why kep
 	expect((await ruleRow(later)).paused).toBe(false);
 });
 
+test('a tree (#710): only the side whose conditions hold, and each of its steps', async () => {
+	// «Si en casa hay menos de 15 °C, enciende el termo una hora y avísame; si no, avísame que no hace falta».
+	sensorsNow = [{ id: 's1', name: 'Salón', home: true, tempC: 13, at: new Date().toISOString() }];
+	const notice = (text: string) => ({
+		to: 'yo' as const,
+		userIds: [],
+		names: [],
+		text,
+		level: 'normal' as const
+	});
+	const base = errand(fromNow(-2));
+	const tree = {
+		...base,
+		spec: {
+			when: base.spec.when,
+			once: true,
+			nodes: [
+				{
+					id: 'p1',
+					said: 'si en casa hay menos de 15 °C',
+					if: [
+						{
+							kind: 'temperatura' as const,
+							words: [],
+							negate: false,
+							temperature: { sensorId: null, name: null, below: true, degrees: 15 }
+						}
+					],
+					then: 'p2',
+					else: 'p4'
+				},
+				{
+					id: 'p2',
+					said: 'enciendo «Termo» 1 hora',
+					do: {
+						then: 'enchufe' as const,
+						plug: { plugId: 'p1', name: 'Termo', on: true, minutes: 60 },
+						notice: notice('')
+					},
+					next: 'p3'
+				},
+				{
+					id: 'p3',
+					said: 'te aviso',
+					do: { then: 'avisar' as const, notice: notice('Termo encendido'), say: false },
+					next: null
+				},
+				{
+					id: 'p4',
+					said: 'te aviso',
+					do: { then: 'avisar' as const, notice: notice('No hace falta el termo'), say: false },
+					next: null
+				}
+			]
+		} satisfies RuleSpec
+	};
+	const [{ id }] = await db.insert(rule).values(tree).returning({ id: rule.id });
+	await checkTimedRules('A');
+	expect(switched).toEqual([{ id: 'p1', on: true, backAfterS: 3600 }]);
+	expect(told.map((t) => t.title)).toEqual(['🔔 Termo encendido']);
+	expect(told[0]!.body).toContain('en casa hay 13 °C, menos de 15 °C');
+	expect((await ruleRow(id)).paused).toBe(true);
+	// Warm: the other side.
+	sensorsNow = [{ id: 's1', name: 'Salón', home: true, tempC: 20, at: new Date().toISOString() }];
+	switched.length = 0;
+	told.length = 0;
+	await db.delete(rule);
+	await db.insert(rule).values(tree);
+	await checkTimedRules('A');
+	expect(switched).toEqual([]);
+	expect(told.map((t) => t.title)).toEqual(['🔔 No hace falta el termo']);
+});
+
 test('a plug that cannot: whom it is for told why, and kept so', async () => {
 	plugAnswer = 'locked';
 	const [{ id }] = await db
