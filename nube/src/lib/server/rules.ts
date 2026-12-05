@@ -98,7 +98,7 @@ import {
 } from '#lib/rules.ts';
 import { askHouse, HouseProblem } from '#lib/server/house.ts';
 import { handOver, soundingQueue } from '#lib/server/music-now.ts';
-import { ownSongNames } from '#lib/server/own-music.ts';
+import { ownSongNames } from '#lib/server/own-music-names.ts';
 import type { HouseSong, QueueSave } from 'comun/music.ts';
 
 export { sameName, type Rule };
@@ -842,7 +842,7 @@ async function houseBody(k: Kitchen, queue: QueueSave, savedAt: number) {
 	if (queue.radio) return { action: 'radio', uuid: queue.radio };
 	if (queue.entries?.length) {
 		const ownIds = queue.entries.flatMap((e) => (typeof e === 'number' ? [] : [e.own]));
-		const names = await ownSongNames(k.familyId, ownIds);
+		const names = await ownSongNames(k, ownIds);
 		const songs: HouseSong[] = queue.entries.map((e) =>
 			typeof e === 'number' ? e : (names.get(e.own) ?? { title: '', artist: '', durationSec: null })
 		);
