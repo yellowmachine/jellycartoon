@@ -1,5 +1,5 @@
 import { MAX_ALONE, type Manifest } from './manifest.ts';
-import type { Expr, NowStmt, Order } from './now.ts';
+import type { BinOp, Expr, NowStmt, Order } from './now.ts';
 
 /**
  * An order evaluated (#711, phase 5): its collections read from the host, its questions to the AI
@@ -187,6 +187,12 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						(of.v.fields[e.name] ?? null) as Val,
 						mayLeave(of.v, e.name) ? FROM.shared : of.o | fieldFrom(of.v, e.name)
 					);
+				if (e.name === 'round' && e.k === 'method') {
+					if (of.v === null) return T0(null, of.o);
+					const d = e.args[0] ? await value(e.args[0], ctx) : T0(0);
+					const p = 10 ** Math.max(0, Math.min(6, Number(d.v) || 0));
+					return T0(Math.round(Number(of.v) * p) / p, of.o | d.o);
+				}
 				if (typeof of.v === 'string' && e.name === 'include?' && e.k === 'method') {
 					const w = await value(e.args[0]!, ctx);
 					return T0(
@@ -249,6 +255,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				const a = await value(e.a, ctx);
 				const b = await value(e.b, ctx);
 				if ((a as unknown) === ASKING || (b as unknown) === ASKING) return ASKING as unknown as T;
+				if (['+', '-', '*', '/'].includes(e.op)) return arithmetic(e.op, a, b);
 				const o = a.o | b.o | (isRec(a.v) || isRec(b.v) ? FROM.family : 0);
 				// nil compared with nil: whether it is none; with a value, not known.
 				if (a.v === null || b.v === null) {
@@ -274,6 +281,16 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						return T0(x >= y, o);
 				}
 				break;
+			}
+			case 'seq': {
+				// Its names, one after another, each seen by the next and by its value.
+				let env = ctx.env;
+				for (const l of e.lets) {
+					const v = await value(l.value, { ...ctx, env });
+					if ((v as unknown) === ASKING) return ASKING as unknown as T;
+					env = withName(env, l.name, v);
+				}
+				return value(e.value, { ...ctx, env });
 			}
 			case 'ifx': {
 				const c = await value(e.cond, ctx);
@@ -334,6 +351,24 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		return Promise.all(items.v.map((item, i) => on(item, { ...ctx, ask: () => T0(answerOf[i]!) })));
 	};
 
+	/** `+ - * /`, as the check let them: on numbers, texts (`+`) and days. nil, or ÷ 0: nil. */
+	const arithmetic = (op: BinOp, a: T, b: T): T => {
+		const o = a.o | b.o;
+		if (a.v === null || b.v === null) return T0(null, o);
+		if (typeof a.v === 'number' && typeof b.v === 'number') {
+			if (op === '/' && b.v === 0) return T0(null, o);
+			return T0(
+				op === '+' ? a.v + b.v : op === '-' ? a.v - b.v : op === '*' ? a.v * b.v : a.v / b.v,
+				o
+			);
+		}
+		if (typeof a.v === 'string' && typeof b.v === 'number')
+			return T0(addDays(a.v, op === '-' ? -b.v : b.v), o);
+		if (typeof a.v === 'string' && typeof b.v === 'string')
+			return T0(op === '-' ? daysBetween(b.v, a.v) : a.v + b.v, o);
+		throw new RunError('unknown', `cannot \`${op}\` those`);
+	};
+
 	const listMethod = async (
 		e: Expr & { k: 'field' | 'method' },
 		of: T & { v: Val[] },
@@ -344,7 +379,57 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			case 'count':
 				return T0(of.v.length, of.o);
 			case 'first':
-				return T0(of.v[0] ?? null, of.o);
+			case 'last': {
+				const n = e.k === 'method' && e.args[0] ? await value(e.args[0], ctx) : null;
+				if (!n) return T0((e.name === 'first' ? of.v[0] : of.v.at(-1)) ?? null, of.o);
+				const many = Math.max(0, Math.floor(Number(n.v) || 0));
+				return T0(
+					e.name === 'first' ? of.v.slice(0, many) : many ? of.v.slice(-many) : [],
+					of.o | n.o
+				);
+			}
+			case 'sum': {
+				const got =
+					e.k === 'method' && e.block ? await eachValue(e, of, ctx) : of.v.map((v) => T0(v, of.o));
+				// One not known: the sum is not known either.
+				if (got.some((x) => x.v === null)) return T0(null, joined(got));
+				return T0(
+					got.reduce((n, x) => n + Number(x.v), 0),
+					joined(got)
+				);
+			}
+			case 'min':
+			case 'max': {
+				const known = of.v.filter((v) => v !== null);
+				if (!known.length) return T0(null, of.o);
+				const sorted = [...known].sort(compare);
+				return T0((e.name === 'min' ? sorted[0] : sorted.at(-1))!, of.o);
+			}
+			case 'sort':
+				return T0(
+					[...of.v].sort((x, y) => (x === null ? 1 : y === null ? -1 : compare(x, y))),
+					of.o
+				);
+			case 'reverse':
+				return T0([...of.v].reverse(), of.o);
+			case 'min_by':
+			case 'max_by':
+			case 'sort_by': {
+				const keys = await eachValue(e as Expr & { k: 'method' }, of, ctx);
+				// In order by each one's key; one not known, last. The order comes from the keys too.
+				const order = of.v
+					.map((v, i) => ({ v, key: keys[i]!.v }))
+					.sort((x, y) => (x.key === null ? 1 : y.key === null ? -1 : compare(x.key, y.key)));
+				const o = joined(keys);
+				if (e.name === 'sort_by')
+					return T0(
+						order.map((x) => x.v),
+						o
+					);
+				const known = order.filter((x) => x.key !== null);
+				if (!known.length) return T0(null, o);
+				return T0((e.name === 'min_by' ? known[0] : known.at(-1))!.v, o);
+			}
 			case 'empty?':
 				return T0(of.v.length === 0, of.o);
 			case 'any?':
@@ -476,9 +561,12 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				case 'supervised':
 					await run(s.body, env, true, loop, pc);
 					break;
-				case 'return':
-					returned = await value(s.value, at());
+				case 'return': {
+					// Within a last `if`'s branch: which one, chosen by its condition, comes along.
+					const got = await value(s.value, at());
+					returned = T0(got.v, got.o | pc);
 					break;
+				}
 				case 'expr':
 					break;
 			}
@@ -511,23 +599,25 @@ export function limiter(n: number) {
 function findAsk(e: Expr): (Expr & { k: 'call' }) | null {
 	if (e.k === 'call' && e.name === 'ask') return e;
 	const kids: Expr[] =
-		e.k === 'ifx'
-			? [e.cond, e.then, ...(e.else ? [e.else] : [])]
-			: e.k === 'bin'
-				? [e.a, e.b]
-				: e.k === 'not'
-					? [e.a]
-					: e.k === 'field'
-						? [e.of]
-						: e.k === 'method'
-							? [e.of, ...e.args]
-							: e.k === 'str'
-								? e.parts.filter((p): p is Expr => typeof p !== 'string')
-								: e.k === 'call'
-									? [...e.args, ...Object.values(e.kw)]
-									: e.k === 'list'
-										? e.items
-										: [];
+		e.k === 'seq'
+			? [...e.lets.map((l) => l.value), e.value]
+			: e.k === 'ifx'
+				? [e.cond, e.then, ...(e.else ? [e.else] : [])]
+				: e.k === 'bin'
+					? [e.a, e.b]
+					: e.k === 'not'
+						? [e.a]
+						: e.k === 'field'
+							? [e.of]
+							: e.k === 'method'
+								? [e.of, ...e.args]
+								: e.k === 'str'
+									? e.parts.filter((p): p is Expr => typeof p !== 'string')
+									: e.k === 'call'
+										? [...e.args, ...Object.values(e.kw)]
+										: e.k === 'list'
+											? e.items
+											: [];
 	for (const k of kids) {
 		const f = findAsk(k);
 		if (f) return f;
@@ -555,4 +645,30 @@ function merged(list: PlannedEffect[]) {
 	// Merged, more than `MAX_ALONE` at once is offered, even if each alone was not.
 	for (const e of out) if (e.targets.length > MAX_ALONE) e.supervised = true;
 	return out;
+}
+
+/** Two values in order: numbers; days and times as written (ISO); texts as Spanish sorts them. */
+function compare(x: Val, y: Val): number {
+	if (typeof x === 'number' && typeof y === 'number') return x - y;
+	const a = String(x);
+	const b = String(y);
+	return /^\d{4}-\d{2}-\d{2}|^\d{2}:\d{2}/.test(a)
+		? a < b
+			? -1
+			: a > b
+				? 1
+				: 0
+		: a.localeCompare(b, 'es');
+}
+
+/** A day (YYYY-MM-DD) and so many days after (or before, negative). */
+function addDays(day: string, n: number): string {
+	const d = new Date(`${day}T12:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + Math.round(n));
+	return d.toISOString().slice(0, 10);
+}
+
+/** Days from `from` to `to` (YYYY-MM-DD): negative if `to` is before. */
+function daysBetween(from: string, to: string): number {
+	return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 }

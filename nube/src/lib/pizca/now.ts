@@ -24,9 +24,11 @@ export type Expr =
 	| { k: 'bin'; op: BinOp; a: Expr; b: Expr; at: Pos }
 	| { k: 'not'; a: Expr; at: Pos }
 	/** `if c then a elsif d then b else e end` as a value, as Ruby: without `else`, nil. */
-	| { k: 'ifx'; cond: Expr; then: Expr; else: Expr | null; at: Pos };
+	| { k: 'ifx'; cond: Expr; then: Expr; else: Expr | null; at: Pos }
+	/** A branch of an `if` that gives a value: names given first, then its value (its last line). */
+	| { k: 'seq'; lets: { name: string; value: Expr; at: Pos }[]; value: Expr; at: Pos };
 
-export type BinOp = '==' | '!=' | '<' | '>' | '<=' | '>=' | 'and' | 'or';
+export type BinOp = '==' | '!=' | '<' | '>' | '<=' | '>=' | 'and' | 'or' | '+' | '-' | '*' | '/';
 
 /** `{ |c| … }` or `do |c| … end`; without `|c|`, Ruby's `it`. */
 export interface Block {
@@ -61,15 +63,35 @@ export interface Order {
 const LIST_METHODS = new Set([
 	'count',
 	'first',
+	'last',
 	'empty?',
 	'any?',
 	'join',
 	'map',
 	'collect',
 	'select',
-	'each'
+	'each',
+	'sum',
+	'min',
+	'max',
+	'min_by',
+	'max_by',
+	'sort',
+	'sort_by',
+	'reverse'
 ]);
-const BLOCK_VALUE = new Set(['map', 'collect', 'select', 'any?']);
+const BLOCK_VALUE = new Set([
+	'map',
+	'collect',
+	'select',
+	'any?',
+	'sum',
+	'min_by',
+	'max_by',
+	'sort_by'
+]);
+/** What can be put in order (`<`, `sort`, `min`): numbers, days, times, texts. */
+const ORDERED = ['number', 'day', 'time', 'text'];
 const WORDS = new Set([
 	'now',
 	'if',
@@ -146,10 +168,8 @@ class NowParser {
 		else this.eat('ident', 'do', `expected \`do\` or \`{\`, found ${shown(this.tok)}`);
 		out.body = this.stmts([brace ? '}' : 'end']);
 		this.eat(brace ? 'punct' : 'ident', brace ? '}' : 'end', `missing \`${brace ? '}' : 'end'}\``);
-		// As Ruby: its last line, if a value (an `if` that gives one too), is what it comes to.
-		const last = out.body.at(-1);
-		const value = last && last.k !== 'return' ? valueOf(last) : null;
-		if (last && value) out.body[out.body.length - 1] = { k: 'return', value, at: last.at };
+		// As Ruby: its last line, if a value, is what it comes to; a last `if`, each branch's last.
+		tail(out.body);
 		this.skipNl();
 		if (!this.is('eof')) this.fail(`unexpected ${shown(this.tok)} after the end of the order`);
 		return out;
@@ -277,26 +297,41 @@ class NowParser {
 		return { k: 'if', cond, then, else: other, at };
 	}
 
-	/** `if c then a else b end` as a value (`x = if …`, `return if …`): one value each branch. */
+	/**
+	 * `if c then a else b end` as a value (`x = if …`, `return if …`): each branch, its value as
+	 * its last line, maybe after names given for it (`c = citas.first`); nothing done inside.
+	 */
 	private ifExpr(): Expr {
 		const at = this.pos();
 		this.i++;
 		const cond = this.expr();
 		if (this.word('then')) this.i++;
-		this.skipNl();
-		const then = this.expr();
-		this.skipNl();
+		const then = this.branch(['elsif', 'else', 'end']);
 		// Its `elsif`: an `if` of its own, which takes the one `end`.
 		if (this.word('elsif')) return { k: 'ifx', cond, then, else: this.ifExpr(), at };
 		let other: Expr | null = null;
 		if (this.word('else')) {
 			this.i++;
-			this.skipNl();
-			other = this.expr();
-			this.skipNl();
+			other = this.branch(['end']);
 		}
 		this.eat('ident', 'end', 'missing `end` of the `if`');
 		return { k: 'ifx', cond, then, else: other, at };
+	}
+	private branch(until: string[]): Expr {
+		const t = this.tok;
+		const list = this.stmts(until);
+		const last = list.at(-1);
+		if (!last || last.k !== 'expr')
+			this.fail('each branch of an `if` that gives a value ends with its value', t);
+		const lets = list.slice(0, -1).map((x) => {
+			if (x.k !== 'let')
+				this.fail(
+					'inside an `if` that gives a value, only names and its value: to do something, an `if` on its own line',
+					t
+				);
+			return { name: x.name, value: x.value, at: x.at };
+		});
+		return lets.length ? { k: 'seq', lets, value: last.e, at: last.at } : last.e;
 	}
 
 	private expr(): Expr {
@@ -326,11 +361,28 @@ class NowParser {
 		return this.compare();
 	}
 	private compare(): Expr {
-		const a = this.postfix();
+		const a = this.sum();
 		const t = this.tok;
 		if (t.t === 'punct' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) {
 			this.i++;
-			return { k: 'bin', op: t.v as BinOp, a, b: this.postfix(), at: this.pos(t) };
+			return { k: 'bin', op: t.v as BinOp, a, b: this.sum(), at: this.pos(t) };
+		}
+		return a;
+	}
+	/** `a + b - c`, before comparing; `*` and `/` before them, as in arithmetic. */
+	private sum(): Expr {
+		let a = this.product();
+		while (this.is('punct', '+') || this.is('punct', '-')) {
+			const t = this.eat('punct');
+			a = { k: 'bin', op: t.v as BinOp, a, b: this.product(), at: this.pos(t) };
+		}
+		return a;
+	}
+	private product(): Expr {
+		let a = this.postfix();
+		while (this.is('punct', '*') || this.is('punct', '/')) {
+			const t = this.eat('punct');
+			a = { k: 'bin', op: t.v as BinOp, a, b: this.postfix(), at: this.pos(t) };
 		}
 		return a;
 	}
@@ -502,14 +554,14 @@ function closing(text: string, open: number) {
 export const an = (word: string) => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
 
 /** An order read; not yet checked (`checkOrder`). */
-/** A last line as a value: a value alone, or an `if` whose every branch is one value. */
-function valueOf(s: NowStmt): Expr | null {
-	if (s.k === 'expr') return s.e;
-	if (s.k !== 'if' || s.then.length !== 1 || s.else.length > 1) return null;
-	const then = valueOf(s.then[0]!);
-	const other = s.else[0] ? valueOf(s.else[0]) : null;
-	if (!then || (s.else[0] && !other)) return null;
-	return { k: 'ifx', cond: s.cond, then, else: other, at: s.at };
+/** A list's last line as what the order comes to: a value, or each branch's of a last `if`. */
+function tail(list: NowStmt[]) {
+	const last = list.at(-1);
+	if (last?.k === 'expr') list[list.length - 1] = { k: 'return', value: last.e, at: last.at };
+	else if (last?.k === 'if') {
+		tail(last.then);
+		tail(last.else);
+	}
 }
 
 export function readOrder(text: string): Order {
@@ -641,6 +693,18 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'method': {
 				const of = expr(e.of, inBlock);
 				if (of.t.k === 'list' || of.t.k === 'texts') return listMethod(e, of, inBlock);
+				if (of.t.k === 'number' && e.name === 'round') {
+					if (e.args.length > 1) fail(e.at, '`round` takes how many decimals');
+					if (e.args[0])
+						fits(
+							expr(e.args[0], inBlock),
+							{ k: 'number' },
+							false,
+							e.args[0].at,
+							'`round`’s decimals'
+						);
+					return { t: { k: 'number' }, nullable: of.nullable };
+				}
 				if (of.t.k === 'text' && e.name === 'include?' && e.args.length === 1) {
 					fits(expr(e.args[0]!, inBlock), { k: 'text' }, false, e.args[0]!.at, '`include?`’s text');
 					return { t: { k: 'bool' }, nullable: of.nullable };
@@ -686,15 +750,13 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'bin': {
 				const a = expr(e.a, inBlock);
 				const b = expr(e.b, inBlock);
+				if (['+', '-', '*', '/'].includes(e.op)) return arithmetic(e, a, b);
 				if (e.op === 'and' || e.op === 'or') {
 					fits(a, { k: 'bool' }, true, e.a.at, `\`${e.op}\``);
 					fits(b, { k: 'bool' }, true, e.b.at, `\`${e.op}\``);
 				} else if (a.t.k !== 'nil' && b.t.k !== 'nil') {
 					if (!same(a.t, b.t)) fail(e.at, `cannot compare ${typeName(a.t)} with ${typeName(b.t)}`);
-					if (
-						['<', '>', '<=', '>='].includes(e.op) &&
-						!['number', 'day', 'time', 'text'].includes(a.t.k)
-					)
+					if (['<', '>', '<=', '>='].includes(e.op) && !ORDERED.includes(a.t.k))
 						fail(e.at, `\`${e.op}\` compares numbers, days or times`);
 				}
 				return { t: { k: 'bool' }, nullable: a.nullable || b.nullable };
@@ -702,6 +764,11 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'not':
 				fits(expr(e.a, inBlock), { k: 'bool' }, true, e.a.at, '`not`');
 				return { t: { k: 'bool' }, nullable: false };
+			case 'seq':
+				return scoped(() => {
+					for (const l of e.lets) define(l.name, expr(l.value, inBlock), l.at);
+					return expr(e.value, inBlock);
+				});
 			case 'ifx': {
 				fits(expr(e.cond, inBlock), { k: 'bool' }, true, e.cond.at, 'an `if`’s condition');
 				const a = expr(e.then, inBlock);
@@ -729,6 +796,31 @@ export function checkOrder(order: Order, m: Manifest) {
 		});
 	};
 
+	/**
+	 * `+ - * /` (#711), as Ruby: numbers with numbers; texts put together with `+`; a day and a number
+	 * of days, a day after or before; a day minus a day, the days between. nil on either side: nil.
+	 */
+	const arithmetic = (e: Expr & { k: 'bin' }, a: Typed, b: Typed): Typed => {
+		const nullable = a.nullable || b.nullable || a.t.k === 'nil' || b.t.k === 'nil';
+		if (a.t.k === 'nil' || b.t.k === 'nil') {
+			const other = a.t.k === 'nil' ? b.t : a.t;
+			return { t: other.k === 'nil' ? { k: 'number' } : other, nullable: true };
+		}
+		const x = a.t.k;
+		const y = b.t.k;
+		if (x === 'number' && y === 'number') return { t: { k: 'number' }, nullable };
+		if (e.op === '+' && x === 'text' && y === 'text') return { t: { k: 'text' }, nullable };
+		if (x === 'day' && y === 'number' && (e.op === '+' || e.op === '-'))
+			return { t: { k: 'day' }, nullable };
+		if (x === 'day' && y === 'day' && e.op === '-') return { t: { k: 'number' }, nullable };
+		fail(
+			e.at,
+			e.op === '+' && (x === 'text' || y === 'text')
+				? `\`${e.op}\` with texts: put them together inside one text, "#{a} #{b}"`
+				: `cannot \`${e.op}\` ${typeName(a.t)} and ${typeName(b.t)}: numbers with numbers, a day ± a number of days, a day - a day`
+		);
+	};
+
 	const listMethod = (e: Expr & { k: 'method' | 'field' }, of: Typed, inBlock: boolean): Typed => {
 		const item: Typed = {
 			t: of.t.k === 'texts' ? { k: 'text' } : (of.t as { of: Type }).of,
@@ -739,7 +831,58 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'count':
 				return { t: { k: 'number' }, nullable: false };
 			case 'first':
+			case 'last':
+				// `first(3)`: a list of the first three; without it, the first one (or nil).
+				if (args.length) {
+					if (args.length > 1) fail(e.at, `\`${e.name}\` takes how many`);
+					fits(
+						expr(args[0]!, inBlock),
+						{ k: 'number' },
+						false,
+						args[0]!.at,
+						`\`${e.name}\`’s how many`
+					);
+					return { t: of.t, nullable: false };
+				}
 				return { t: item.t, nullable: true };
+			case 'sum': {
+				// Of numbers, or of what the block gives for each (`sum { |w| w.price }`).
+				const v = e.k === 'method' && e.block ? blockValue(e, item) : item;
+				if (v.t.k !== 'number')
+					fail(
+						e.at,
+						item.t.k === 'record'
+							? '`sum` adds numbers: `sum { |x| x.price }`'
+							: `\`sum\` adds numbers, not ${typeName(v.t)}`
+					);
+				return { t: { k: 'number' }, nullable: v.nullable };
+			}
+			case 'min':
+			case 'max':
+			case 'sort':
+				if (e.k === 'method' && e.block)
+					fail(e.at, `\`${e.name}\` takes no block: \`${e.name}_by { |x| … }\``);
+				if (!ORDERED.includes(item.t.k))
+					fail(
+						e.at,
+						item.t.k === 'record'
+							? `\`${e.name}\` of records: \`${e.name === 'sort' ? 'sort' : e.name}_by { |x| x.price }\``
+							: `\`${e.name}\` puts in order numbers, days, times or texts, not ${typeName(item.t)}`
+					);
+				return e.name === 'sort' ? of : { t: item.t, nullable: true };
+			case 'min_by':
+			case 'max_by':
+			case 'sort_by': {
+				const v = blockValue(e, item);
+				if (!ORDERED.includes(v.t.k))
+					fail(
+						e.at,
+						`\`${e.name}\` orders by a number, a day, a time or a text, not ${typeName(v.t)}`
+					);
+				return e.name === 'sort_by' ? of : { t: item.t, nullable: true };
+			}
+			case 'reverse':
+				return of;
 			case 'empty?':
 			case 'any?':
 				if (e.name === 'any?' && e.k === 'method' && e.block) {
@@ -869,7 +1012,7 @@ export function checkOrder(order: Order, m: Manifest) {
 				fail(s.at, `\`${s.name}\` needs \`${k}\``);
 	};
 
-	const stmts = (list: NowStmt[], inSupervised: boolean, top = false) => {
+	const stmts = (list: NowStmt[], inSupervised: boolean, tail = false) => {
 		for (const s of list) {
 			switch (s.k) {
 				case 'let':
@@ -881,8 +1024,9 @@ export function checkOrder(order: Order, m: Manifest) {
 					if (inSupervised)
 						fail(s.at, '`supervised` holds only what is done: an `if` goes outside it');
 					fits(expr(s.cond, false), { k: 'bool' }, true, s.cond.at, 'an `if`’s condition');
-					scoped(() => stmts(s.then, false));
-					scoped(() => stmts(s.else, false));
+					// The order's last `if`: its branches may end with what it comes to.
+					scoped(() => stmts(s.then, false, tail && s === list.at(-1)));
+					scoped(() => stmts(s.else, false, tail && s === list.at(-1)));
 					break;
 				case 'each': {
 					const of = expr(s.of, false);
@@ -922,8 +1066,11 @@ export function checkOrder(order: Order, m: Manifest) {
 					stmts(s.body, true);
 					break;
 				case 'return': {
-					if (!top || s !== list.at(-1))
-						fail(s.at, '`return` goes once, as the last line of the order (not inside a block)');
+					if (!tail || s !== list.at(-1))
+						fail(
+							s.at,
+							'`return` goes once, as the last line of the order (or of a branch of its last `if`)'
+						);
 					const v = expr(s.value, false);
 					// An answer: a text, a number, yes or no, a day…; not a whole record.
 					if (v.t.k === 'record' || v.t.k === 'list' || v.t.k === 'nil')
