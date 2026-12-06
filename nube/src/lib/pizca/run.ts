@@ -77,14 +77,17 @@ const UNSURE = FROM.ai | FROM.outside;
 /** A placeholder while a loop's questions are gathered: never a value of its own. */
 const ASKING = Symbol('asking');
 
+/**
+ * The names around a value, as the language has them: each given once and never changed, so each
+ * block only adds its own on top of the one around it (nothing copied, nothing shared to step on).
+ * The items of a `map` each have theirs, and may be worked out at once.
+ */
+type Env = { name: string; value: T; up: Env } | null;
+
 interface Ctx {
 	/** In a block's first pass, its question; in the second, its answer. */
 	ask?: (q: string, about: Rec | null) => T | typeof ASKING;
-	/**
-	 * The blocks' variables around this value (`|w|`), each item its own: so the items of a `map`
-	 * can be worked out at once, never seeing each other's.
-	 */
-	vars?: ReadonlyMap<string, T>;
+	env: Env;
 }
 
 /** Reads from the host at once in one order, at most (#711): the rest wait for a free one. */
@@ -92,16 +95,14 @@ export const READS_AT_ONCE = 4;
 
 export async function runOrder(order: Order, m: Manifest, host: Host) {
 	const effects: PlannedEffect[] = [];
-	const scopes: Map<string, T>[] = [new Map()];
 	/** The order's reads, through one queue: nested blocks never ask more at once. */
 	const reading = limiter(READS_AT_ONCE);
 	const lookup = (name: string, ctx: Ctx) => {
-		const own = ctx.vars?.get(name);
-		if (own) return own;
-		for (let i = scopes.length - 1; i >= 0; i--)
-			if (scopes[i]!.has(name)) return scopes[i]!.get(name)!;
+		for (let e = ctx.env; e; e = e.up) if (e.name === name) return e.value;
 		throw new RunError('unknown', `\`${name}\` has no value`);
 	};
+	const T0 = (v: Val, o = 0): T => ({ v, o });
+	const withName = (env: Env, name: string, value: T): Env => ({ name, value, up: env });
 	const unknown: (what: string) => never = (what) => {
 		throw new RunError('unknown', `${what} is not known`);
 	};
@@ -129,7 +130,6 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			);
 		return String(q.v);
 	};
-	const T0 = (v: Val, o = 0): T => ({ v, o });
 
 	const asks = async (
 		e: Expr & { k: 'call' },
@@ -291,7 +291,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		const on = (item: Val, c: Ctx) =>
 			value(body, {
 				...c,
-				vars: new Map([...(c.vars ?? []), [block.param, T0(item, items.o)]])
+				env: withName(c.env, block.param, T0(item, items.o))
 			});
 		const askIn = findAsk(body);
 		if (!askIn) return Promise.all(items.v.map((x) => on(x, ctx)));
@@ -410,66 +410,66 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 
 	const run = async (
 		list: NowStmt[],
+		outer: Env,
 		inSupervised: boolean,
 		loop: number,
 		pc: number
 	): Promise<void> => {
+		// Names given in this block: after the ones around it, gone when it ends.
+		let env = outer;
+		const at = () => ({ env });
 		for (const s of list) {
 			switch (s.k) {
 				case 'let':
-					scopes.at(-1)!.set(s.name, await value(s.value, {}));
+					env = withName(env, s.name, await value(s.value, at()));
 					break;
 				case 'if': {
-					const c = await value(s.cond, {});
+					const c = await value(s.cond, at());
 					const yes = bool(c.v, 'what the `if` looks at');
-					scopes.push(new Map());
-					try {
-						await run(yes ? s.then : s.else, inSupervised, loop, pc | c.o);
-					} finally {
-						scopes.pop();
-					}
+					await run(yes ? s.then : s.else, env, inSupervised, loop, pc | c.o);
 					break;
 				}
 				case 'each': {
-					const items = await value(s.of, {});
+					const items = await value(s.of, at());
 					const all = items.v as Val[];
-					for (const item of all) {
-						scopes.push(new Map([[s.param, T0(item, items.o)]]));
-						try {
-							await run(s.body, inSupervised, Math.max(loop, all.length), pc | items.o);
-						} finally {
-							scopes.pop();
-						}
-					}
+					// One after another: what is done keeps its order.
+					for (const item of all)
+						await run(
+							s.body,
+							withName(env, s.param, T0(item, items.o)),
+							inSupervised,
+							Math.max(loop, all.length),
+							pc | items.o
+						);
 					break;
 				}
 				case 'effect': {
 					const d = m.effects[s.name]!;
 					const pos = [...s.args];
-					const targets = d.target ? await value(pos.shift()!, {}) : null;
+					const targets = d.target ? await value(pos.shift()!, at()) : null;
 					const args: Record<string, T> = {};
-					if (d.positional && pos[0]) args[d.positional] = await value(pos[0], {});
-					for (const [k, v] of Object.entries(s.kw)) args[k] = await value(v, {});
+					if (d.positional && pos[0]) args[d.positional] = await value(pos[0], at());
+					for (const [k, v] of Object.entries(s.kw)) args[k] = await value(v, at());
 					plan(s.name, targets, args, inSupervised, loop, pc);
 					break;
 				}
 				case 'set': {
-					const of = await value(s.target.of, {});
+					const of = await value(s.target.of, at());
 					if (!of.v) unknown(`what has \`${s.target.name}\``);
 					const rec = of.v as Rec;
 					const name = m.records[rec.record]!.fields[s.target.name]!.writable!;
-					plan(name, of, { value: await value(s.value, {}) }, inSupervised, loop, pc);
+					plan(name, of, { value: await value(s.value, at()) }, inSupervised, loop, pc);
 					break;
 				}
 				case 'supervised':
-					await run(s.body, true, loop, pc);
+					await run(s.body, env, true, loop, pc);
 					break;
 				case 'expr':
 					break;
 			}
 		}
 	};
-	await run(order.body, false, 0, 0);
+	await run(order.body, null, false, 0, 0);
 	return { effects: merged(effects) };
 }
 
