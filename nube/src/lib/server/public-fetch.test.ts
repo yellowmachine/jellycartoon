@@ -45,6 +45,16 @@ test('with `sameHost` (a source, #711): redirected within its site, never to ano
 	);
 });
 
+test('with `json`, a web page instead is said so, with where it ended (Steam’s front page)', async () => {
+	answering(
+		redirect('/'),
+		new Response('<html>', { headers: { 'content-type': 'text/html; charset=UTF-8' } })
+	);
+	await expect(
+		fetchPublic(`${HOST}/appreviews/620`, { maxBytes: 100, redirects: 'sameHost', json: true })
+	).rejects.toThrow('Contesta una página web, no JSON (llegó a 93.184.216.34/)');
+});
+
 test('a method and a body; a 204, empty', async () => {
 	const asked = answering(new Response(null, { status: 204 }));
 	const res = await fetchPublic(HOST, { method: 'PUT', body: '{}', maxBytes: 100 });

@@ -23,7 +23,8 @@ const getPublic = async (url: string) =>
 			headers: { Accept: 'application/json', 'User-Agent': 'Seilide' },
 			timeoutMs: TIMEOUT_MS,
 			maxBytes: MAX_BYTES,
-			redirects: 'sameHost'
+			redirects: 'sameHost',
+			json: true
 		})
 	).body;
 

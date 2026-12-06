@@ -116,6 +116,8 @@ export async function fetchPublic(
 		timeoutMs?: number;
 		maxBytes: number;
 		redirects?: boolean | 'sameHost';
+		/** Only JSON: a web page instead (a redirect to a site's front page) is said so, with where. */
+		json?: boolean;
 	}
 ) {
 	let url: URL;
@@ -152,6 +154,8 @@ export async function fetchPublic(
 			continue;
 		}
 		if (!res.ok) throw new FetchError(res.status, url.href);
+		if (options.json && /text\/html/i.test(res.headers.get('content-type') ?? ''))
+			throw new Error(`Contesta una página web, no JSON (llegó a ${url.host}${url.pathname})`);
 		if (Number(res.headers.get('content-length') ?? 0) > options.maxBytes)
 			throw new Error('La página es demasiado grande');
 		const bytes = new Uint8Array(await res.arrayBuffer());
