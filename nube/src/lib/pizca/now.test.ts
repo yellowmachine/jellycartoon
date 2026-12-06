@@ -182,6 +182,16 @@ notify("Sin hora: #{sin_hora.map { |c| c.title }.join(", ")}")`),
 	expect(days.effects[0]!.args.text).toBe(
 		'Dentista (10:00), Pediatra de Luis (10:00), Cumpleaños de María (), Médico de cabecera (10:00)'
 	);
+	// `join` of symbols and times, as Ruby's (`:platinum` was refused, seen in Preguntar).
+	const joined = await runOrder(
+		order(
+			'x = events(words: ["dentista"])\nnotify("#{x.map { |c| c.reminder }.join(", ")} #{x.map { |c| c.time }.join}")'
+		),
+		M,
+		h
+	);
+	expect(joined.effects[0]!.args.text).toMatch(/^[a-z_]+ 10:00$/);
+	expect(fails('notify(events().join(", "))')).toContain('`join` puts values together');
 	// An `if` on what is not known: stops, said so.
 	await expect(
 		runOrder(

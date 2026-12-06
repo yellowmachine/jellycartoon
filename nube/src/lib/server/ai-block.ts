@@ -1,4 +1,4 @@
-import { SAID_KEY_EXPIRED } from 'comun/voice.ts';
+import { OPENROUTER_NO_CREDIT, OPENROUTER_SHORT_CREDIT, SAID_KEY_EXPIRED } from 'comun/voice.ts';
 
 /**
  * Each family's AI stopped when OpenRouter keeps saying no (by its key, as ai-lane.ts): no credit,
@@ -10,8 +10,8 @@ import { SAID_KEY_EXPIRED } from 'comun/voice.ts';
  */
 
 /** Our words for OpenRouter's no: the voice reads them aloud. */
-export const NO_CREDIT = 'No queda saldo en OpenRouter';
-export const SHORT_CREDIT = 'El saldo de OpenRouter no llega para esto';
+export const NO_CREDIT = OPENROUTER_NO_CREDIT;
+export const SHORT_CREDIT = OPENROUTER_SHORT_CREDIT;
 export const TOO_MANY = 'OpenRouter tiene demasiadas peticiones a la vez';
 export const BAD_KEY = 'OpenRouter no acepta la clave: cámbiala en Ajustes';
 /** Its date passed (OpenRouter's «API key expired», a 401): only another key sets it going. */

@@ -34,6 +34,17 @@ test('with `redirects: false`, what carries a secret never goes to another addre
 	expect(asked).toHaveLength(1);
 });
 
+test('with `sameHost` (a source, #711): redirected within its site, never to another', async () => {
+	const asked = answering(redirect('/es/'), new Response('{}'));
+	const res = await fetchPublic(`${HOST}/x`, { maxBytes: 100, redirects: 'sameHost' });
+	expect(res.url).toBe(`${HOST}/es/`);
+	expect(asked).toHaveLength(2);
+	answering(redirect('https://1.1.1.1/login'));
+	await expect(fetchPublic(HOST, { maxBytes: 100, redirects: 'sameHost' })).rejects.toThrow(
+		'Lleva a otro sitio: 1.1.1.1'
+	);
+});
+
 test('a method and a body; a 204, empty', async () => {
 	const asked = answering(new Response(null, { status: 204 }));
 	const res = await fetchPublic(HOST, { method: 'PUT', body: '{}', maxBytes: 100 });

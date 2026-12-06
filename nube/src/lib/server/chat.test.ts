@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm';
 import * as schema from './db/schema.ts';
 import { expense, family, user } from './db/schema.ts';
 import type { Kitchen } from './fridge.ts';
+import type { ChatCard } from '#lib/chat.ts';
 import type { ToolCall, ToolChatMessage } from './openrouter.ts';
 import { testKitchens } from './test-kitchens.ts';
 import { appRole } from './test-roles.ts';
@@ -316,14 +317,27 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 				code: 'now do end',
 				alone: [{ effect: 'notify', targets: [], args: { text: 'Tienes 2 citas.' } }],
 				offered: [],
-				read: ['Agenda', 'ProtonDB (2 consultas)']
+				read: ['Agenda', 'ProtonDB (2 consultas)'],
+				failed: []
 			};
+		if (said.includes('opiniones'))
+			return {
+				understood: 'las opiniones de Steam',
+				code: 'now do notify("x") end',
+				alone: [{ effect: 'notify', targets: [], args: { text: 'Opiniones: ' } }],
+				offered: [],
+				read: ['Deseos', 'Opiniones de Steam (no contestó)'],
+				failed: ['Opiniones de Steam no contestó: Lleva a otro sitio: login.steampowered.com']
+			};
+		if (said.includes('raro'))
+			return { problem: 'No lo he entendido bien', code: 'now do x end', read: ['Deseos'] };
 		return {
 			understood: 'pon un aviso de una hora antes a las citas de médicos',
 			code: 'now do end',
 			alone: [remindEffect],
 			offered: [],
-			read: ['Agenda']
+			read: ['Agenda'],
+			failed: []
 		};
 	},
 	applyEffects: async (_k: Kitchen, _u: string, effects: unknown[]) => {
@@ -1016,6 +1030,26 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 			.map((m) => String(m.content))
 			.join('\n')
 	).toContain('Tienes 2 citas.');
+
+	// A source that did not answer: told to the AI, and in «Miré».
+	answers = [
+		{ content: null, toolCalls: [call('propose_order', { text: 'las opiniones de mis juegos' })] },
+		{ content: 'No contestó.', toolCalls: [] }
+	];
+	const [, c] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'opiniones');
+	expect(String(sent.at(-1)!.at(-1)!.content)).toContain(
+		'Ojo: Opiniones de Steam no contestó: Lleva a otro sitio'
+	);
+	expect(c!.cards).toMatchObject([
+		{ kind: 'consultas', items: ['Deseos', 'Opiniones de Steam (no contestó)'] }
+	]);
+	// An order that fails: its code and what it read, all the same.
+	answers = [
+		{ content: null, toolCalls: [call('propose_order', { text: 'algo raro' })] },
+		{ content: 'No pude.', toolCalls: [] }
+	];
+	const [, d] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'algo raro');
+	expect(d!.cards).toEqual([{ kind: 'consultas', items: ['Deseos'], code: ['now do x end'] }]);
 });
 
 test('a source suggested (#711): badly written, back to the AI; well, a card to try and add, once; then known', async () => {
@@ -1090,4 +1124,18 @@ test('a source suggested (#711): badly written, back to the AI; well, a card to 
 		.join('\n');
 	expect(later).toContain('ya tiene «ProtonDB»');
 	expect(later).toContain('- ProtonDB (proton)');
+});
+
+test('the same search twice is one card: the one with what was found', () => {
+	const cards: ChatCard[] = [];
+	const search = (sources: { url: string; title: string }[]) =>
+		({ kind: 'busqueda', query: 'opiniones', sources }) as const;
+	chat.addCard(cards, search([]));
+	chat.addCard(cards, search([{ url: 'https://a.es/', title: 'A' }]));
+	chat.addCard(cards, search([]));
+	chat.addCard(cards, { kind: 'busqueda', query: 'otra', sources: [] });
+	expect(cards).toEqual([
+		search([{ url: 'https://a.es/', title: 'A' }]),
+		{ kind: 'busqueda', query: 'otra', sources: [] }
+	]);
 });

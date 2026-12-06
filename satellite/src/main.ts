@@ -34,7 +34,7 @@ import {
 	type Ringing
 } from './server.ts';
 import { beep, hush, play, speakerName } from './sound.ts';
-import { fallbackFor, greeting, keepFallbacks, sayFallback } from './fallback.ts';
+import { fallbackFor, greeting, keepFallbacks, refusedFallback, sayFallback } from './fallback.ts';
 import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { followSnapserver } from './snapclient.ts';
 import { doPlugTask } from './plugs.ts';
@@ -593,7 +593,12 @@ async function respond(wav: Uint8Array, heard: Promise<string | null> | null = n
 		log(`El servidor no respondió: ${err instanceof Error ? err.message : String(err)}`);
 		// Not reached, or too slow: no connection. An answer with an error (its path and status):
 		// the low beep, not «sin conexión».
-		if (err instanceof Error && err.message.startsWith('/api/')) {
+		// Without credit (or the key expired): its recorded phrase, said why.
+		const refused = refusedFallback(err);
+		if (refused) {
+			endSaid = true;
+			await sayFallback(refused);
+		} else if (err instanceof Error && err.message.startsWith('/api/')) {
 			endSaid = true;
 			await beep(440);
 		} else await sayFallback('offline');

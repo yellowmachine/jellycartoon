@@ -58,6 +58,7 @@ import { addWishFromCard, PROPOSE_WISH, proposeWish, wishLine } from '#lib/serve
 import { applyEffects, ORDER_MS, planOrder } from '#lib/server/pizca-seilide.ts';
 import { effectSaid, orderLine, type OrderCard } from '#lib/order-said.ts';
 import {
+	asWord,
 	PARAM_KINDS,
 	sourceHost,
 	sourceLine,
@@ -461,8 +462,13 @@ async function proposeOrder(
 	const said = typeof args.text === 'string' ? args.text.trim().slice(0, 500) : '';
 	if (!said) return { result: 'Falta qué hacer.' };
 	const planned = await planOrder(k, userId, name, said);
-	if ('problem' in planned) return { result: `No se puede: ${planned.problem}` };
+	if ('problem' in planned)
+		return { result: `No se puede: ${planned.problem}`, used: planned.read, code: planned.code };
 	const used = planned.read;
+	// A source that did not answer: said, so an empty answer is not taken as «nothing there».
+	const failed = planned.failed.length
+		? ` Ojo: ${planned.failed.join('; ')}. Lo de esa fuente falta: dilo.`
+		: '';
 	const all = [...planned.alone, ...planned.offered];
 	// Told to whom asks: in the answer. To the whole family, a notice on the card like the rest.
 	const told = all
@@ -472,7 +478,7 @@ async function proposeOrder(
 	const answer = told.length ? `Lo que dice: ${told.join(' ')}` : '';
 	if (!effects.length)
 		return {
-			result: answer || 'No hay nada que hacer: no encaja con nada de la Agenda.',
+			result: `${answer || 'No hay nada que hacer: no encaja con nada de la Agenda.'}${failed}`,
 			used,
 			code: planned.code
 		};
@@ -487,7 +493,7 @@ async function proposeOrder(
 		result: null
 	};
 	return {
-		result: `${answer ? `${answer} ` : ''}Tarjeta enseñada, sin hacer aún: ${effects.map(effectSaid).join('; ')}. Dilo en una frase; no repitas la lista.`,
+		result: `${answer ? `${answer} ` : ''}Tarjeta enseñada, sin hacer aún: ${effects.map(effectSaid).join('; ')}. Dilo en una frase; no repitas la lista.${failed}`,
 		card,
 		used
 	};
@@ -558,7 +564,7 @@ const SUGGEST_SOURCE = fn(
 						type: 'array',
 						items: { type: 'string' },
 						description:
-							'Con type «words», las palabras que puede valer, en minúsculas; si no, vacío.'
+							'Con type «words», lo que puede valer, tal como lo da el sitio («Very Positive»); si no, vacío.'
 					},
 					about: { type: 'string', description: 'En inglés.' }
 				},
@@ -580,7 +586,7 @@ const rows = (v: unknown) =>
 export function sourceFromArgs(args: Record<string, unknown>): SourceDef {
 	const fieldType = (f: Record<string, unknown>): SourceFieldType =>
 		f.type === 'words'
-			? { oneOf: (Array.isArray(f.words) ? f.words : []).map((w) => text(w, 40).toLowerCase()) }
+			? { oneOf: (Array.isArray(f.words) ? f.words : []).map((w) => asWord(text(w, 40))) }
 			: f.type === 'number' || f.type === 'bool'
 				? f.type
 				: 'text';
@@ -792,6 +798,22 @@ async function runTool(
 export class ChatError extends Error {}
 
 /** The AI and its tools, round after round, until it answers: what it said and the cards it made. */
+/**
+ * A card into the answer's; the same search again (the AI retries one that found nothing) is one
+ * card: the one with what was found.
+ */
+export function addCard(cards: ChatCard[], card: ChatCard) {
+	if (card.kind === 'busqueda') {
+		const i = cards.findIndex((c) => c.kind === 'busqueda' && c.query === card.query);
+		const was = cards[i];
+		if (was?.kind === 'busqueda') {
+			if (!was.sources.length) cards[i] = card;
+			return;
+		}
+	}
+	cards.push(card);
+}
+
 /** The reads, by the section they look at: said under the answer (UsedCard). */
 const USED: Record<string, string> = {
 	read_agenda: 'Agenda',
@@ -880,7 +902,7 @@ async function rounds(
 							? await searched(call)
 							: await runTool(k, userId, call, o.name ?? null, o.path ?? null)
 						: { result: `No hay ninguna herramienta «${call.function.name}».` };
-				if (ran.card) cards.push(ran.card);
+				if (ran.card) addCard(cards, ran.card);
 				const label = USED[call.function.name];
 				for (const u of label ? [label] : (ran.used ?? [])) used.add(u);
 				if (ran.code) codes.push(ran.code);

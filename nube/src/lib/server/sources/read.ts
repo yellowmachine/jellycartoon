@@ -4,7 +4,7 @@ import { sourceResults, sourceUrl, type SourceDef } from '#lib/pizca/source.ts';
 /**
  * A family's source read (#711, pizca/source.ts): its address with what is asked (each hole only
  * of its kind), from the public internet only (public-fetch.ts: never the house's network nor the
- * compose's services), no redirects, small and quick. Each answer kept an hour: an order may ask
+ * compose's services), redirected only within the same site, small and quick. Each answer kept an hour: an order may ask
  * for the same again, and the site is not asked once per wish.
  */
 
@@ -16,14 +16,14 @@ const kept = new Map<string, { at: number; results: Record<string, unknown>[] }>
 /** Why it could not, for «Probar» and the log; the order goes on with none. */
 export class SourceError extends Error {}
 
-/** The public internet, as a source is asked: JSON, small, quick, no redirects. */
+/** The public internet, as a source is asked: JSON, small, quick, only within its site. */
 const getPublic = async (url: string) =>
 	(
 		await fetchPublic(url, {
 			headers: { Accept: 'application/json', 'User-Agent': 'Seilide' },
 			timeoutMs: TIMEOUT_MS,
 			maxBytes: MAX_BYTES,
-			redirects: false
+			redirects: 'sameHost'
 		})
 	).body;
 
