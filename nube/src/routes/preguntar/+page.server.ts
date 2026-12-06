@@ -17,7 +17,7 @@ import {
 	saveRecipeFromCard
 } from '#lib/server/chat.ts';
 import { kitchenOf, toBuy } from '#lib/server/fridge.ts';
-import { endProgress, progressOf } from '#lib/server/chat-progress.ts';
+import { endProgress, progressOf, questionSignal } from '#lib/server/chat-progress.ts';
 import { sectionOfPath } from '#lib/nav.ts';
 
 /**
@@ -54,7 +54,8 @@ export const actions: Actions = {
 				question,
 				section && section.path !== '/preguntar' ? section.label : null,
 				path,
-				progressOf(user.id, progressId)
+				progressOf(user.id, progressId),
+				questionSignal(user.id, progressId)
 			);
 			return { messages };
 		} catch (err) {

@@ -290,6 +290,8 @@ type ToolChatRequest = {
 	session?: string;
 	/** At most this many tokens back: 1, only to cache the prefix (voice/warm.ts). */
 	maxTokens?: number;
+	/** Stops it before its time: the person stopped the question (Preguntar's «Parar»). */
+	signal?: AbortSignal;
 };
 
 /**
@@ -321,6 +323,7 @@ export async function chatWithTools(request: ToolChatRequest): Promise<ToolChatA
 		if (
 			!fallbackModel ||
 			fallbackModel === request.model ||
+			request.signal?.aborted ||
 			(error instanceof Error && accountProblem(error.message))
 		)
 			throw error;
@@ -353,7 +356,10 @@ async function chatOnce(
 					...(request.session && { session_id: request.session })
 					// No caching of its own: the caller marks what does not change (a `TextPart`).
 				}),
-				signal: AbortSignal.timeout(request.timeoutMs ?? 30_000)
+				signal: AbortSignal.any([
+					AbortSignal.timeout(request.timeoutMs ?? 30_000),
+					...(request.signal ? [request.signal] : [])
+				])
 			})
 		);
 	const refusedUntil = noToolChoice.get(request.model) ?? 0;

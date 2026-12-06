@@ -151,7 +151,8 @@ function hostOf(
 	sources: SourceDef[],
 	m: Manifest,
 	reads: Reads = new Map(),
-	progress: Progress = () => {}
+	progress: Progress = () => {},
+	signal?: AbortSignal
 ): Host {
 	/**
 	 * A source that fails gives none and the order goes on, but it is said (to the AI, in «Miré»
@@ -163,36 +164,66 @@ function hostOf(
 		reads.set(collection, r);
 		return r;
 	};
-	const counted = async (collection: string, got: () => Promise<Rec[]>, outside = false) => {
+	const counted = async (
+		collection: string,
+		got: () => Promise<Rec[]>,
+		outside = false,
+		args: Record<string, unknown> = {}
+	) => {
 		const r = entry(collection);
 		r.times++;
 		if (outside) {
 			const d = sources.find((x) => x.name === collection);
 			progress(`Consultando ${d?.label ?? collection} (${r.times})…`);
 		}
+		// Its card while it runs (#711): which one asked, and how it went: «ProtonDB · 870780 ✓».
+		const said = (mark: string) => {
+			if (!outside) return;
+			const d = sources.find((x) => x.name === collection);
+			const asked = Object.values(args)
+				.map((v) => String(v))
+				.join(', ');
+			progress(`Consultando ${d?.label ?? collection} (${r.times})…`, {
+				what: d?.label ?? collection,
+				text: `${asked} ${mark}`.trim()
+			});
+		};
 		try {
 			const results = await got();
 			r.results += results.length;
+			said(results.length ? '✓' : '· nada');
 			return results;
 		} catch (error) {
 			if (!outside) throw error;
 			const why = error instanceof Error ? error.message : String(error);
 			console.warn('[orden] Fuente sin leer', { source: collection, why });
 			r.failed = why;
+			said('✗');
 			return [];
 		}
 	};
+	const stopped = () => {
+		if (signal?.aborted) throw new Error('la pregunta se paró');
+	};
 	return {
 		read: (collection, args) => {
+			stopped();
 			if (collection === 'events') return counted(collection, () => readEvents(k, args));
 			if (collection === 'wishes') return counted(collection, () => readWishes(k, userId, args));
 			const source = sources.find((d) => d.name === collection);
-			return source ? counted(collection, () => readFrom(source, args), true) : Promise.resolve([]);
+			return source
+				? counted(collection, () => readFrom(source, args), true, args)
+				: Promise.resolve([]);
 		},
 		askMany: async (questions, as, choices) => {
+			stopped();
 			if (!apiKey) throw new Error('sin la clave de OpenRouter de la familia');
 			progress(
-				`Preguntando a la IA por ${questions.length === 1 ? 'una cosa' : `${questions.length} cosas`}…`
+				`Preguntando a la IA por ${questions.length === 1 ? 'una cosa' : `${questions.length} cosas`}…`,
+				{
+					what: 'IA',
+					text: `${questions[0]!.question.slice(0, 100)}${questions.length > 1 ? ` (×${questions.length})` : ''}`
+				}
 			);
 			const got = await inBackground(() =>
 				completeJson<{ answers: (boolean | number | string)[] }>({
@@ -315,7 +346,9 @@ export async function planOrder(
 	who: string | null,
 	said: string,
 	/** What it is doing, to whoever waits (Preguntar's progress, chat-progress.ts). */
-	progress: Progress = () => {}
+	progress: Progress = () => {},
+	/** Stopped from Preguntar («Parar»): no more reads nor questions. */
+	signal?: AbortSignal
 ): Promise<PlannedOrder | OrderProblem> {
 	const [apiKey, settings, people, familySources] = await Promise.all([
 		openRouterKey(k),
@@ -358,13 +391,14 @@ export async function planOrder(
 	}
 	const order = got.read;
 	if (order.whyNot !== undefined) return { problem: order.whyNot || 'Eso no lo sé hacer.' };
+	if (order.understood) progress('Haciendo la orden…', { what: 'Orden', text: order.understood });
 	let plan;
 	const reads: Reads = new Map();
 	try {
 		plan = await runOrder(
 			order,
 			manifest,
-			hostOf(k, apiKey, userId, sources, manifest, reads, progress)
+			hostOf(k, apiKey, userId, sources, manifest, reads, progress, signal)
 		);
 	} catch (error) {
 		if (error instanceof RunError) {
