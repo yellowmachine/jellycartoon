@@ -69,6 +69,21 @@ test('its answer: the fields read, each of its type; what is not, nil; a list, b
 	]);
 });
 
+test('an answer keyed by what was asked (Steam’s): the hole in the path, filled', () => {
+	const steam = def({
+		url: 'https://store.steampowered.com/api/appdetails?appids={app}&cc=es',
+		fields: { cents: { path: '{app}.data.price_overview.final', type: 'number', about: '' } }
+	});
+	expect(sourceProblem(steam)).toBeNull();
+	expect(
+		sourceResults(steam, { '620': { data: { price_overview: { final: 999 } } } }, { app: '620' })
+	).toEqual([{ cents: 999 }]);
+	expect(sourceResults(steam, { '620': {} }, { app: 620 })).toEqual([]);
+	expect(
+		sourceProblem(def({ fields: { cents: { path: '{other}.final', type: 'number', about: '' } } }))
+	).toContain('hueco');
+});
+
 test('in the manifest: from outside, its fields to the AI only as data, its params as text', () => {
 	const { record, collection } = sourceDecls(PROTONDB);
 	expect(record.outside).toBe(true);

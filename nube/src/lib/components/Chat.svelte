@@ -14,6 +14,7 @@
 	import DeseoCard from '#lib/components/DeseoCard.svelte';
 	import SaltarHorarioCard from '#lib/components/SaltarHorarioCard.svelte';
 	import OrdenCard from '#lib/components/OrdenCard.svelte';
+	import FuenteCard from '#lib/components/FuenteCard.svelte';
 	import ShoppingCard from '#lib/components/ShoppingCard.svelte';
 	import { firstRead, MAX_CHAT_QUESTION, type ChatMessage } from '#lib/chat.ts';
 
@@ -300,6 +301,13 @@
 									/>
 								{:else if card.kind === 'orden'}
 									<OrdenCard
+										{card}
+										message={m.id}
+										index={i}
+										ondone={(done) => setCard(m.id, i, () => done)}
+									/>
+								{:else if card.kind === 'fuente'}
+									<FuenteCard
 										{card}
 										message={m.id}
 										index={i}

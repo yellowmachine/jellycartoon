@@ -14,7 +14,10 @@ export type ParamKind = (typeof PARAM_KINDS)[number];
 export type SourceFieldType = 'text' | 'number' | 'bool' | { oneOf: string[] };
 
 export interface SourceField {
-	/** Where it is in the JSON: «tier», «data.price», «items.0.name». */
+	/**
+	 * Where it is in the JSON: «tier», «data.price», «items.0.name»; with a hole of the address where
+	 * the answer is keyed by what was asked («{app}.data.price_overview.final», Steam's).
+	 */
 	path: string;
 	type: SourceFieldType;
 	about: string;
@@ -79,11 +82,15 @@ export function sourceProblem(d: SourceDef): string | null {
 		return 'Los huecos no pueden ir en el nombre del sitio.';
 	for (const [p, decl] of Object.entries(d.params))
 		if (!PARAM_KINDS.includes(decl.kind)) return `«${p}»: digits, word o text.`;
+	if (d.list && [...d.list.matchAll(HOLE)].some((m) => !params.includes(m[1]!)))
+		return 'La lista: un hueco de su ruta que no está en la dirección.';
 	const fields = Object.entries(d.fields ?? {});
 	if (!fields.length || fields.length > 12) return 'Entre 1 y 12 campos.';
 	for (const [f, decl] of fields) {
 		if (!NAME.test(f)) return `El campo «${f}»: minúsculas, números y _.`;
 		if (!decl.path?.trim()) return `El campo «${f}»: falta dónde está.`;
+		if ([...decl.path.matchAll(HOLE)].some((m) => !params.includes(m[1]!)))
+			return `El campo «${f}»: un hueco de su ruta que no está en la dirección.`;
 		const t = decl.type;
 		if (
 			typeof t === 'object'
@@ -95,6 +102,9 @@ export function sourceProblem(d: SourceDef): string | null {
 	return null;
 }
 
+const argText = (v: unknown) =>
+	typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
+
 /** Its address for these arguments, each checked of its kind; or why not. */
 export function sourceUrl(
 	d: SourceDef,
@@ -102,17 +112,17 @@ export function sourceUrl(
 ): string | { problem: string } {
 	let problem: string | null = null;
 	const url = d.url.replace(HOLE, (_, p: string) => {
-		const v = args[p];
-		const text = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
+		const text = argText(args[p]);
 		if (!kindOk[d.params[p]!.kind](text)) problem ??= `«${p}» no vale: ${d.params[p]!.kind}`;
 		return encodeURIComponent(text);
 	});
 	return problem ? { problem } : url;
 }
 
-/** «a.b.0.c» in a JSON value. */
-const at = (v: unknown, path: string) =>
+/** «a.b.0.c» in a JSON value; a hole, what was asked for it. */
+const at = (v: unknown, path: string, args: Record<string, unknown>) =>
 	path
+		.replace(HOLE, (_, p: string) => argText(args[p]))
 		.split('.')
 		.reduce<unknown>(
 			(x, k) => (x && typeof x === 'object' ? (x as Record<string, unknown>)[k] : undefined),
@@ -120,10 +130,10 @@ const at = (v: unknown, path: string) =>
 		);
 
 /** One result's fields, each of its type; what is not, nil. */
-function fieldsOf(d: SourceDef, item: unknown) {
+function fieldsOf(d: SourceDef, item: unknown, args: Record<string, unknown>) {
 	return Object.fromEntries(
 		Object.entries(d.fields).map(([f, decl]) => {
-			const v = at(item, decl.path);
+			const v = at(item, decl.path, args);
 			const t = decl.type;
 			const got =
 				typeof t === 'object'
@@ -149,11 +159,11 @@ function fieldsOf(d: SourceDef, item: unknown) {
 }
 
 /** Its answer as results: its list's, or the whole one; those with nothing read, left out. */
-export function sourceResults(d: SourceDef, body: unknown) {
-	const items = d.list ? at(body, d.list) : [body];
+export function sourceResults(d: SourceDef, body: unknown, args: Record<string, unknown> = {}) {
+	const items = d.list ? at(body, d.list, args) : [body];
 	return (Array.isArray(items) ? items : [])
 		.slice(0, SOURCE_MAX)
-		.map((item) => fieldsOf(d, item))
+		.map((item) => fieldsOf(d, item, args))
 		.filter((f) => Object.values(f).some((v) => v !== null));
 }
 
@@ -185,3 +195,20 @@ export function sourceDecls(d: SourceDef): { record: RecordDecl; collection: Col
 		}
 	};
 }
+
+/**
+ * A source the AI suggests in Preguntar (#711): written from what it knows of the site, so to try
+ * («Probar») before it is added («Añadir», into «Reglas → Fuentes»). Only its own definition, kept
+ * with the message: the page never sends one.
+ */
+export interface SourceCard {
+	kind: 'fuente';
+	def: SourceDef;
+	/** Why this one, for the person. */
+	why: string;
+	added: boolean;
+}
+
+/** What the AI is told of the card later. */
+export const sourceLine = (c: SourceCard) =>
+	`[Tarjeta de fuente: «${c.def.label ?? c.def.name}» (${c.def.name}, ${sourceHost(c.def.url) ?? '?'}) ${c.added ? 'añadida a las fuentes de la familia' : 'sin añadir'}]`;

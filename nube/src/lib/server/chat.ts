@@ -58,6 +58,17 @@ import { addWishFromCard, PROPOSE_WISH, proposeWish, wishLine } from '#lib/serve
 import { applyEffects, ORDER_MS, planOrder } from '#lib/server/pizca-seilide.ts';
 import { effectSaid, orderLine, type OrderCard } from '#lib/order-said.ts';
 import {
+	PARAM_KINDS,
+	sourceHost,
+	sourceLine,
+	sourceProblem,
+	type SourceCard,
+	type SourceDef,
+	type SourceFieldType
+} from '#lib/pizca/source.ts';
+import { readSource, SourceError } from '#lib/server/sources/read.ts';
+import { addSource, listSources } from '#lib/server/sources/store.ts';
+import {
 	changeLine,
 	planLine,
 	PROPOSE_ERRAND_CHANGE,
@@ -299,6 +310,8 @@ function system(context: {
 	recipes: { id: number; title: string }[];
 	/** «Buscar en internet», on (Ajustes). */
 	web: boolean;
+	/** The family's sources for orders (#711, «Reglas → Fuentes»): name and label. */
+	sources: { name: string; label: string }[];
 }) {
 	const today = new Intl.DateTimeFormat('es-ES', {
 		dateStyle: 'full',
@@ -313,6 +326,7 @@ Cómo escribir:
   - Si hace falta comprar algo (ingredientes, utensilios para empezar), propónlo con «propose_shopping», en una sola tarjeta, y no repitas la lista en el texto. No propongas lo que ya está en la lista de la compra (abajo) ni lo que la persona ha dicho que tiene; si alguna de esas hace falta, dilo en una frase.
   - Lo que quiere dejar programado para un día y una hora («mañana a las 9 pon el termo una hora si…, y a las 3 avísame para poner la lavadora»), con «propose_plan», todo en una sola tarjeta: los avisos sin más, en «avisos»; lo que enciende o apaga un enchufe o lleva condición, en «encargos», cada uno en su frase con su día y su hora. Si no está claro el día o la hora, pregunta antes en una frase. Para que un enchufe no se encienda solo un rato («que no se encienda el termo esta tarde»), «propose_plug_skip», no un encargo. Para ver lo programado, «read_errands»; para cambiar el día o la hora de uno o cancelarlo, «propose_errand_change» con su número, en una tarjeta que la persona confirma.
   - Lo que se hace sobre varias citas de la Agenda a la vez, según cuáles sean («pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de la semana que viene»), con «propose_order»: enseña una tarjeta con lo que haría y la persona lo hace con un toque.
+  - Si para lo que pide haría falta consultar un sitio de fuera uno por uno (cómo va cada juego en Linux, el precio de cada cosa…) y no está entre sus fuentes (abajo), puedes proponer uno con «suggest_source»: solo una API pública que contesta JSON sin clave ni registro, y que conozcas bien. La persona la prueba y la añade con un toque; después ya vale para «propose_order». Di que la pruebe antes, porque la escribes de memoria.
   - Una receta para hacer, con «propose_recipe», entera; no la escribas también en el texto. Ajústala a lo que ha dicho (su molde, su horno, cuántos son). Si está en el recetario (abajo), léela con «read_recipe» antes de hablar de ella.
 - Para enseñar algo que se ve mejor que con palabras: una gráfica de gastos («show_spending_chart») o la propia página de la sección ya filtrada («open_page»), que se abre en grande al lado del chat. Solo cuando ayuda; no las dos para lo mismo.
 - Los datos de la familia (agenda, gastos, notas, lo que recuerda la voz, reglas, viajes) no vienen en este mensaje: léelos con sus herramientas antes de contestar, y cruza varias si la pregunta lo pide. Las cifras y las fechas, solo las que te den las herramientas; si no hay datos, dilo. Di de qué días o meses hablas.
@@ -332,6 +346,9 @@ ${context.section ? `\nEscribe desde el panel de Preguntar abierto al lado de la
 
 Lista de la compra de la familia, por comprar:
 ${context.toBuy.map((t) => `- ${t}`).join('\n') || '(vacía)'}
+
+Fuentes de fuera de la familia, para «propose_order»:
+${context.sources.map((x) => `- ${x.label} (${x.name})`).join('\n') || '(ninguna)'}
 
 Recetario de la familia:
 ${context.recipes.map((r) => `- ${r.title} [receta ${r.id}]`).join('\n') || '(vacío)'}`;
@@ -363,6 +380,7 @@ function cardLine(card: ChatCard) {
 		return `[Buscado en internet: «${card.query}». Fuentes: ${card.sources.map((s) => s.title).join('; ') || 'ninguna'}]`;
 	if (card.kind === 'deseo') return wishLine(card);
 	if (card.kind === 'orden') return orderLine(card);
+	if (card.kind === 'fuente') return sourceLine(card);
 	return `[Tarjeta de receta${card.savedId ? `, guardada en el recetario (receta ${card.savedId})` : ', sin guardar'}:\n${describeRecipe(card.recipe, -1)}]`;
 }
 
@@ -418,7 +436,7 @@ export function shoppingItems(value: unknown): string[] {
 /** An order on several things of the Agenda at once (#711, Pizca's `now`): only proposed here. */
 const PROPOSE_ORDER = fn(
 	'propose_order',
-	'Prepara una orden sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». También recorre los Deseos y, para los juegos de Steam, mira cómo van en Linux en ProtonDB, uno por uno y exacto («de mis deseos de Steam de menos de 10 €, ¿cuáles van bien en Linux?»): para eso, mejor que buscar en internet. No hace nada: enseña una tarjeta con lo que haría, citas incluidas, y la persona lo hace todo con un toque. No para crear una cita, ni para algo que se comprueba solo más adelante. Te dice lo que propone y, si la orden solo pregunta algo, la respuesta, para que la cuentes.',
+	'Prepara una orden sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». También recorre los Deseos y consulta las fuentes de fuera de la familia, una por una y exacto (con ProtonDB entre ellas: «de mis deseos de Steam de menos de 10 €, ¿cuáles van bien en Linux?»): para eso, mejor que buscar en internet. No hace nada: enseña una tarjeta con lo que haría, citas incluidas, y la persona lo hace todo con un toque. No para crear una cita, ni para algo que se comprueba solo más adelante. Te dice lo que propone y, si la orden solo pregunta algo, la respuesta, para que la cuentes.',
 	{
 		text: {
 			type: 'string',
@@ -464,6 +482,153 @@ async function proposeOrder(
 	};
 	return {
 		result: `${answer ? `${answer} ` : ''}Tarjeta enseñada, sin hacer aún: ${effects.map(effectSaid).join('; ')}. Dilo en una frase; no repitas la lista.`,
+		card
+	};
+}
+
+/** A site to read one by one in orders (#711): only suggested, as a card to try and add. */
+const SUGGEST_SOURCE = fn(
+	'suggest_source',
+	'Propone a la familia una fuente de fuera para las órdenes: una API pública, sin clave, que contesta JSON, con una dirección con huecos {así} para lo que se pregunta. No la añade: enseña una tarjeta para probarla y añadirla. Solo una que conozcas bien, con la forma de su respuesta.',
+	{
+		name: {
+			type: 'string',
+			description:
+				'Como la escribirá una orden: minúsculas y _, en inglés y corto («proton», «steam_price»).'
+		},
+		label: { type: 'string', description: 'Su nombre para la familia: «ProtonDB».' },
+		does: { type: 'string', description: 'Para qué sirve, en español, en una frase.' },
+		about: { type: 'string', description: 'Lo que da, en inglés, para quien escribe órdenes.' },
+		why: {
+			type: 'string',
+			description: 'Por qué esta para lo que pide, en español, en una frase.'
+		},
+		url: {
+			type: 'string',
+			description:
+				'https://, con cada hueco {nombre} en la ruta o en la consulta, nunca en el nombre del sitio. Nada de la familia en ella.'
+		},
+		params: {
+			type: 'array',
+			description: 'Un parámetro por hueco.',
+			items: {
+				type: 'object',
+				properties: {
+					name: { type: 'string' },
+					label: {
+						type: 'string',
+						description: 'En español, para probarla: «número del juego en Steam».'
+					},
+					about: { type: 'string', description: 'En inglés.' },
+					kind: {
+						type: 'string',
+						enum: [...PARAM_KINDS],
+						description: 'digits: un número; word: una palabra; text: un texto.'
+					}
+				},
+				required: ['name', 'label', 'about', 'kind'],
+				additionalProperties: false
+			}
+		},
+		list: {
+			type: 'string',
+			description:
+				'Dónde está la lista de resultados en el JSON («data.items»); vacío si la respuesta es uno solo.'
+		},
+		fields: {
+			type: 'array',
+			description: 'Lo que se lee de cada resultado, de 1 a 12.',
+			items: {
+				type: 'object',
+				properties: {
+					name: { type: 'string', description: 'Minúsculas y _.' },
+					path: {
+						type: 'string',
+						description: 'Dónde está en el resultado: «tier», «price.final».'
+					},
+					type: { type: 'string', enum: ['text', 'number', 'bool', 'words'] },
+					words: {
+						type: 'array',
+						items: { type: 'string' },
+						description:
+							'Con type «words», las palabras que puede valer, en minúsculas; si no, vacío.'
+					},
+					about: { type: 'string', description: 'En inglés.' }
+				},
+				required: ['name', 'path', 'type', 'words', 'about'],
+				additionalProperties: false
+			}
+		}
+	},
+	['name', 'label', 'does', 'about', 'why', 'url', 'params', 'list', 'fields']
+);
+
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const rows = (v: unknown) =>
+	(Array.isArray(v) ? v : []).filter(
+		(x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object'
+	);
+
+/** The definition the AI wrote, as a source is kept (pizca/source.ts checks it next). */
+export function sourceFromArgs(args: Record<string, unknown>): SourceDef {
+	const fieldType = (f: Record<string, unknown>): SourceFieldType =>
+		f.type === 'words'
+			? { oneOf: (Array.isArray(f.words) ? f.words : []).map((w) => text(w, 40).toLowerCase()) }
+			: f.type === 'number' || f.type === 'bool'
+				? f.type
+				: 'text';
+	return {
+		name: text(args.name, 40),
+		label: text(args.label, 60) || undefined,
+		does: text(args.does, 300) || undefined,
+		about: text(args.about, 300),
+		url: text(args.url, 500),
+		params: Object.fromEntries(
+			rows(args.params).map((p) => [
+				text(p.name, 40),
+				{
+					about: text(p.about, 200),
+					label: text(p.label, 60) || undefined,
+					kind: (PARAM_KINDS as readonly string[]).includes(String(p.kind))
+						? (p.kind as SourceDef['params'][string]['kind'])
+						: 'text'
+				}
+			])
+		),
+		...(text(args.list, 100) ? { list: text(args.list, 100) } : {}),
+		fields: Object.fromEntries(
+			rows(args.fields).map((f) => [
+				text(f.name, 40),
+				{ path: text(f.path, 100), type: fieldType(f), about: text(f.about, 200) }
+			])
+		)
+	};
+}
+
+/** A source suggested as a card (#711); badly written or already there, said back to the AI. */
+async function suggestSource(
+	k: Kitchen,
+	args: Record<string, unknown>
+): Promise<{ result: string; card?: ChatCard }> {
+	const def = sourceFromArgs(args);
+	const problem = sourceProblem(def);
+	if (problem) return { result: `Esa fuente no vale: ${problem} Corrígela y vuelve a proponerla.` };
+	const host = sourceHost(def.url);
+	const had = (await listSources(k)).find(
+		(x) => x.def.name === def.name || sourceHost(x.def.url) === host
+	);
+	if (had)
+		return {
+			result: `La familia ya tiene «${had.def.label ?? had.def.name}» (${had.def.name}, ${sourceHost(had.def.url)}): úsala con propose_order.`
+		};
+	const card: SourceCard = {
+		kind: 'fuente',
+		def,
+		why: text(args.why, 300),
+		added: false
+	};
+	return {
+		result: `Tarjeta enseñada con «${def.label ?? def.name}» (${host}), sin añadir: que la pruebe con «Probar» antes, porque la has escrito de memoria. Dilo en una frase.`,
 		card
 	};
 }
@@ -601,6 +766,8 @@ async function runTool(
 			return proposeWish(k, userId, args);
 		case 'propose_order':
 			return proposeOrder(k, userId, name, args);
+		case 'suggest_source':
+			return suggestSource(k, args);
 		case 'read_recipe': {
 			const saved = await getRecipe(k, Number(args.id));
 			if (!saved) return { result: 'Esa receta no está en el recetario.' };
@@ -871,12 +1038,13 @@ export async function askChat(
 ): Promise<ChatMessage[]> {
 	const said = question.trim().slice(0, MAX_CHAT_QUESTION);
 	if (!said) throw new ChatError('Escribe algo');
-	const [apiKey, settings, history, buying, recipes] = await Promise.all([
+	const [apiKey, settings, history, buying, recipes, sources] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
 		chatHistory(k, who.id, CHAT_HISTORY),
 		toBuy(k),
-		listRecipes(k)
+		listRecipes(k),
+		listSources(k)
 	]);
 	if (!apiKey)
 		throw new ChatError('La familia no tiene clave de IA: quien administra la pone en Ajustes');
@@ -893,7 +1061,8 @@ export async function askChat(
 					: null,
 				toBuy: buying,
 				recipes,
-				web: settings.web.on
+				web: settings.web.on,
+				sources: sources.map((x) => ({ name: x.def.name, label: x.def.label ?? x.def.name }))
 			})
 		},
 		...history
@@ -918,6 +1087,7 @@ export async function askChat(
 			PROPOSE_PLUG_SKIP,
 			PROPOSE_WISH,
 			PROPOSE_ORDER,
+			SUGGEST_SOURCE,
 			...READ_TOOLS
 		]
 	});
@@ -1087,6 +1257,41 @@ export async function applyOrderFromCard(
 	found.cards[index] = card;
 	await saveCards(k, userId, messageId, found.cards);
 	return { card };
+}
+
+/** «Añadir» on a source card (#711): into «Reglas → Fuentes», once. Null if no card. */
+export async function addSourceFromCard(
+	k: Kitchen,
+	userId: string,
+	messageId: number,
+	index: number
+): Promise<{ card: SourceCard } | { problem: string } | null> {
+	const found = await cardOf(k, userId, messageId, index);
+	if (found?.card.kind !== 'fuente') return null;
+	if (found.card.added) return { card: found.card };
+	const problem = await addSource(k, userId, found.card.def);
+	if (problem) return { problem };
+	const card: SourceCard = { ...found.card, added: true };
+	found.cards[index] = card;
+	await saveCards(k, userId, messageId, found.cards);
+	return { card };
+}
+
+/** «Probar» on a source card: what it answers for what was written. Null if no card. */
+export async function trySourceFromCard(
+	k: Kitchen,
+	userId: string,
+	messageId: number,
+	index: number,
+	args: Record<string, string>
+): Promise<{ results: Record<string, unknown>[] } | { problem: string } | null> {
+	const found = await cardOf(k, userId, messageId, index);
+	if (found?.card.kind !== 'fuente') return null;
+	try {
+		return { results: await readSource(found.card.def, args) };
+	} catch (error) {
+		return { problem: error instanceof SourceError ? error.message : 'No se ha podido leer.' };
+	}
 }
 
 /** «Añadir» on a wish card (#586): into that list, once. The card, or why not; null if no card. */

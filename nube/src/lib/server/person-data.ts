@@ -452,10 +452,11 @@ export const PERSON_DATA: Record<string, PersonData> = {
 		zip: { file: 'reglas', where: [mine()] },
 		note: 'Only with their user_id'
 	},
-	// Pizca's sources (#711, «Reglas → Fuentes»): the family's, as its settings.
+	// Pizca's sources (#711, «Reglas → Fuentes»): the family's, as its settings. Joining, the new
+	// family's own: one of the same name would clash, and adding one again is a tap.
 	pizca_source: {
 		leaving: 'stays',
-		joining: 'moves',
+		joining: 'dropped',
 		zip: false
 	},
 	heard: {

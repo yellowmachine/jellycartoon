@@ -1006,3 +1006,77 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 			.join('\n')
 	).toContain('Tienes 2 citas.');
 });
+
+test('a source suggested (#711): badly written, back to the AI; well, a card to try and add, once; then known', async () => {
+	const proton = {
+		name: 'proton',
+		label: 'ProtonDB',
+		does: 'Cómo va cada juego de Steam en Linux.',
+		about: "ProtonDB's rating of a Steam game",
+		why: 'Para mirar tus deseos uno por uno.',
+		url: 'https://www.protondb.com/api/v1/reports/summaries/{app}.json',
+		params: [{ name: 'app', label: 'número del juego', about: 'Steam app id', kind: 'digits' }],
+		list: '',
+		fields: [
+			{
+				name: 'tier',
+				path: 'tier',
+				type: 'words',
+				words: ['platinum', 'gold', 'Borked'],
+				about: 'how well'
+			},
+			{ name: 'reports', path: 'total', type: 'number', words: [], about: 'how many' }
+		]
+	};
+	answers = [
+		{
+			content: null,
+			toolCalls: [call('suggest_source', { ...proton, url: 'http://{app}.protondb.com/' })]
+		},
+		{ content: null, toolCalls: [call('suggest_source', proton)] },
+		{ content: 'Pruébala antes.', toolCalls: [] }
+	];
+	const [, a] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, '¿van en Linux mis juegos?');
+	const told = sent
+		.at(-1)!
+		.map((m) => String(m.content))
+		.join('\n');
+	expect(told).toContain('Esa fuente no vale');
+	expect(told).toContain('(ninguna)');
+	expect(a!.cards).toMatchObject([
+		{
+			kind: 'fuente',
+			added: false,
+			def: {
+				name: 'proton',
+				params: { app: { kind: 'digits' } },
+				fields: { tier: { type: { oneOf: ['platinum', 'gold', 'borked'] } } }
+			}
+		}
+	]);
+	expect(a!.cards[0]).not.toHaveProperty('def.list');
+	// «Probar» with what is not a number: never asked.
+	expect(await chat.trySourceFromCard(ana, 'ana', a!.id, 0, { app: 'abc' })).toEqual({
+		problem: '«app» no vale: digits'
+	});
+	expect(await chat.addSourceFromCard(pepe, 'pepe', a!.id, 0)).toBeNull();
+	expect(await chat.addSourceFromCard(ana, 'ana', a!.id, 0)).toMatchObject({
+		card: { added: true }
+	});
+	expect(await chat.addSourceFromCard(ana, 'ana', a!.id, 0)).toMatchObject({
+		card: { added: true }
+	});
+
+	answers = [
+		{ content: null, toolCalls: [call('suggest_source', { ...proton, name: 'otra' })] },
+		{ content: 'Ya la tienes.', toolCalls: [] }
+	];
+	const [, b] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, '¿y otra?');
+	expect(b!.cards).toEqual([]);
+	const later = sent
+		.at(-1)!
+		.map((m) => String(m.content))
+		.join('\n');
+	expect(later).toContain('ya tiene «ProtonDB»');
+	expect(later).toContain('- ProtonDB (proton)');
+});
