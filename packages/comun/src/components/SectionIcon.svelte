@@ -57,6 +57,7 @@ Drawn rather than emoji, which depend on the fonts of the PC in the living room.
 		| 'cola'
 		| 'encargos'
 		| 'memoria'
+		| 'fuentes'
 		| 'voz'
 		| 'foto'
 		| 'texto'
@@ -341,6 +342,10 @@ Drawn rather than emoji, which depend on the fonts of the PC in the living room.
 		<path d="M17.996 5.125a4 4 0 0 1 2.526 5.77M18 18a4 4 0 0 0 2-7.465" />
 		<path d="M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517" />
 		<path d="M6 18a4 4 0 0 1-2-7.465M6.004 5.125a4 4 0 0 0-2.526 5.77" />
+	{:else if name === 'fuentes'}
+		<!-- A globe (Lucide's globe): the sites Pizca may read. -->
+		<circle cx="12" cy="12" r="10" />
+		<path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" />
 	{:else if name === 'voz'}
 		<!-- A microphone (Lucide's mic). -->
 		<path d="M12 19v3" />

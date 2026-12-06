@@ -8,6 +8,9 @@ import {
 	applyChangeFromCard,
 	applyPauseFromCard,
 	applySkipFromCard,
+	applyOrderFromCard,
+	addSourceFromCard,
+	trySourceFromCard,
 	applyWishFromCard,
 	clearChat,
 	savePlanFromCard,
@@ -130,6 +133,55 @@ export const actions: Actions = {
 		if (done === null) return fail(404, { message: 'Esa tarjeta ya no está' });
 		if ('problem' in done) return fail(400, { message: done.problem });
 		return { skip: done.card };
+	},
+	/** An order card (#711): «Hazlo todo», each of its effects done once. */
+	/** «Añadir» on a suggested source (#711). */
+	fuente: async ({ request, locals }) => {
+		const form = await request.formData();
+		const message = numberOf(form, 'message');
+		const card = numberOf(form, 'card');
+		if (message === null || card === null) return fail(400, { message: 'Falta la tarjeta' });
+		const done = await addSourceFromCard(
+			await kitchenOf(locals.user!.id),
+			locals.user!.id,
+			message,
+			card
+		);
+		if (done === null) return fail(404, { message: 'Esa tarjeta ya no está' });
+		if ('problem' in done) return fail(400, { message: done.problem });
+		return { fuente: done.card };
+	},
+	/** «Probar» on a suggested source, before adding it. */
+	probarFuente: async ({ request, locals }) => {
+		const form = await request.formData();
+		const message = numberOf(form, 'message');
+		const card = numberOf(form, 'card');
+		if (message === null || card === null) return fail(400, { message: 'Falta la tarjeta' });
+		const args = Object.fromEntries(
+			[...form.entries()]
+				.filter(([key]) => key.startsWith('p_'))
+				.map(([key, value]) => [key.slice(2), String(value)])
+		);
+		const tried = await trySourceFromCard(
+			await kitchenOf(locals.user!.id),
+			locals.user!.id,
+			message,
+			card,
+			args
+		);
+		if (tried === null) return fail(404, { message: 'Esa tarjeta ya no está' });
+		return { probada: tried };
+	},
+	orden: async ({ request, locals }) => {
+		const form = await request.formData();
+		const message = numberOf(form, 'message');
+		const card = numberOf(form, 'card');
+		if (message === null || card === null) return fail(400, { message: 'Falta la tarjeta' });
+		const k = await kitchenOf(locals.user!.id);
+		const done = await applyOrderFromCard(k, locals.user!.id, message, card);
+		if (done === null) return fail(404, { message: 'Esa tarjeta ya no está' });
+		if ('problem' in done) return fail(400, { message: done.problem });
+		return { orden: done.card };
 	},
 	/** A wish card (#586): the product into that person's list. */
 	wish: async ({ request, locals }) => {

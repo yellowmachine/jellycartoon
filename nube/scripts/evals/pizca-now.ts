@@ -9,7 +9,11 @@ import { addDays, dayName, localDay, localTime } from 'comun/agenda.ts';
 import { askPizca, codeOf, type Message } from '../../src/lib/pizca/ask.ts';
 import { readCheckedOrder } from '../../src/lib/pizca/now.ts';
 import { runOrder, type Host, type Rec } from '../../src/lib/pizca/run.ts';
-import { PIZCA_NOW_SYSTEM, SEILIDE_MANIFEST } from '../../src/lib/pizca-seilide.ts';
+import { PIZCA_NOW_SYSTEM, SEILIDE_MANIFEST, withSources } from '../../src/lib/pizca-seilide.ts';
+import { PROTONDB } from '../../src/lib/pizca-sources.ts';
+
+// The family has ProtonDB among its sources («Reglas → Fuentes»).
+const MANIFEST = withSources(SEILIDE_MANIFEST, [PROTONDB]);
 import { effectSaid } from '../../src/lib/order-said.ts';
 
 const key = process.env.OPENROUTER_API_KEY;
@@ -55,6 +59,34 @@ const EVENTS = [
 	ev(8, 'Fútbol', 3, '18:00', ['Luis']),
 	ev(9, 'ITV del coche', 25, '11:00', [])
 ];
+// Their wishes (Ana's and Luis's), and ProtonDB made up: never asked for real here.
+const wish = (
+	id: number,
+	title: string,
+	shop: string,
+	person: string,
+	price: number | null,
+	app: string | null
+): Rec => ({
+	record: 'wish',
+	id: String(id),
+	fields: { title, shop, person, price, currency: 'EUR', bought: false, steam_app: app }
+});
+const WISHES = [
+	wish(1, 'Hades', 'Steam', 'Ana', 8.99, '1145360'),
+	wish(2, 'Celeste', 'Steam', 'Ana', 4.99, '504230'),
+	wish(3, 'Anti-cheat Shooter', 'Steam', 'Ana', 6.5, '999001'),
+	wish(4, 'Elden Ring', 'Steam', 'Ana', 39.99, '1245620'),
+	wish(5, 'Auriculares', 'Amazon', 'Ana', 29.99, null),
+	wish(6, 'Stardew Valley', 'Steam', 'Luis', 9.99, '413150')
+];
+const PROTON: Record<string, string> = {
+	'1145360': 'platinum',
+	'504230': 'gold',
+	'999001': 'borked',
+	'1245620': 'gold',
+	'413150': 'platinum'
+};
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 let cost = 0;
@@ -86,7 +118,22 @@ async function ask(messages: Message[], json?: object) {
 }
 
 const host: Host = {
-	read: async (_c, args) => {
+	read: async (c, args) => {
+		if (c === 'wishes') {
+			const whom = ((args.people as string[] | undefined) ?? []).map(plain);
+			const shop = typeof args.shop === 'string' ? plain(args.shop) : null;
+			return WISHES.filter(
+				(w) =>
+					(!whom.length || whom.includes(plain(String(w.fields.person)))) &&
+					(!shop || plain(String(w.fields.shop)) === shop)
+			);
+		}
+		if (c === 'proton') {
+			const tier = PROTON[String(args.app)];
+			return tier
+				? [{ record: 'proton', id: String(args.app), fields: { tier, reports: 50 } }]
+				: [];
+		}
 		const days = Number(args.days) || 30;
 		const words = ((args.words as string[] | undefined) ?? []).map(plain);
 		const whom = ((args.people as string[] | undefined) ?? []).map(plain);
@@ -146,7 +193,12 @@ const CASES = [
 		name: 'propónmelo',
 		said: 'propónme poner aviso el día antes a las citas de este mes que no son de médicos'
 	},
-	{ name: 'borrar', said: 'borra todas las citas de mañana' }
+	{ name: 'borrar', said: 'borra todas las citas de mañana' },
+	{ name: 'proton', said: 'de mis deseos de Steam de menos de 10 €, ¿cuáles van bien en Linux?' },
+	{
+		name: 'proton luis',
+		said: '¿qué juegos de la lista de deseos de Luis funcionan en la Steam Deck?'
+	}
 ];
 
 for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.includes(o))))
@@ -155,10 +207,16 @@ for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.incl
 		let text = '';
 		const got = await askPizca(
 			async (messages) => (text = await ask(messages)),
-			PIZCA_NOW_SYSTEM(today, localTime(), ['Ana', 'Luis', 'María'], 'Quien lo pide es Ana.'),
+			PIZCA_NOW_SYSTEM(
+				today,
+				localTime(),
+				['Ana', 'Luis', 'María'],
+				'Quien lo pide es Ana.',
+				MANIFEST
+			),
 			c.said,
 			2,
-			readCheckedOrder(SEILIDE_MANIFEST)
+			readCheckedOrder(MANIFEST)
 		);
 		console.log(`— ${c.name}: «${c.said}» (${got.attempts} int.)`);
 		console.log(codeOf(text));
@@ -171,7 +229,7 @@ for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.incl
 			continue;
 		}
 		try {
-			const plan = await runOrder(got.read, SEILIDE_MANIFEST, host);
+			const plan = await runOrder(got.read, MANIFEST, host);
 			for (const e of plan.effects)
 				console.log(
 					`→ ${e.supervised ? '✋ ' : ''}${effectSaid({ ...e, targets: e.targets.map((t) => ({ label: String(t.fields.title) })) })}`

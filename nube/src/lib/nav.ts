@@ -362,6 +362,7 @@ const TAB_ICONS: { path: string; icon: Section }[] = [
 	{ path: '/musica/cola', icon: 'cola' },
 	{ path: '/reglas?ver=encargos', icon: 'encargos' },
 	{ path: '/reglas?ver=memoria', icon: 'memoria' },
+	{ path: '/reglas?ver=fuentes', icon: 'fuentes' },
 	{ path: '/notas?foto', icon: 'foto' },
 	{ path: '/notas?texto', icon: 'texto' },
 	{ path: '/notas?texto&solo=leer', icon: 'leer' },

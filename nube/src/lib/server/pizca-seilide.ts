@@ -9,6 +9,12 @@ import {
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { tell } from '#lib/server/inbox.ts';
+import { readSource } from '#lib/server/sources/read.ts';
+import { listSources } from '#lib/server/sources/store.ts';
+import type { SourceDef } from '#lib/pizca/source.ts';
+import type { Manifest } from '#lib/pizca/manifest.ts';
+import { listWishes } from '#lib/server/wishes.ts';
+import { steamApp } from '#lib/wishes.ts';
 import type { OrderProposal } from '#lib/server/inbox-store.ts';
 import { completeJson, completeText } from '#lib/server/openrouter.ts';
 import { voiceSettings } from '#lib/server/voice/settings.ts';
@@ -20,7 +26,8 @@ import {
 	REMIND,
 	REMINDER_OF,
 	REMINDERS,
-	SEILIDE_MANIFEST
+	SEILIDE_MANIFEST,
+	withSources
 } from '#lib/pizca-seilide.ts';
 import { readCheckedOrder } from '#lib/pizca/now.ts';
 import {
@@ -83,9 +90,9 @@ async function readEvents(k: Kitchen, args: Record<string, unknown>): Promise<Re
 }
 
 /** What of a record may go to the AI: its fields marked so, only. */
-const forAi = (r: Rec) =>
+const forAi = (m: Manifest, r: Rec) =>
 	Object.fromEntries(
-		Object.entries(r.fields).filter(([f]) => SEILIDE_MANIFEST.records[r.record]?.fields[f]?.toAi)
+		Object.entries(r.fields).filter(([f]) => m.records[r.record]?.fields[f]?.toAi)
 	);
 
 const ANSWER: Record<AskAs, (choices: string[]) => object> = {
@@ -94,10 +101,67 @@ const ANSWER: Record<AskAs, (choices: string[]) => object> = {
 	choice: (choices) => ({ type: 'string', enum: choices })
 };
 
-function hostOf(k: Kitchen, apiKey: string | null): Host {
+/**
+ * The wishes who asks may see (Deseos' own rules: a gift's giver hidden from whom it is for), as
+ * records; none said by a satellite, where no one is known.
+ */
+async function readWishes(
+	k: Kitchen,
+	userId: string | null,
+	args: Record<string, unknown>
+): Promise<Rec[]> {
+	if (!userId) return [];
+	const { people, wishes } = await listWishes(k, userId, false);
+	const nameOf = new Map(people.map((p) => [p.id, p.name]));
+	const whom = ((args.people as string[] | undefined) ?? []).map(plain);
+	const shop = typeof args.shop === 'string' ? plain(args.shop) : null;
+	return wishes
+		.filter((w) => args.bought === true || !w.bought)
+		.filter((w) => !whom.length || whom.includes(plain(nameOf.get(w.personId) ?? '')))
+		.filter((w) => !shop || plain(w.shop) === shop)
+		.map((w) => ({
+			record: 'wish',
+			id: String(w.id),
+			fields: {
+				title: w.title,
+				shop: w.shop,
+				person: nameOf.get(w.personId) ?? '',
+				price: w.priceCents === null ? null : w.priceCents / 100,
+				currency: w.currency,
+				bought: Boolean(w.bought),
+				steam_app: steamApp(w.url)
+			}
+		}));
+}
+
+/** A family's source (sources/read.ts): its results as records from outside; failing, none. */
+async function readFrom(d: SourceDef, args: Record<string, unknown>): Promise<Rec[]> {
+	try {
+		const results = await readSource(d, args);
+		return results.map((fields, i) => ({ record: d.name, id: `${d.name}:${i}`, fields }));
+	} catch (error) {
+		console.warn('[orden] Fuente sin leer', {
+			source: d.name,
+			why: error instanceof Error ? error.message : error
+		});
+		return [];
+	}
+}
+
+function hostOf(
+	k: Kitchen,
+	apiKey: string | null,
+	userId: string | null,
+	sources: SourceDef[],
+	m: Manifest
+): Host {
 	return {
-		read: (collection, args) =>
-			collection === 'events' ? readEvents(k, args) : Promise.resolve([]),
+		read: (collection, args) => {
+			if (collection === 'events') return readEvents(k, args);
+			if (collection === 'wishes') return readWishes(k, userId, args);
+			const source = sources.find((d) => d.name === collection);
+			return source ? readFrom(source, args) : Promise.resolve([]);
+		},
 		askMany: async (questions, as, choices) => {
 			if (!apiKey) throw new Error('sin la clave de OpenRouter de la familia');
 			const got = await inBackground(() =>
@@ -109,7 +173,7 @@ function hostOf(k: Kitchen, apiKey: string | null): Host {
 					prompt: questions
 						.map(
 							(q, i) =>
-								`${i + 1}. ${q.question}${q.about ? ` Sobre: ${JSON.stringify(forAi(q.about))}` : ''}`
+								`${i + 1}. ${q.question}${q.about ? ` Sobre: ${JSON.stringify(forAi(m, q.about))}` : ''}`
 						)
 						.join('\n'),
 					name: 'answers',
@@ -128,8 +192,12 @@ function hostOf(k: Kitchen, apiKey: string | null): Host {
 	};
 }
 
+/**
+ * «Dentista, jueves 10 17:30»; one that repeats, «Natación, lunes 7 17:00 y las siguientes»: its
+ * reminder is the event's, for every time (Preguntar's AI took it for that one only, 2026-12-06).
+ */
 const labelOf = (r: Rec) =>
-	`${String(r.fields.title)}, ${dayName(String(r.fields.day))}${r.fields.time ? ` ${String(r.fields.time)}` : ''}`;
+	`${String(r.fields.title)}, ${dayName(String(r.fields.day))}${r.fields.time ? ` ${String(r.fields.time)}` : ''}${r.fields.repeats ? ' y las siguientes' : ''}`;
 
 export type SavedEffect = OrderProposal['effects'][number];
 const saved = (e: PlannedEffect): SavedEffect => ({
@@ -162,25 +230,39 @@ async function apply(k: Kitchen, userId: string | null, e: SavedEffect) {
 }
 
 /** An offered order waits this long for its yes. */
-const ORDER_MS = 24 * 3_600_000;
+export const ORDER_MS = 24 * 3_600_000;
+
+/** An order understood and evaluated, nothing done yet: what it would do, alone or with a yes. */
+export interface PlannedOrder {
+	/** How the AI understood it («pon un aviso de una hora antes a las citas de médicos»). */
+	understood: string | null;
+	/** The order in Pizca, to see on the card while Pizca is young. */
+	code: string;
+	/** What may be done alone (the notices included). */
+	alone: SavedEffect[];
+	/** What waits for a yes (`supervised`, or touching more than a few). */
+	offered: SavedEffect[];
+}
 
 /**
- * An order said (by voice): understood in Pizca (asked again with what was wrong), evaluated on
- * the family's data, what may be done alone done, the rest offered in the Buzón. What to answer,
- * in words; or why not.
+ * An order (by voice or in Preguntar): understood in Pizca (asked again with what was wrong) and
+ * evaluated on the family's data, nothing done. What it would do; or why not, in words.
  */
-export async function doOrder(
+export async function planOrder(
 	k: Kitchen,
 	userId: string | null,
 	who: string | null,
 	said: string
-): Promise<{ said: string } | { problem: string }> {
-	const [apiKey, settings, people] = await Promise.all([
+): Promise<PlannedOrder | { problem: string }> {
+	const [apiKey, settings, people, familySources] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
-		agendaPeople(k)
+		agendaPeople(k),
+		listSources(k)
 	]);
 	if (!apiKey) return { problem: 'Sin la clave de OpenRouter de la familia no sé hacer órdenes.' };
+	const sources = familySources.map((x) => x.def);
+	const manifest = withSources(SEILIDE_MANIFEST, sources);
 	let code = '';
 	const got = await askPizca(
 		async (messages) =>
@@ -196,11 +278,12 @@ export async function doOrder(
 			localDay(),
 			localTime(),
 			people.map((p) => p.name),
-			who ? `Quien lo pide es ${who}.` : 'Se pide en un satélite: es para toda la casa.'
+			who ? `Quien lo pide es ${who}.` : 'Se pide en un satélite: es para toda la casa.',
+			manifest
 		),
 		said,
 		2,
-		readCheckedOrder(SEILIDE_MANIFEST)
+		readCheckedOrder(manifest)
 	);
 	if ('problem' in got) {
 		console.warn('[orden] Pizca sin leer', { said, why: got.why });
@@ -210,21 +293,52 @@ export async function doOrder(
 	if (order.whyNot !== undefined) return { problem: order.whyNot || 'Eso no lo sé hacer.' };
 	let plan;
 	try {
-		plan = await runOrder(order, SEILIDE_MANIFEST, hostOf(k, apiKey));
+		plan = await runOrder(order, manifest, hostOf(k, apiKey, userId, sources, manifest));
 	} catch (error) {
-		if (error instanceof RunError)
+		if (error instanceof RunError) {
+			if (error.kind === 'refused')
+				console.warn('[orden] Pizca no deja', { said, why: error.message });
 			return {
 				problem:
 					error.kind === 'ai_failed'
 						? 'La IA no ha contestado: prueba otra vez.'
-						: `No lo sé: ${error.message}.`
+						: error.kind === 'refused'
+							? 'No lo hago: mandaría datos de la familia adonde no deben ir.'
+							: `No lo sé: ${error.message}.`
 			};
+		}
 		throw error;
 	}
+	return {
+		understood: order.understood ?? null,
+		code: codeOf(code),
+		alone: plan.effects.filter((e) => !e.supervised).map(saved),
+		offered: plan.effects.filter((e) => e.supervised).map(saved)
+	};
+}
+
+/** Effects done, in order: what came of each, in words. */
+export async function applyEffects(k: Kitchen, userId: string | null, effects: SavedEffect[]) {
+	const said: string[] = [];
+	for (const e of effects) said.push((await apply(k, userId, e)) ?? effectSaid(e));
+	return said;
+}
+
+/**
+ * An order said by voice: planned, what may be done alone done, the rest offered in the Buzón.
+ * What to answer, in words; or why not.
+ */
+export async function doOrder(
+	k: Kitchen,
+	userId: string | null,
+	who: string | null,
+	said: string
+): Promise<{ said: string } | { problem: string }> {
+	const planned = await planOrder(k, userId, who, said);
+	if ('problem' in planned) return planned;
+	const { alone, offered } = planned;
 	const done: string[] = [];
-	const offered = plan.effects.filter((e) => e.supervised).map(saved);
 	// Its notices after what they tell of: first what is done alone.
-	const alone = plan.effects.filter((e) => !e.supervised).map(saved);
 	for (const e of alone.filter((e) => e.effect !== 'notify'))
 		done.push((await apply(k, userId, e))!);
 	if (offered.length) {
@@ -232,7 +346,7 @@ export async function doOrder(
 		const until = new Date(Date.now() + ORDER_MS);
 		await tell(k.familyId, to, {
 			kind: 'propuesta',
-			title: `✋ ${order.understood ?? said}`,
+			title: `✋ ${planned.understood ?? said}`,
 			body: '¿Lo hago?',
 			tag: `orden-${until.getTime()}`,
 			url: '/buzon',
@@ -242,7 +356,7 @@ export async function doOrder(
 				said,
 				effects: offered,
 				until: until.toISOString(),
-				code: codeOf(code)
+				code: planned.code
 			}
 		});
 	}
@@ -264,7 +378,12 @@ export async function doOrder(
 			: []),
 		...(!done.length && !offered.length && !told.length ? ['No había nada que hacer.'] : [])
 	];
-	console.info('[orden]', { said, understood: order.understood, done, offered: offered.length });
+	console.info('[orden]', {
+		said,
+		understood: planned.understood,
+		done,
+		offered: offered.length
+	});
 	return { said: parts.join(' ') };
 }
 
@@ -278,7 +397,5 @@ export async function answerOrder(
 	offer: OrderProposal
 ): Promise<{ problem: string } | { said: string }> {
 	if (Date.parse(offer.until) < Date.now()) return { problem: 'Ha caducado: ya no vale.' };
-	const said: string[] = [];
-	for (const e of offer.effects) said.push((await apply(k, userId, e)) ?? effectSaid(e));
-	return { said: said.join('; ') };
+	return { said: (await applyEffects(k, userId, offer.effects)).join('; ') };
 }

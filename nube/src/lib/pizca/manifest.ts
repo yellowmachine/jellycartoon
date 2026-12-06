@@ -23,12 +23,19 @@ export interface FieldDecl {
 	nullable?: boolean;
 	/** May be sent to the AI (`ask(…, about: x)`): what is private, never. */
 	toAi?: boolean;
+	/**
+	 * May leave Seilide (#711): a public catalogue's id (a Steam game's), sent to a source outside
+	 * even if the family's data or the AI chose which: it is one of the family's own anyway.
+	 */
+	mayLeave?: boolean;
 	/** `x.field = value` is this effect, with the value as its argument `value` (Ruby's `field=`). */
 	writable?: string;
 }
 
 export interface RecordDecl {
 	about: string;
+	/** Read from outside Seilide (#711): its fields are not the family's, nor checked by anyone. */
+	outside?: boolean;
 	fields: Record<string, FieldDecl>;
 }
 
@@ -36,6 +43,13 @@ export interface ArgDecl {
 	type: FieldType;
 	about: string;
 	optional?: boolean;
+	/**
+	 * Delicate (to whom, which plug, an amount): chosen by the AI or from outside, the effect waits
+	 * for a yes (#711, values marked by where they come from).
+	 */
+	delicate?: boolean;
+	/** Leaves Seilide (an address asked): never with the family's data nor what the AI said. */
+	leaves?: boolean;
 }
 
 export interface CollectionDecl {
@@ -50,7 +64,7 @@ export interface CollectionDecl {
 export interface EffectDecl {
 	about: string;
 	/** What it acts on: one record of this kind, or a list of them when `many`. */
-	target?: { record: string; many: boolean };
+	target?: { record: string; many: boolean; delicate?: boolean };
 	/** Its first argument without a name (`notify("…")`). */
 	positional?: string;
 	args: Record<string, ArgDecl>;

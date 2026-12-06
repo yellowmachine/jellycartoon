@@ -1110,7 +1110,7 @@ function ruleTools(satellite: boolean): Tool[] {
 		),
 		tool(
 			'do_now',
-			'Hace ahora algo sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean, también desde un satélite; es la forma de poner o quitar el aviso de citas ya apuntadas: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». Lo que toca a muchas se le propone en el Buzón para que diga que sí. No para crear una cita (add_event) ni para algo que se comprueba solo más adelante (create_rule). También cuando sigue a lo que acabas de decir («añade un aviso de una hora antes a cada una», «quítales el aviso», después de decir unas citas). Contesta con lo que ha hecho o propuesto.',
+			'Hace ahora algo sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean, también desde un satélite; es la forma de poner o quitar el aviso de citas ya apuntadas. También mira los Deseos de quien habla y, para los juegos de Steam, cómo van en Linux según ProtonDB («de mis deseos de Steam, ¿cuáles van bien en Linux?»): «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». Lo que toca a muchas se le propone en el Buzón para que diga que sí. No para crear una cita (add_event) ni para algo que se comprueba solo más adelante (create_rule). También cuando sigue a lo que acabas de decir («añade un aviso de una hora antes a cada una», «quítales el aviso», después de decir unas citas). Contesta con lo que ha hecho o propuesto.',
 			{
 				text: {
 					type: 'string',

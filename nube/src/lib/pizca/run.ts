@@ -36,12 +36,15 @@ export interface PlannedEffect {
 	targets: Rec[];
 	args: Record<string, unknown>;
 	supervised: boolean;
+	/** Offered for a yes because the AI or something from outside chose it (`FROM`). */
+	decidedBy?: From[];
 }
 
 /** Why an order stopped: something not known (nil where a value was needed), or the AI. */
 export class RunError extends Error {
 	constructor(
-		readonly kind: 'unknown' | 'ai_failed',
+		/** `refused`: it would send what may not go there (the family's data out, a private field to the AI). */
+		readonly kind: 'unknown' | 'ai_failed' | 'refused',
 		why: string
 	) {
 		super(why);
@@ -52,17 +55,36 @@ type Val = string | number | boolean | null | Rec | Val[];
 const isRec = (v: unknown): v is Rec =>
 	!!v && typeof v === 'object' && !Array.isArray(v) && 'record' in v && 'id' in v;
 
+/**
+ * Where a value comes from (#711, CaMeL's idea): bits, joined as values mix. None, written in the
+ * order itself. The family's data that may go to the AI (`toAi`), the family's that may not, an
+ * AI's answer (`ask`), what came from outside Seilide (an `outside` record's fields), and the
+ * family's that may leave it (`mayLeave`: a public catalogue's id, as a Steam game's).
+ */
+export const FROM = { family: 1, private: 2, ai: 4, outside: 8, shared: 16 } as const;
+export type From = keyof typeof FROM;
+/** A value and where it comes from: a list, from all it holds and what chose them. */
+interface T {
+	v: Val;
+	o: number;
+}
+const said = (o: number) => (Object.keys(FROM) as From[]).filter((k) => o & FROM[k]);
+/** Family data, of either kind: never out of Seilide. */
+const FAMILY = FROM.family | FROM.private;
+/** Not decided by the family nor by the order: a delicate argument then waits for a yes. */
+const UNSURE = FROM.ai | FROM.outside;
+
 /** A placeholder while a loop's questions are gathered: never a value of its own. */
 const ASKING = Symbol('asking');
 
 interface Ctx {
 	/** In a block's first pass, its question; in the second, its answer. */
-	ask?: (q: string, about: Rec | null) => Val | typeof ASKING;
+	ask?: (q: string, about: Rec | null) => T | typeof ASKING;
 }
 
 export async function runOrder(order: Order, m: Manifest, host: Host) {
 	const effects: PlannedEffect[] = [];
-	const scopes: Map<string, Val>[] = [new Map()];
+	const scopes: Map<string, T>[] = [new Map()];
 	const lookup = (name: string) => {
 		for (let i = scopes.length - 1; i >= 0; i--)
 			if (scopes[i]!.has(name)) return scopes[i]!.get(name)!;
@@ -75,10 +97,31 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		if (v === null) unknown(what);
 		return v === true;
 	};
+	/** A record's field: the family's (`toAi` or not), or from outside. */
+	const fieldFrom = (r: Rec, field: string) => {
+		const d = m.records[r.record];
+		if (d?.outside) return FROM.outside;
+		return d?.fields[field]?.toAi ? FROM.family : FROM.private;
+	};
+	/** A field that may leave: what chose its record does not stick (only the family's own ids). */
+	const mayLeave = (r: Rec, field: string) =>
+		!m.records[r.record]?.outside && m.records[r.record]?.fields[field]?.mayLeave === true;
+	/** Never to the AI in a question's words: what may not go to it, nor what came from outside. */
+	const question = (q: T) => {
+		if (q.o & FROM.private)
+			throw new RunError('refused', 'a question to the AI has data that may not go to it');
+		if (q.o & FROM.outside)
+			throw new RunError(
+				'refused',
+				'what came from outside goes to the AI only as `about:`, not in the question'
+			);
+		return String(q.v);
+	};
+	const T0 = (v: Val, o = 0): T => ({ v, o });
 
 	const asks = async (e: Expr & { k: 'call' }, list: { question: string; about: Rec | null }[]) => {
 		const as = (e.kw.as as { v: AskAs }).v;
-		const choices = e.kw.choices ? ((await value(e.kw.choices, {})) as string[]) : [];
+		const choices = e.kw.choices ? ((await value(e.kw.choices, {})).v as string[]) : [];
 		try {
 			return await host.askMany(list, as, choices);
 		} catch (error) {
@@ -89,107 +132,147 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		}
 	};
 
-	const value = async (e: Expr, ctx: Ctx): Promise<Val> => {
+	const value = async (e: Expr, ctx: Ctx): Promise<T> => {
 		switch (e.k) {
 			case 'lit':
-				return e.v;
+				return T0(e.v);
 			case 'str': {
 				let s = '';
+				let o = 0;
 				for (const p of e.parts) {
 					if (typeof p === 'string') s += p;
 					else {
-						const v = await value(p, ctx);
+						const { v, o: from } = await value(p, ctx);
+						o |= from | (isRec(v) ? FROM.family : 0);
 						// As Ruby: nil is put in as nothing.
 						s += v === null ? '' : Array.isArray(v) ? v.join(', ') : isRec(v) ? v.id : String(v);
 					}
 				}
-				return s;
+				return T0(s, o);
 			}
-			case 'list':
-				return inTurn(e.items, (x) => value(x, ctx));
+			case 'list': {
+				const items = await inTurn(e.items, (x) => value(x, ctx));
+				return T0(
+					items.map((x) => x.v),
+					items.reduce((o, x) => o | x.o, 0)
+				);
+			}
 			case 'var':
 				return lookup(e.name);
 			case 'field':
 			case 'method': {
 				const of = await value(e.of, ctx);
-				if (of === null) unknown(`what has \`${e.name}\``);
-				if (Array.isArray(of)) return listMethod(e, of, ctx);
-				if (isRec(of)) return (of.fields[e.name] ?? null) as Val;
-				if (typeof of === 'string' && e.name === 'include?' && e.k === 'method') {
-					const v = await value(e.args[0]!, ctx);
-					return v === null ? null : of.toLowerCase().includes(String(v).toLowerCase());
+				if (of.v === null) unknown(`what has \`${e.name}\``);
+				if (Array.isArray(of.v)) return listMethod(e, of as T & { v: Val[] }, ctx);
+				if (isRec(of.v))
+					return T0(
+						(of.v.fields[e.name] ?? null) as Val,
+						mayLeave(of.v, e.name) ? FROM.shared : of.o | fieldFrom(of.v, e.name)
+					);
+				if (typeof of.v === 'string' && e.name === 'include?' && e.k === 'method') {
+					const w = await value(e.args[0]!, ctx);
+					return T0(
+						w.v === null ? null : of.v.toLowerCase().includes(String(w.v).toLowerCase()),
+						of.o | w.o
+					);
 				}
 				throw new RunError('unknown', `no \`${e.name}\``);
 			}
 			case 'call': {
 				if (e.name === 'ask') {
-					const q = String(await value(e.args[0]!, ctx));
-					const about = e.kw.about ? ((await value(e.kw.about, ctx)) as Rec | null) : null;
-					if (ctx.ask) return ctx.ask(q, about) as Val;
-					const [got] = await asks(e, [{ question: q, about }]);
-					return got ?? null;
+					const q = await value(e.args[0]!, ctx);
+					const about = e.kw.about ? await value(e.kw.about, ctx) : T0(null);
+					const text = question(q);
+					// The answer: the AI's, and of what it was asked about.
+					const from = FROM.ai | q.o | about.o;
+					if (ctx.ask) {
+						const got = ctx.ask(text, about.v as Rec | null);
+						return got === ASKING ? (got as unknown as T) : T0(got.v, got.o | from);
+					}
+					const [got] = await asks(e, [{ question: text, about: about.v as Rec | null }]);
+					return T0(got ?? null, from);
 				}
+				const c = m.collections[e.name]!;
 				const args: Record<string, unknown> = {};
-				for (const [k, v] of Object.entries(e.kw)) args[k] = await value(v, ctx);
+				let o = 0;
+				for (const [k, v] of Object.entries(e.kw)) {
+					const a = await value(v, ctx);
+					// Asked of another place: nothing of the family's in it, nor what the AI said.
+					if (m.records[c.of]?.outside && a.o & (FAMILY | FROM.ai))
+						throw new RunError(
+							'refused',
+							`\`${e.name}\` asks outside Seilide: its \`${k}\` cannot carry the family’s data`
+						);
+					args[k] = a.v;
+					o |= a.o;
+				}
 				const got = await host.read(e.name, args);
-				return got.slice(0, m.collections[e.name]!.max);
+				// Which ones: chosen by its arguments; what they hold, by each field (`fieldFrom`).
+				return T0(got.slice(0, c.max), o);
 			}
 			case 'bin': {
-				if (e.op === 'and') {
+				if (e.op === 'and' || e.op === 'or') {
 					const a = await value(e.a, ctx);
-					if (a === false) return false;
+					if (e.op === 'and' && a.v === false) return a;
+					if (e.op === 'or' && a.v === true) return a;
 					const b = await value(e.b, ctx);
-					return a === null || b === null ? (b === false ? false : null) : a === true && b === true;
-				}
-				if (e.op === 'or') {
-					const a = await value(e.a, ctx);
-					if (a === true) return true;
-					const b = await value(e.b, ctx);
-					return a === null || b === null ? (b === true ? true : null) : b === true;
+					const o = a.o | b.o;
+					if (e.op === 'and')
+						return T0(
+							a.v === null || b.v === null
+								? b.v === false
+									? false
+									: null
+								: a.v === true && b.v === true,
+							o
+						);
+					return T0(a.v === null || b.v === null ? (b.v === true ? true : null) : b.v === true, o);
 				}
 				const a = await value(e.a, ctx);
 				const b = await value(e.b, ctx);
-				if ((a as unknown) === ASKING || (b as unknown) === ASKING) return ASKING as unknown as Val;
+				if ((a as unknown) === ASKING || (b as unknown) === ASKING) return ASKING as unknown as T;
+				const o = a.o | b.o | (isRec(a.v) || isRec(b.v) ? FROM.family : 0);
 				// nil compared with nil: whether it is none; with a value, not known.
-				if (a === null || b === null) {
+				if (a.v === null || b.v === null) {
 					if (e.op === '==' || e.op === '!=') {
-						if (e.a.k === 'lit' || e.b.k === 'lit') return (a === b) === (e.op === '==');
+						if (e.a.k === 'lit' || e.b.k === 'lit') return T0((a.v === b.v) === (e.op === '=='), o);
 					}
-					return null;
+					return T0(null, o);
 				}
-				const x = isRec(a) ? a.id : a;
-				const y = isRec(b) ? b.id : b;
+				const x = isRec(a.v) ? a.v.id : a.v;
+				const y = isRec(b.v) ? b.v.id : b.v;
 				switch (e.op) {
 					case '==':
-						return x === y;
+						return T0(x === y, o);
 					case '!=':
-						return x !== y;
+						return T0(x !== y, o);
 					case '<':
-						return x < y;
+						return T0(x < y, o);
 					case '>':
-						return x > y;
+						return T0(x > y, o);
 					case '<=':
-						return x <= y;
+						return T0(x <= y, o);
 					case '>=':
-						return x >= y;
+						return T0(x >= y, o);
 				}
 				break;
 			}
 			case 'not': {
 				const a = await value(e.a, ctx);
-				if ((a as unknown) === ASKING) return ASKING as unknown as Val;
-				return a === null ? null : !a;
+				if ((a as unknown) === ASKING) return ASKING as unknown as T;
+				return T0(a.v === null ? null : !a.v, a.o);
 			}
 		}
-		return null;
+		return T0(null);
 	};
 
 	/** A block's value for each item; its question to the AI, if any, asked once for all of them. */
-	const eachValue = async (e: Expr & { k: 'method' }, items: Val[], ctx: Ctx) => {
+	const eachValue = async (e: Expr & { k: 'method' }, items: T & { v: Val[] }, ctx: Ctx) => {
 		const block = e.block!;
 		const body = (block.body[0] as NowStmt & { k: 'expr' }).e;
+		// Each item: from where the list is, as a list has one origin for all it holds.
 		const on = async (item: Val, c: Ctx) => {
-			scopes.push(new Map([[block.param, item]]));
+			scopes.push(new Map([[block.param, T0(item, items.o)]]));
 			try {
 				return await value(body, c);
 			} finally {
@@ -198,87 +281,149 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		};
 		const askIn = findAsk(body);
 		// One after another: each item's variable is in the scopes while it is evaluated.
-		if (!askIn) return inTurn(items, (x) => on(x, ctx));
+		if (!askIn) return inTurn(items.v, (x) => on(x, ctx));
 		// First, the questions; then the answers, each its own.
 		const asked: ({ question: string; about: Rec | null } | null)[] = [];
-		for (const item of items) {
+		for (const item of items.v) {
 			let q: { question: string; about: Rec | null } | null = null;
 			await on(item, {
 				ask: (question, about) => {
 					q = { question, about };
 					return ASKING;
 				}
-			}).catch(() => null);
+			}).catch((error) => {
+				// What may not go to the AI: never asked, the whole order stops.
+				if (error instanceof RunError && error.kind === 'refused') throw error;
+				return null;
+			});
 			asked.push(q);
 		}
 		const list = asked.filter((x) => x !== null);
 		const answers = list.length ? await asks(askIn, list) : [];
 		let n = 0;
-		const out: Val[] = [];
-		for (const [i, item] of items.entries()) {
+		const out: T[] = [];
+		for (const [i, item] of items.v.entries()) {
 			const answer = asked[i] ? (answers[n++] ?? null) : null;
-			out.push(await on(item, { ask: () => answer }));
+			out.push(await on(item, { ask: () => T0(answer) }));
 		}
 		return out;
 	};
 
 	const listMethod = async (
 		e: Expr & { k: 'field' | 'method' },
-		of: Val[],
+		of: T & { v: Val[] },
 		ctx: Ctx
-	): Promise<Val> => {
+	): Promise<T> => {
+		const joined = (list: T[]) => list.reduce((o, x) => o | x.o, of.o);
 		switch (e.name) {
 			case 'count':
-				return of.length;
+				return T0(of.v.length, of.o);
 			case 'first':
-				return of[0] ?? null;
+				return T0(of.v[0] ?? null, of.o);
 			case 'empty?':
-				return of.length === 0;
+				return T0(of.v.length === 0, of.o);
 			case 'any?':
-				if (e.k === 'method' && e.block)
-					return (await eachValue(e, of, ctx)).some((v) => v === true);
-				return of.length > 0;
+				if (e.k === 'method' && e.block) {
+					const got = await eachValue(e, of, ctx);
+					return T0(
+						got.some((x) => x.v === true),
+						joined(got)
+					);
+				}
+				return T0(of.v.length > 0, of.o);
 			case 'join': {
-				const sep = e.k === 'method' && e.args[0] ? String(await value(e.args[0], ctx)) : ', ';
-				return of.filter((x) => x !== null).join(sep);
+				const sep = e.k === 'method' && e.args[0] ? await value(e.args[0], ctx) : T0(', ');
+				return T0(of.v.filter((x) => x !== null).join(String(sep.v)), of.o | sep.o);
 			}
 			case 'map':
-			case 'collect':
-				return eachValue(e as Expr & { k: 'method' }, of, ctx);
+			case 'collect': {
+				const got = await eachValue(e as Expr & { k: 'method' }, of, ctx);
+				return T0(
+					got.map((x) => x.v),
+					joined(got)
+				);
+			}
 			case 'select': {
+				// Which stay: decided by what each answer comes from.
 				const keep = await eachValue(e as Expr & { k: 'method' }, of, ctx);
 				// Not known for one: left out, and said so where the plan is offered.
-				return of.filter((_, i) => keep[i] === true);
+				return T0(
+					of.v.filter((_, i) => keep[i]!.v === true),
+					joined(keep)
+				);
 			}
 		}
 		throw new RunError('unknown', `a list has no \`${e.name}\``);
 	};
 
-	const supervisedOf = (name: string, targets: Rec[], inSupervised: boolean, loop: number) =>
-		inSupervised || !m.effects[name]!.autonomous || targets.length > MAX_ALONE || loop > MAX_ALONE;
+	/**
+	 * An effect planned: a delicate argument (or a delicate effect's records) chosen by the AI or
+	 * from outside waits for a yes; an argument that leaves Seilide never carries the family's
+	 * data nor what the AI said. `pc`, where the steps around it come from (an `if`, a loop).
+	 */
+	const plan = (
+		name: string,
+		targets: T | null,
+		args: Record<string, T>,
+		inSupervised: boolean,
+		loop: number,
+		pc: number
+	) => {
+		const d = m.effects[name]!;
+		const recs = targets ? (Array.isArray(targets.v) ? targets.v : [targets.v]).filter(isRec) : [];
+		// On none (an empty list): nothing to do.
+		if (d.target && !recs.length) return;
+		let unsure = d.target?.delicate ? (pc | (targets?.o ?? 0)) & UNSURE : 0;
+		for (const [k, a] of Object.entries(args)) {
+			const decl = d.args[k];
+			const o = a.o | pc;
+			if (decl?.leaves && o & (FAMILY | FROM.ai))
+				throw new RunError(
+					'refused',
+					`\`${name}\`’s \`${k}\` leaves Seilide: it cannot carry the family’s data`
+				);
+			if (decl?.delicate) unsure |= o & UNSURE;
+		}
+		const supervised =
+			inSupervised || !d.autonomous || recs.length > MAX_ALONE || loop > MAX_ALONE || unsure !== 0;
+		effects.push({
+			effect: name,
+			targets: recs,
+			args: Object.fromEntries(Object.entries(args).map(([k, a]) => [k, a.v])),
+			supervised,
+			...(unsure && !inSupervised ? { decidedBy: said(unsure) } : {})
+		});
+	};
 
-	const run = async (list: NowStmt[], inSupervised: boolean, loop: number): Promise<void> => {
+	const run = async (
+		list: NowStmt[],
+		inSupervised: boolean,
+		loop: number,
+		pc: number
+	): Promise<void> => {
 		for (const s of list) {
 			switch (s.k) {
 				case 'let':
 					scopes.at(-1)!.set(s.name, await value(s.value, {}));
 					break;
 				case 'if': {
-					const c = bool(await value(s.cond, {}), 'what the `if` looks at');
+					const c = await value(s.cond, {});
+					const yes = bool(c.v, 'what the `if` looks at');
 					scopes.push(new Map());
 					try {
-						await run(c ? s.then : s.else, inSupervised, loop);
+						await run(yes ? s.then : s.else, inSupervised, loop, pc | c.o);
 					} finally {
 						scopes.pop();
 					}
 					break;
 				}
 				case 'each': {
-					const items = (await value(s.of, {})) as Val[];
-					for (const item of items) {
-						scopes.push(new Map([[s.param, item]]));
+					const items = await value(s.of, {});
+					const all = items.v as Val[];
+					for (const item of all) {
+						scopes.push(new Map([[s.param, T0(item, items.o)]]));
 						try {
-							await run(s.body, inSupervised, Math.max(loop, items.length));
+							await run(s.body, inSupervised, Math.max(loop, all.length), pc | items.o);
 						} finally {
 							scopes.pop();
 						}
@@ -288,45 +433,30 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				case 'effect': {
 					const d = m.effects[s.name]!;
 					const pos = [...s.args];
-					let targets: Rec[] = [];
-					if (d.target) {
-						const t = await value(pos.shift()!, {});
-						targets = (Array.isArray(t) ? t : [t]).filter(isRec);
-					}
-					const args: Record<string, unknown> = {};
+					const targets = d.target ? await value(pos.shift()!, {}) : null;
+					const args: Record<string, T> = {};
 					if (d.positional && pos[0]) args[d.positional] = await value(pos[0], {});
 					for (const [k, v] of Object.entries(s.kw)) args[k] = await value(v, {});
-					// On none (an empty list): nothing to do.
-					if (d.target && !targets.length) break;
-					effects.push({
-						effect: s.name,
-						targets,
-						args,
-						supervised: supervisedOf(s.name, targets, inSupervised, loop)
-					});
+					plan(s.name, targets, args, inSupervised, loop, pc);
 					break;
 				}
 				case 'set': {
-					const of = (await value(s.target.of, {})) as Rec | null;
-					if (!of) unknown(`what has \`${s.target.name}\``);
-					const name = m.records[of.record]!.fields[s.target.name]!.writable!;
-					effects.push({
-						effect: name,
-						targets: [of],
-						args: { value: await value(s.value, {}) },
-						supervised: supervisedOf(name, [of], inSupervised, loop)
-					});
+					const of = await value(s.target.of, {});
+					if (!of.v) unknown(`what has \`${s.target.name}\``);
+					const rec = of.v as Rec;
+					const name = m.records[rec.record]!.fields[s.target.name]!.writable!;
+					plan(name, of, { value: await value(s.value, {}) }, inSupervised, loop, pc);
 					break;
 				}
 				case 'supervised':
-					await run(s.body, true, loop);
+					await run(s.body, true, loop, pc);
 					break;
 				case 'expr':
 					break;
 			}
 		}
 	};
-	await run(order.body, false, 0);
+	await run(order.body, false, 0, 0);
 	return { effects: merged(effects) };
 }
 
@@ -374,6 +504,7 @@ function merged(list: PlannedEffect[]) {
 			e.targets.length &&
 			last.effect === e.effect &&
 			last.supervised === e.supervised &&
+			JSON.stringify(last.decidedBy) === JSON.stringify(e.decidedBy) &&
 			JSON.stringify(last.args) === JSON.stringify(e.args)
 		)
 			last.targets.push(...e.targets);
