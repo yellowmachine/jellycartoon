@@ -149,6 +149,9 @@
 	const cut = $derived(firstRead(messages, now));
 
 	const time = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
+	/** What an answer cost, small: «0,0042 $» (cents are too coarse for one answer). */
+	const dollars = (n: number) =>
+		`${n.toLocaleString('es-ES', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} $`;
 
 	const EXAMPLES = [
 		'Quiero empezar con repostería: tengo horno y una bandeja de cristal. ¿Qué compro?',
@@ -377,8 +380,15 @@
 										ondone={(done) => setCard(m.id, i, () => done)}
 									/>
 								{:else if card.kind === 'consultas'}
-									{#if card.items.length}
-										<p class="mt-1 text-xs text-zinc-500">Miré: {card.items.join(' · ')}</p>
+									{#if card.items.length || card.cost}
+										<p class="mt-1 text-xs text-zinc-500">
+											{[
+												card.items.length ? `Miré: ${card.items.join(' · ')}` : '',
+												card.cost ? dollars(card.cost) : ''
+											]
+												.filter(Boolean)
+												.join(' · ')}
+										</p>
 									{/if}
 									{#each card.code ?? [] as code, n (n)}<PizcaCode {code} />{/each}
 								{:else if card.kind === 'fuente'}

@@ -41,7 +41,17 @@ export interface SourceDef {
 }
 
 /** Names an order already has: never a source's. */
-const TAKEN = new Set(['events', 'wishes', 'ask', 'notify', 'remind', 'now', 'rule', 'expand']);
+const TAKEN = new Set([
+	'events',
+	'wishes',
+	'ask',
+	'answer',
+	'notify',
+	'remind',
+	'now',
+	'rule',
+	'expand'
+]);
 const NAME = /^[a-z][a-z0-9_]{1,30}$/;
 const HOLE = /\{([a-z][a-z0-9_]{0,30})\}/g;
 /** At most this many results from one source: an order's loop ends, and soon. */

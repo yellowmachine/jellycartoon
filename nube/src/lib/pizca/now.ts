@@ -22,7 +22,9 @@ export type Expr =
 	| { k: 'method'; of: Expr; name: string; args: Expr[]; block?: Block; at: Pos }
 	| { k: 'call'; name: string; args: Expr[]; kw: Record<string, Expr>; at: Pos }
 	| { k: 'bin'; op: BinOp; a: Expr; b: Expr; at: Pos }
-	| { k: 'not'; a: Expr; at: Pos };
+	| { k: 'not'; a: Expr; at: Pos }
+	/** `if c then a elsif d then b else e end` as a value, as Ruby: without `else`, nil. */
+	| { k: 'ifx'; cond: Expr; then: Expr; else: Expr | null; at: Pos };
 
 export type BinOp = '==' | '!=' | '<' | '>' | '<=' | '>=' | 'and' | 'or';
 
@@ -41,6 +43,11 @@ export type NowStmt =
 	/** `x.field = value`: the effect the manifest says writes it. */
 	| { k: 'set'; target: Expr & { k: 'field' }; value: Expr; at: Pos }
 	| { k: 'supervised'; body: NowStmt[]; at: Pos }
+	/**
+	 * `return "…"`: what the order comes to, for whoever runs it to give its meaning (an answer
+	 * written or said, a notice): once, at its end. Not an effect: it does nothing by itself.
+	 */
+	| { k: 'return'; value: Expr; at: Pos }
 	/** A block's value (`select { |c| … }`): its one expression. */
 	| { k: 'expr'; e: Expr; at: Pos };
 
@@ -76,6 +83,7 @@ const WORDS = new Set([
 	'or',
 	'ask',
 	'supervised',
+	'return',
 	'true',
 	'false',
 	'nil',
@@ -138,6 +146,10 @@ class NowParser {
 		else this.eat('ident', 'do', `expected \`do\` or \`{\`, found ${shown(this.tok)}`);
 		out.body = this.stmts([brace ? '}' : 'end']);
 		this.eat(brace ? 'punct' : 'ident', brace ? '}' : 'end', `missing \`${brace ? '}' : 'end'}\``);
+		// As Ruby: its last line, if a value (an `if` that gives one too), is what it comes to.
+		const last = out.body.at(-1);
+		const value = last && last.k !== 'return' ? valueOf(last) : null;
+		if (last && value) out.body[out.body.length - 1] = { k: 'return', value, at: last.at };
 		this.skipNl();
 		if (!this.is('eof')) this.fail(`unexpected ${shown(this.tok)} after the end of the order`);
 		return out;
@@ -171,6 +183,10 @@ class NowParser {
 		const t = this.tok;
 		const at = this.pos(t);
 		if (this.word('if')) return this.ifStmt();
+		if (this.word('return')) {
+			this.i++;
+			return { k: 'return', value: this.expr(), at };
+		}
 		if (this.word('supervised')) {
 			this.i++;
 			const brace = this.is('punct', '{');
@@ -221,10 +237,8 @@ class NowParser {
 			return { k: 'each', of: e.of, param: e.block.param, body: e.block.body, at };
 		}
 		if (e.k === 'call') return { k: 'effect', name: e.name, args: e.args, kw: e.kw, at };
-		this.fail(
-			'a value alone does nothing here: give it a name (`x = …`) or do something with it',
-			t
-		);
+		// A value alone: only as the order's last line, its answer (the check says so elsewhere).
+		return { k: 'expr', e, at };
 	}
 
 	/** Whether `t` starts a bracketless argument: a value, not an operator. */
@@ -261,6 +275,28 @@ class NowParser {
 		}
 		this.eat('ident', 'end', 'missing `end` of the `if`');
 		return { k: 'if', cond, then, else: other, at };
+	}
+
+	/** `if c then a else b end` as a value (`x = if …`, `return if …`): one value each branch. */
+	private ifExpr(): Expr {
+		const at = this.pos();
+		this.i++;
+		const cond = this.expr();
+		if (this.word('then')) this.i++;
+		this.skipNl();
+		const then = this.expr();
+		this.skipNl();
+		// Its `elsif`: an `if` of its own, which takes the one `end`.
+		if (this.word('elsif')) return { k: 'ifx', cond, then, else: this.ifExpr(), at };
+		let other: Expr | null = null;
+		if (this.word('else')) {
+			this.i++;
+			this.skipNl();
+			other = this.expr();
+			this.skipNl();
+		}
+		this.eat('ident', 'end', 'missing `end` of the `if`');
+		return { k: 'ifx', cond, then, else: other, at };
 	}
 
 	private expr(): Expr {
@@ -412,6 +448,7 @@ class NowParser {
 			this.eat('punct', ')', 'missing `)`');
 			return e;
 		}
+		if (t.t === 'ident' && t.v === 'if') return this.ifExpr();
 		if (t.t === 'ident') {
 			if (t.v === 'true' || t.v === 'false') {
 				this.i++;
@@ -465,6 +502,16 @@ function closing(text: string, open: number) {
 export const an = (word: string) => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
 
 /** An order read; not yet checked (`checkOrder`). */
+/** A last line as a value: a value alone, or an `if` whose every branch is one value. */
+function valueOf(s: NowStmt): Expr | null {
+	if (s.k === 'expr') return s.e;
+	if (s.k !== 'if' || s.then.length !== 1 || s.else.length > 1) return null;
+	const then = valueOf(s.then[0]!);
+	const other = s.else[0] ? valueOf(s.else[0]) : null;
+	if (!then || (s.else[0] && !other)) return null;
+	return { k: 'ifx', cond: s.cond, then, else: other, at: s.at };
+}
+
 export function readOrder(text: string): Order {
 	return new NowParser(lex(text)).order();
 }
@@ -655,6 +702,19 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'not':
 				fits(expr(e.a, inBlock), { k: 'bool' }, true, e.a.at, '`not`');
 				return { t: { k: 'bool' }, nullable: false };
+			case 'ifx': {
+				fits(expr(e.cond, inBlock), { k: 'bool' }, true, e.cond.at, 'an `if`’s condition');
+				const a = expr(e.then, inBlock);
+				const b: Typed = e.else ? expr(e.else, inBlock) : { t: { k: 'nil' }, nullable: true };
+				if (a.t.k === 'nil') return { t: b.t, nullable: true };
+				if (b.t.k === 'nil') return { t: a.t, nullable: true };
+				if (!same(a.t, b.t))
+					fail(
+						e.at,
+						`the branches of an \`if\` give different things: ${typeName(a.t)} and ${typeName(b.t)}`
+					);
+				return { t: a.t, nullable: a.nullable || b.nullable };
+			}
 		}
 	};
 
@@ -809,7 +869,7 @@ export function checkOrder(order: Order, m: Manifest) {
 				fail(s.at, `\`${s.name}\` needs \`${k}\``);
 	};
 
-	const stmts = (list: NowStmt[], inSupervised: boolean) => {
+	const stmts = (list: NowStmt[], inSupervised: boolean, top = false) => {
 		for (const s of list) {
 			switch (s.k) {
 				case 'let':
@@ -861,12 +921,27 @@ export function checkOrder(order: Order, m: Manifest) {
 				case 'supervised':
 					stmts(s.body, true);
 					break;
+				case 'return': {
+					if (!top || s !== list.at(-1))
+						fail(s.at, '`return` goes once, as the last line of the order (not inside a block)');
+					const v = expr(s.value, false);
+					// An answer: a text, a number, yes or no, a day…; not a whole record.
+					if (v.t.k === 'record' || v.t.k === 'list' || v.t.k === 'nil')
+						fail(
+							s.value.at,
+							`what the order comes to is an answer (a text, a number…), not ${typeName(v.t)}: say what of it, as a text with #{…}`
+						);
+					break;
+				}
 				case 'expr':
-					fail(s.at, 'a value alone does nothing here');
+					fail(
+						s.at,
+						'a value alone does nothing here: give it a name (`x = …`), do something with it, or put it as the last line to answer with it'
+					);
 			}
 		}
 	};
-	stmts(order.body, false);
+	stmts(order.body, false, true);
 	if (!order.body.length) throw new PizcaError(1, 1, 'an order needs something to do');
 }
 

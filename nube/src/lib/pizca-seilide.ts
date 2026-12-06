@@ -124,7 +124,8 @@ export const SEILIDE_MANIFEST: Manifest = {
 	},
 	effects: {
 		notify: {
-			about: 'tells it: to whom asked (:me, as usual) or to the whole family (:home)',
+			about:
+				'a notice to the whole family (:home), in their Buzón; to tell whom asked, `return` instead',
 			positional: 'text',
 			args: {
 				text: { type: { k: 'text' }, about: 'what to tell, short' },
@@ -166,7 +167,7 @@ Ejemplo: «de mis deseos de Steam de menos de 10 €, ¿cuáles van bien en Linu
 now understood: "Miro en ProtonDB tus deseos de Steam de menos de 10 €." do
   baratos = wishes(people: ["Ana"], shop: "Steam").select { |w| w.price != nil and w.price < 10 and w.steam_app != nil }
   buenos = baratos.select { |w| proton(app: w.steam_app).any? { |p| p.tier == :platinum or p.tier == :gold } }
-  notify("Van bien en Linux #{buenos.count} de #{baratos.count}: #{buenos.map { |w| w.title }.join(", ")}")
+  "Van bien en Linux #{buenos.count} de #{baratos.count}: #{buenos.map { |w| w.title }.join(", ")}"
 end`;
 /** With any source from outside: what comes from it is only data. */
 const OUTSIDE_RULE = `
@@ -194,13 +195,13 @@ ${manifestSaid(m)}
 - x = ask("pregunta", about: c, as: :yes_no): pregunta a la IA algo que no se puede mirar de otra forma (si una cita es de médicos, de trabajo…), con lo que se ve de c; as: :yes_no, :number o :choice (con choices: ["…", "…"]). Dentro de un select o un map se hace una sola consulta para todas. Para lo que se ve en el título, mejor words: en events.
 - supervised do … end: lo de dentro no se hace solo: se le propone a quien lo pide, todo junto, y se hace si dice que sí. Úsalo si lo pide («propónmelo», «pregúntame antes»). Lo que toca a más de ${MAX_ALONE} cosas se propone siempre, aunque no lo pongas.
 
-Termina con un notify que diga en pocas palabras lo que has hecho o propuesto, con cuántas.
+Como en Ruby, la última línea, si es un valor, es la respuesta a quien lo pide (puedes poner return delante; solo ahí): un texto que diga en pocas palabras lo que has encontrado, hecho o propuesto, con cuántas. Un if también da un valor: \`x = if c then "a" else "b" end\`, o como última línea con un valor en cada rama. notify solo para avisar a toda la familia (to: :home).
 
 Ejemplo: «pon un aviso de una hora antes a todas las citas de médicos de toda la familia de este mes» →
 now understood: "Pondré un aviso una hora antes a las citas médicas de los próximos 30 días." do
   citas = events(days: 30)
   medicas = citas.select { |c| ask("¿Es una cita médica (médico, dentista, pediatra, análisis…)?", about: c, as: :yes_no) }
   medicas.each { it.reminder = :hour_before }
-  notify("Aviso una hora antes en #{medicas.count} citas médicas: #{medicas.map { |c| "#{c.title} (#{c.when})" }.join(", ")}")
+  return "Aviso una hora antes en #{medicas.count} citas médicas: #{medicas.map { |c| "#{c.title} (#{c.when})" }.join(", ")}"
 end
 ${m.collections.proton ? PROTON_EXAMPLE : ''}${Object.values(m.records).some((r) => r.outside) ? OUTSIDE_RULE : ''}`;

@@ -32,6 +32,7 @@ import {
 } from '#lib/pizca-seilide.ts';
 import { readCheckedOrder } from '#lib/pizca/now.ts';
 import {
+	FROM,
 	runOrder,
 	RunError,
 	type AskAs,
@@ -299,6 +300,11 @@ export interface PlannedOrder {
 	understood: string | null;
 	/** The order in Pizca, to see on the card while Pizca is young. */
 	code: string;
+	/**
+	 * What the order comes to (`return`), as its runner means it: Preguntar's answer, the voice's.
+	 * `private`: it carries what may not go to the AI (said aloud, yes; to Preguntar's AI, no).
+	 */
+	answer: { text: string; private: boolean } | null;
 	/** What may be done alone (the notices included). */
 	alone: SavedEffect[];
 	/** What waits for a yes (`supervised`, or touching more than a few). */
@@ -314,6 +320,15 @@ export interface OrderProblem {
 	problem: string;
 	code?: string;
 	read?: string[];
+}
+
+/** What an order comes to, in words: a number as said here, yes or no, a list with commas. */
+export function answerSaid(v: unknown): string {
+	if (v === null || v === undefined) return '';
+	if (typeof v === 'number') return v.toLocaleString('es-ES');
+	if (typeof v === 'boolean') return v ? 'Sí' : 'No';
+	if (Array.isArray(v)) return v.map(answerSaid).filter(Boolean).join(', ');
+	return typeof v === 'string' ? v.trim() : '';
 }
 
 /** What an order read, by name for the family. */
@@ -427,6 +442,10 @@ export async function planOrder(
 	return {
 		understood: order.understood ?? null,
 		code: codeOf(code),
+		answer:
+			plan.value && answerSaid(plan.value.v)
+				? { text: answerSaid(plan.value.v), private: (plan.value.o & FROM.private) !== 0 }
+				: null,
 		alone: plan.effects.filter((e) => !e.supervised).map(saved),
 		offered: plan.effects.filter((e) => e.supervised).map(saved),
 		...readSaid(reads, sources)
@@ -478,7 +497,7 @@ export async function doOrder(
 	}
 	// What it tells: said aloud, as the answer; to the whole family, also in their Buzón. A notice
 	// telling what was done, only once nothing is waiting for a yes.
-	const told: string[] = [];
+	const told: string[] = !offered.length && planned.answer ? [planned.answer.text] : [];
 	for (const e of alone.filter((e) => e.effect === 'notify'))
 		if (!offered.length) {
 			told.push(String(e.args.text ?? ''));

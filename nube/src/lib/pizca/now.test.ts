@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Manifest } from './manifest.ts';
 import { checkOrder, readOrder } from './now.ts';
-import { limiter, READS_AT_ONCE, runOrder, type AskAs, type Host, type Rec } from './run.ts';
+import { FROM, limiter, READS_AT_ONCE, runOrder, type AskAs, type Host, type Rec } from './run.ts';
 
 /** A host as Seilide's, made up: a family's events, a notice and a reminder. */
 const M: Manifest = {
@@ -518,4 +518,96 @@ test('limiter: at most n at once, each one in as another comes out', async () =>
 	);
 	expect(out).toEqual([0, 1, 2, 3, 4]);
 	expect(most).toBe(2);
+});
+
+test('`return` (#711): what the order comes to, with where it came from; once, as its last line', async () => {
+	const { SEILIDE_MANIFEST } = await import('#lib/pizca-seilide.ts');
+	const o = readOrder(
+		'now do\n  citas = events(days: 7)\n  notify("Hay citas", to: :home)\n  return "Tienes #{citas.count}: #{citas.map { |c| c.title }.join(", ")}"\nend'
+	);
+	checkOrder(o, SEILIDE_MANIFEST);
+	const plan = await runOrder(o, SEILIDE_MANIFEST, {
+		read: async () => [{ record: 'event', id: '1', fields: { title: 'Dentista' } }],
+		askMany: async () => []
+	});
+	// Not an effect: its runner gives it its meaning.
+	expect(plan.effects.map((e) => e.effect)).toEqual(['notify']);
+	expect(plan.value!.v).toBe('Tienes 1: Dentista');
+	expect(plan.value!.o & FROM.family).toBeTruthy();
+	expect(plan.value!.o & FROM.private).toBe(0);
+	// What may not go to the AI is marked so: `repeats` is not `toAi`.
+	const hidden = readOrder('now do\n  c = events(days: 7).first\n  return "#{c.repeats}"\nend');
+	checkOrder(hidden, SEILIDE_MANIFEST);
+	const secret = await runOrder(hidden, SEILIDE_MANIFEST, {
+		read: async () => [{ record: 'event', id: '1', fields: { title: 'x', repeats: true } }],
+		askMany: async () => []
+	});
+	expect(secret.value!.o & FROM.private).toBeTruthy();
+	const why = (code: string) => {
+		try {
+			checkOrder(readOrder(`now do\n${code}\nend`), SEILIDE_MANIFEST);
+		} catch (e) {
+			return (e as Error).message;
+		}
+		return null;
+	};
+	expect(why('  return "a"\n  notify("b")')).toContain('`return` goes once, as the last line');
+	expect(why('  events(days: 7).each { |c| return "x" }')).toContain('`return` goes once');
+	expect(why('  return 3')).toBeNull();
+	expect(why('  return events(days: 7).first')).toContain('is an answer (a text, a number…)');
+	expect(why('  x = 3\n  "a"\n  notify("b")')).toContain('a value alone does nothing here');
+	// Without it, no value.
+	const plain = await runOrder(readOrder('now do\n  notify("x")\nend'), SEILIDE_MANIFEST, {
+		read: async () => [],
+		askMany: async () => []
+	});
+	expect(plain.value).toBeNull();
+});
+
+test('as Ruby (#711): the last line is the answer, `return` or not; `if` gives a value, its condition’s origin too', async () => {
+	const { SEILIDE_MANIFEST } = await import('#lib/pizca-seilide.ts');
+	const host: Host = {
+		read: async () => [
+			{ record: 'event', id: '1', fields: { title: 'Dentista', repeats: true } },
+			{ record: 'event', id: '2', fields: { title: 'Pediatra', repeats: false } }
+		],
+		askMany: async () => []
+	};
+	const got = async (body: string) => {
+		const o = readOrder(`now do\n  citas = events(days: 7)\n${body}\nend`);
+		checkOrder(o, SEILIDE_MANIFEST);
+		return (await runOrder(o, SEILIDE_MANIFEST, host)).value;
+	};
+	expect((await got('  "Tienes #{citas.count}"'))!.v).toBe('Tienes 2');
+	expect((await got('  citas.count'))!.v).toBe(2);
+	// A last `if`, each branch one value: what its branch gives.
+	expect((await got('  if citas.count > 1 then 5 else 7 end'))!.v).toBe(5);
+	expect(
+		(await got(
+			'  if citas.empty?\n    "Nada"\n  elsif citas.count == 1\n    "Una"\n  else\n    "Varias"\n  end'
+		))!.v
+	).toBe('Varias');
+	expect((await got('  return if citas.empty? then "Nada" else "Algo" end'))!.v).toBe('Algo');
+	expect((await got('  x = if citas.empty? then "nada" else "algo" end\n  "Hay #{x}"'))!.v).toBe(
+		'Hay algo'
+	);
+	// Without `else`, nil: no answer.
+	expect((await got('  if citas.empty? then "Nada" end'))!.v).toBeNull();
+	// Chosen by what may not go to the AI: the answer may not either, though its texts are fixed.
+	const chosen = await got('  if citas.first.repeats then "Sí" else "No" end');
+	expect(chosen!.v).toBe('Sí');
+	expect(chosen!.o & FROM.private).toBeTruthy();
+	// An `if` that does things stays a statement: no answer.
+	expect(await got('  if citas.empty? then notify("Nada") end')).toBeNull();
+	const why = (body: string) => {
+		try {
+			checkOrder(readOrder(`now do\n${body}\nend`), SEILIDE_MANIFEST);
+		} catch (e) {
+			return (e as Error).message;
+		}
+		return null;
+	};
+	expect(why('  x = if true then "a" else 3 end\n  x')).toContain(
+		'the branches of an `if` give different things'
+	);
 });

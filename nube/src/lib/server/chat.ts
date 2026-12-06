@@ -19,6 +19,7 @@ import { chatMessage } from '#lib/server/db/schema.ts';
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import { addItems, toBuy, type Kitchen } from '#lib/server/fridge.ts';
 import {
+	costOf,
 	chatWithTools,
 	sayableError,
 	type Tool,
@@ -384,7 +385,8 @@ function cardLine(card: ChatCard) {
 	if (card.kind === 'deseo') return wishLine(card);
 	if (card.kind === 'orden') return orderLine(card);
 	if (card.kind === 'fuente') return sourceLine(card);
-	if (card.kind === 'consultas') return `[Consultó: ${card.items.join(', ')}]`;
+	if (card.kind === 'consultas')
+		return card.items.length ? `[Consultó: ${card.items.join(', ')}]` : '';
 	return `[Tarjeta de receta${card.savedId ? `, guardada en el recetario (receta ${card.savedId})` : ', sin guardar'}:\n${describeRecipe(card.recipe, -1)}]`;
 }
 
@@ -475,9 +477,19 @@ async function proposeOrder(
 		: '';
 	const all = [...planned.alone, ...planned.offered];
 	// Told to whom asks: in the answer. To the whole family, a notice on the card like the rest.
-	const told = all
-		.filter((e) => e.effect === 'notify' && e.args.to !== 'home')
-		.map((e) => String(e.args.text ?? ''));
+	// What the order comes to: the answer, unless it carries what may not go to the AI.
+	const told = [
+		...(planned.answer
+			? [
+					planned.answer.private
+						? '(La respuesta lleva datos que no pueden ir a la IA: no la sé decir aquí.)'
+						: planned.answer.text
+				]
+			: []),
+		...all
+			.filter((e) => e.effect === 'notify' && e.args.to !== 'home')
+			.map((e) => String(e.args.text ?? ''))
+	];
 	const effects = all.filter((e) => e.effect !== 'notify' || e.args.to === 'home');
 	const answer = told.length ? `Lo que dice: ${told.join(' ')}` : '';
 	if (!effects.length)
@@ -1242,29 +1254,32 @@ export async function askChat(
 			.map((m): ToolChatMessage => ({ role: m.role, content: asText(m) || '(sin texto)' })),
 		{ role: 'user', content: said }
 	];
-	const answered = await rounds(k, who.id, messages, {
-		apiKey,
-		label: 'Preguntar',
-		name: who.name,
-		path: section ? path : null,
-		progress,
-		signal,
-		model: settings.conversationModel,
-		search: (query) => searchWebForChat(apiKey, settings, query),
-		tools: [
-			...TOOLS,
-			...(settings.web.on ? [chatWebTool] : []),
-			PROPOSE_PLAN,
-			READ_ERRANDS,
-			PROPOSE_ERRAND_CHANGE,
-			PROPOSE_PLUG_PAUSE,
-			PROPOSE_PLUG_SKIP,
-			PROPOSE_WISH,
-			PROPOSE_ORDER,
-			SUGGEST_SOURCE,
-			...READ_TOOLS
-		]
-	}).catch((err) => {
+	// What it costs, everything it does together: its rounds, orders, searches.
+	const answered = await costOf(() =>
+		rounds(k, who.id, messages, {
+			apiKey,
+			label: 'Preguntar',
+			name: who.name,
+			path: section ? path : null,
+			progress,
+			signal,
+			model: settings.conversationModel,
+			search: (query) => searchWebForChat(apiKey, settings, query),
+			tools: [
+				...TOOLS,
+				...(settings.web.on ? [chatWebTool] : []),
+				PROPOSE_PLAN,
+				READ_ERRANDS,
+				PROPOSE_ERRAND_CHANGE,
+				PROPOSE_PLUG_PAUSE,
+				PROPOSE_PLUG_SKIP,
+				PROPOSE_WISH,
+				PROPOSE_ORDER,
+				SUGGEST_SOURCE,
+				...READ_TOOLS
+			]
+		})
+	).catch((err) => {
 		if (err instanceof ChatCancelled) return null;
 		throw err;
 	});
@@ -1289,11 +1304,22 @@ export async function askChat(
 				createdAt: r.createdAt
 			}));
 		});
-	const { text, cards: made, used, codes } = answered;
+	const {
+		value: { text, cards: made, used, codes },
+		dollars
+	} = answered;
 	// What it looked at, under the answer (and to the AI later, as with the voice's «[Usó: …]»).
 	const cards: ChatCard[] =
-		used.length || codes.length
-			? [...made, { kind: 'consultas', items: used, ...(codes.length ? { code: codes } : {}) }]
+		used.length || codes.length || dollars
+			? [
+					...made,
+					{
+						kind: 'consultas',
+						items: used,
+						...(codes.length ? { code: codes } : {}),
+						...(dollars ? { cost: dollars } : {})
+					}
+				]
 			: made;
 	return k.run(async (tx) => {
 		const rows = await tx

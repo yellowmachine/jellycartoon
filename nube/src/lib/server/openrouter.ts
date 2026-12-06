@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { WebSource } from '#lib/chat.ts';
 import {
 	accountProblem,
@@ -38,11 +39,23 @@ export function watchCost(listener: (apiKey: string, label: string, dollars: num
 	return () => void costListeners.delete(listener);
 }
 
+/** What the AI cost while something runs (a question in Preguntar), all its calls together. */
+const meters = new AsyncLocalStorage<{ dollars: number }>();
+
+/** What `work` cost in the AI, in dollars as OpenRouter says, each of its calls added up. */
+export async function costOf<T>(work: () => Promise<T>) {
+	const meter = { dollars: 0 };
+	const value = await meters.run(meter, work);
+	return { value, dollars: meter.dollars };
+}
+
 /** Billed even when the answer is no good (a reasoning model that ran out of tokens). */
 export function noteCost(apiKey: string, label: string, body: { usage?: Usage } | null) {
 	const cost = body?.usage?.cost;
-	if (typeof cost === 'number' && cost > 0)
-		for (const listener of costListeners) listener(apiKey, label, cost);
+	if (typeof cost !== 'number' || cost <= 0) return;
+	const meter = meters.getStore();
+	if (meter) meter.dollars += cost;
+	for (const listener of costListeners) listener(apiKey, label, cost);
 }
 
 export async function completeJson<T>(request: {
