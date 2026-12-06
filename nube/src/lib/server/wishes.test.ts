@@ -1258,3 +1258,20 @@ describe('Comprados by year and month, and found by words (#631)', () => {
 		]);
 	});
 });
+
+test('a Steam wish says its game’s number to the AI: which one, when two share a name (#711)', async () => {
+	// A Steam game, by its number: which one it is when there are two of a name (#711).
+	await addWish(
+		ana,
+		'ana',
+		false,
+		people.Ana!,
+		{
+			...product('Resident Evil 4', 'steam:254700'),
+			url: 'https://store.steampowered.com/app/254700/Resident_Evil_4/',
+			shop: 'Steam'
+		},
+		null
+	);
+	expect(await describeWishes(ana, 'ana', { shop: 'Steam' })).toContain('; Steam app 254700');
+});

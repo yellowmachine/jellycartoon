@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Manifest } from './manifest.ts';
 import { checkOrder, readOrder } from './now.ts';
-import { runOrder, type AskAs, type Host, type Rec } from './run.ts';
+import { limiter, READS_AT_ONCE, runOrder, type AskAs, type Host, type Rec } from './run.ts';
 
 /** A host as Seilide's, made up: a family's events, a notice and a reminder. */
 const M: Manifest = {
@@ -467,4 +467,55 @@ test('marked by where it comes from (#711): a public id (`mayLeave`) leaves, eve
 	await expect(
 		run('xs = events()\nn = xs.select { |c| games(title: c.title).any? }.count\nnotify("#{n}")')
 	).rejects.toThrow('cannot carry the family’s data');
+});
+
+test('a map works out its items at once (#711): reads through one queue of READS_AT_ONCE, in order', async () => {
+	let running = 0;
+	let most = 0;
+	const asked: string[] = [];
+	const h: Host = {
+		read: async (c, args) => {
+			running++;
+			most = Math.max(most, running);
+			// The slower first: a pool lets the next one in as each comes out, in any order.
+			const title = String(args.title ?? '');
+			await Bun.sleep(title === 'g0' ? 60 : 10);
+			running--;
+			asked.push(title);
+			return c === 'games' ? [{ record: 'game', id: title, fields: { name: `N${title}` } }] : [];
+		},
+		askMany: async (qs) => qs.map(() => true)
+	};
+	const titles = Array.from({ length: 9 }, (_, i) => `"g${i}"`).join(', ');
+	const plan = await runOrder(
+		outsideOrder(
+			`ns = [${titles}].map { |t| games(title: t).map { |g| games(title: "#{g.name}x").count }.first }\nnotify("#{ns.join(",")}")`
+		),
+		WITH_OUTSIDE,
+		h
+	);
+	expect(plan.effects[0]!.args.text).toBe(Array(9).fill('1').join(','));
+	// Nested maps share the order's queue: never more than READS_AT_ONCE at once.
+	expect(most).toBe(READS_AT_ONCE);
+	// g0, slow, did not hold the others back.
+	expect(asked.indexOf('g0')).toBeGreaterThan(3);
+});
+
+test('limiter: at most n at once, each one in as another comes out', async () => {
+	const go = limiter(2);
+	let running = 0;
+	let most = 0;
+	const out = await Promise.all(
+		[30, 5, 5, 5, 5].map((ms, i) =>
+			go(async () => {
+				running++;
+				most = Math.max(most, running);
+				await Bun.sleep(ms);
+				running--;
+				return i;
+			})
+		)
+	);
+	expect(out).toEqual([0, 1, 2, 3, 4]);
+	expect(most).toBe(2);
 });

@@ -31,6 +31,7 @@ import {
 	shippingFromText,
 	seenOn,
 	shopOf,
+	steamApp,
 	WISH_PRIORITIES,
 	WISH_PRIORITY_LABELS,
 	PRICE_SOURCES,
@@ -900,7 +901,10 @@ export async function describeWishes(
 			const bought = w.bought
 				? `; comprado el ${w.bought.on} por ${w.bought.mine ? 'quien pregunta' : w.bought.name}`
 				: '';
-			return `${nameOf.get(w.personId)}: «${w.title}» (${w.shop}${priced})${w.note ? `, nota: ${w.note}` : ''}${when}${gift}${bought}`;
+			// Which game it is in Steam (two «Resident Evil 4»: by their number, #711).
+			const app = steamApp(w.url);
+			const steam = app ? `; Steam app ${app}` : '';
+			return `${nameOf.get(w.personId)}: «${w.title}» (${w.shop}${priced})${w.note ? `, nota: ${w.note}` : ''}${steam}${when}${gift}${bought}`;
 		})
 		.join('\n');
 }

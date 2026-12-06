@@ -157,25 +157,28 @@ function hostOf(
 	 * A source that fails gives none and the order goes on, but it is said (to the AI, in «Miré»
 	 * and aloud): an empty list is not «nothing there».
 	 */
+	// Several at once (a `map`'s items, run.ts): each one counted when it starts and when it ends.
+	const entry = (collection: string) => {
+		const r = reads.get(collection) ?? { times: 0, results: 0 };
+		reads.set(collection, r);
+		return r;
+	};
 	const counted = async (collection: string, got: () => Promise<Rec[]>, outside = false) => {
-		const was = reads.get(collection) ?? { times: 0, results: 0 };
+		const r = entry(collection);
+		r.times++;
 		if (outside) {
 			const d = sources.find((x) => x.name === collection);
-			progress(`Consultando ${d?.label ?? collection} (${was.times + 1})…`);
+			progress(`Consultando ${d?.label ?? collection} (${r.times})…`);
 		}
 		try {
 			const results = await got();
-			reads.set(collection, {
-				...was,
-				times: was.times + 1,
-				results: was.results + results.length
-			});
+			r.results += results.length;
 			return results;
 		} catch (error) {
 			if (!outside) throw error;
 			const why = error instanceof Error ? error.message : String(error);
 			console.warn('[orden] Fuente sin leer', { source: collection, why });
-			reads.set(collection, { ...was, times: was.times + 1, failed: why });
+			r.failed = why;
 			return [];
 		}
 	};
