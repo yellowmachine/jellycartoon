@@ -261,6 +261,11 @@ export interface VoiceReply {
 	 * nothing to do or say here.
 	 */
 	elsewhere?: boolean;
+	/**
+	 * The tools it used for this answer («agenda», «set_timer»): kept with it in the conversation, so
+	 * that next the AI knows what it said was looked up, and that it can reach it («a cada una»).
+	 */
+	used?: string[];
 }
 
 /**
@@ -285,9 +290,10 @@ export const endsAsking = (text: string) => /\?[\s»"'”)]*$/.test(text.trim())
  */
 export function assistantTurn(reply: VoiceReply): VoiceTurn {
 	const options = reply.options.map((o, i) => `${i + 1}. ${o.label}: «${o.command}»`).join('; ');
+	const used = reply.used?.length ? `[Usó: ${reply.used.join(', ')}] ` : '';
 	return {
 		role: 'assistant',
-		content: options ? `${reply.reply} [Opciones: ${options}]` : reply.reply
+		content: `${used}${reply.reply}${options ? ` [Opciones: ${options}]` : ''}`
 	};
 }
 
