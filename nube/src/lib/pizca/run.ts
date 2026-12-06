@@ -80,12 +80,24 @@ const ASKING = Symbol('asking');
 interface Ctx {
 	/** In a block's first pass, its question; in the second, its answer. */
 	ask?: (q: string, about: Rec | null) => T | typeof ASKING;
+	/**
+	 * The blocks' variables around this value (`|w|`), each item its own: so the items of a `map`
+	 * can be worked out at once, never seeing each other's.
+	 */
+	vars?: ReadonlyMap<string, T>;
 }
+
+/** Reads from the host at once in one order, at most (#711): the rest wait for a free one. */
+export const READS_AT_ONCE = 4;
 
 export async function runOrder(order: Order, m: Manifest, host: Host) {
 	const effects: PlannedEffect[] = [];
 	const scopes: Map<string, T>[] = [new Map()];
-	const lookup = (name: string) => {
+	/** The order's reads, through one queue: nested blocks never ask more at once. */
+	const reading = limiter(READS_AT_ONCE);
+	const lookup = (name: string, ctx: Ctx) => {
+		const own = ctx.vars?.get(name);
+		if (own) return own;
 		for (let i = scopes.length - 1; i >= 0; i--)
 			if (scopes[i]!.has(name)) return scopes[i]!.get(name)!;
 		throw new RunError('unknown', `\`${name}\` has no value`);
@@ -119,9 +131,13 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 	};
 	const T0 = (v: Val, o = 0): T => ({ v, o });
 
-	const asks = async (e: Expr & { k: 'call' }, list: { question: string; about: Rec | null }[]) => {
+	const asks = async (
+		e: Expr & { k: 'call' },
+		list: { question: string; about: Rec | null }[],
+		ctx: Ctx
+	) => {
 		const as = (e.kw.as as { v: AskAs }).v;
-		const choices = e.kw.choices ? ((await value(e.kw.choices, {})).v as string[]) : [];
+		const choices = e.kw.choices ? ((await value(e.kw.choices, ctx)).v as string[]) : [];
 		try {
 			return await host.askMany(list, as, choices);
 		} catch (error) {
@@ -151,14 +167,14 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				return T0(s, o);
 			}
 			case 'list': {
-				const items = await inTurn(e.items, (x) => value(x, ctx));
+				const items = await Promise.all(e.items.map((x) => value(x, ctx)));
 				return T0(
 					items.map((x) => x.v),
 					items.reduce((o, x) => o | x.o, 0)
 				);
 			}
 			case 'var':
-				return lookup(e.name);
+				return lookup(e.name, ctx);
 			case 'field':
 			case 'method': {
 				const of = await value(e.of, ctx);
@@ -189,7 +205,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						const got = ctx.ask(text, about.v as Rec | null);
 						return got === ASKING ? (got as unknown as T) : T0(got.v, got.o | from);
 					}
-					const [got] = await asks(e, [{ question: text, about: about.v as Rec | null }]);
+					const [got] = await asks(e, [{ question: text, about: about.v as Rec | null }], ctx);
 					return T0(got ?? null, from);
 				}
 				const c = m.collections[e.name]!;
@@ -206,7 +222,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 					args[k] = a.v;
 					o |= a.o;
 				}
-				const got = await host.read(e.name, args);
+				const got = await reading(() => host.read(e.name, args));
 				// Which ones: chosen by its arguments; what they hold, by each field (`fieldFrom`).
 				return T0(got.slice(0, c.max), o);
 			}
@@ -271,42 +287,39 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		const block = e.block!;
 		const body = (block.body[0] as NowStmt & { k: 'expr' }).e;
 		// Each item: from where the list is, as a list has one origin for all it holds.
-		const on = async (item: Val, c: Ctx) => {
-			scopes.push(new Map([[block.param, T0(item, items.o)]]));
-			try {
-				return await value(body, c);
-			} finally {
-				scopes.pop();
-			}
-		};
-		const askIn = findAsk(body);
-		// One after another: each item's variable is in the scopes while it is evaluated.
-		if (!askIn) return inTurn(items.v, (x) => on(x, ctx));
-		// First, the questions; then the answers, each its own.
-		const asked: ({ question: string; about: Rec | null } | null)[] = [];
-		for (const item of items.v) {
-			let q: { question: string; about: Rec | null } | null = null;
-			await on(item, {
-				ask: (question, about) => {
-					q = { question, about };
-					return ASKING;
-				}
-			}).catch((error) => {
-				// What may not go to the AI: never asked, the whole order stops.
-				if (error instanceof RunError && error.kind === 'refused') throw error;
-				return null;
+		// Its variable, its own: all the items at once (their reads through the order's queue).
+		const on = (item: Val, c: Ctx) =>
+			value(body, {
+				...c,
+				vars: new Map([...(c.vars ?? []), [block.param, T0(item, items.o)]])
 			});
-			asked.push(q);
-		}
+		const askIn = findAsk(body);
+		if (!askIn) return Promise.all(items.v.map((x) => on(x, ctx)));
+		// First, the questions; then the answers, each its own.
+		const asked = await Promise.all(
+			items.v.map(async (item) => {
+				let q: { question: string; about: Rec | null } | null = null;
+				await on(item, {
+					...ctx,
+					ask: (question, about) => {
+						q = { question, about };
+						return ASKING;
+					}
+				}).catch((error) => {
+					// What may not go to the AI: never asked, the whole order stops.
+					if (error instanceof RunError && error.kind === 'refused') throw error;
+					return null;
+				});
+				return q as { question: string; about: Rec | null } | null;
+			})
+		);
 		const list = asked.filter((x) => x !== null);
-		const answers = list.length ? await asks(askIn, list) : [];
+		const answers = list.length ? await asks(askIn, list, ctx) : [];
+		// Each item's answer, by its place among those asked.
+		const answerOf: (Val | null)[] = [];
 		let n = 0;
-		const out: T[] = [];
-		for (const [i, item] of items.v.entries()) {
-			const answer = asked[i] ? (answers[n++] ?? null) : null;
-			out.push(await on(item, { ask: () => T0(answer) }));
-		}
-		return out;
+		for (const q of asked) answerOf.push(q ? (answers[n++] ?? null) : null);
+		return Promise.all(items.v.map((item, i) => on(item, { ...ctx, ask: () => T0(answerOf[i]!) })));
 	};
 
 	const listMethod = async (
@@ -460,11 +473,22 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 	return { effects: merged(effects) };
 }
 
-/** Each in turn, never at once: a block's variable is pushed in the scopes while it runs. */
-async function inTurn<T, R>(list: T[], f: (x: T) => Promise<R>) {
-	const out: R[] = [];
-	for (const x of list) out.push(await f(x));
-	return out;
+/** At most `n` at once; the rest wait their turn, each going in as another comes out. */
+export function limiter(n: number) {
+	let running = 0;
+	const waiting: (() => void)[] = [];
+	return async <R>(f: () => Promise<R>): Promise<R> => {
+		if (running < n) running++;
+		else await new Promise<void>((go) => waiting.push(go));
+		try {
+			return await f();
+		} finally {
+			// Its place, to the next one waiting; none, one fewer running.
+			const next = waiting.shift();
+			if (next) next();
+			else running--;
+		}
+	};
 }
 
 /** The `ask` in a block's value, if any: the one asked for each item. */
