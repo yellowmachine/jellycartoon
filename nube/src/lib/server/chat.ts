@@ -418,7 +418,7 @@ export function shoppingItems(value: unknown): string[] {
 /** An order on several things of the Agenda at once (#711, Pizca's `now`): only proposed here. */
 const PROPOSE_ORDER = fn(
 	'propose_order',
-	'Prepara una orden sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». No hace nada: enseña una tarjeta con lo que haría, citas incluidas, y la persona lo hace todo con un toque. No para crear una cita, ni para algo que se comprueba solo más adelante. Te dice lo que propone y, si la orden solo pregunta algo, la respuesta, para que la cuentes.',
+	'Prepara una orden sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». También recorre los Deseos y, para los juegos de Steam, mira cómo van en Linux en ProtonDB, uno por uno y exacto («de mis deseos de Steam de menos de 10 €, ¿cuáles van bien en Linux?»): para eso, mejor que buscar en internet. No hace nada: enseña una tarjeta con lo que haría, citas incluidas, y la persona lo hace todo con un toque. No para crear una cita, ni para algo que se comprueba solo más adelante. Te dice lo que propone y, si la orden solo pregunta algo, la respuesta, para que la cuentes.',
 	{
 		text: {
 			type: 'string',
@@ -435,12 +435,13 @@ const PROPOSE_ORDER = fn(
  */
 async function proposeOrder(
 	k: Kitchen,
+	userId: string,
 	name: string | null,
 	args: Record<string, unknown>
 ): Promise<{ result: string; card?: ChatCard }> {
 	const said = typeof args.text === 'string' ? args.text.trim().slice(0, 500) : '';
 	if (!said) return { result: 'Falta qué hacer.' };
-	const planned = await planOrder(k, name, said);
+	const planned = await planOrder(k, userId, name, said);
 	if ('problem' in planned) return { result: `No se puede: ${planned.problem}` };
 	const all = [...planned.alone, ...planned.offered];
 	// Told to whom asks: in the answer. To the whole family, a notice on the card like the rest.
@@ -599,7 +600,7 @@ async function runTool(
 		case 'propose_wish':
 			return proposeWish(k, userId, args);
 		case 'propose_order':
-			return proposeOrder(k, name, args);
+			return proposeOrder(k, userId, name, args);
 		case 'read_recipe': {
 			const saved = await getRecipe(k, Number(args.id));
 			if (!saved) return { result: 'Esa receta no está en el recetario.' };

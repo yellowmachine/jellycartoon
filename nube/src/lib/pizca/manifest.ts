@@ -23,6 +23,11 @@ export interface FieldDecl {
 	nullable?: boolean;
 	/** May be sent to the AI (`ask(…, about: x)`): what is private, never. */
 	toAi?: boolean;
+	/**
+	 * May leave Seilide (#711): a public catalogue's id (a Steam game's), sent to a source outside
+	 * even if the family's data or the AI chose which: it is one of the family's own anyway.
+	 */
+	mayLeave?: boolean;
 	/** `x.field = value` is this effect, with the value as its argument `value` (Ruby's `field=`). */
 	writable?: string;
 }

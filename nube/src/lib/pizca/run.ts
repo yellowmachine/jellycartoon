@@ -58,9 +58,10 @@ const isRec = (v: unknown): v is Rec =>
 /**
  * Where a value comes from (#711, CaMeL's idea): bits, joined as values mix. None, written in the
  * order itself. The family's data that may go to the AI (`toAi`), the family's that may not, an
- * AI's answer (`ask`), and what came from outside Seilide (an `outside` record's fields).
+ * AI's answer (`ask`), what came from outside Seilide (an `outside` record's fields), and the
+ * family's that may leave it (`mayLeave`: a public catalogue's id, as a Steam game's).
  */
-export const FROM = { family: 1, private: 2, ai: 4, outside: 8 } as const;
+export const FROM = { family: 1, private: 2, ai: 4, outside: 8, shared: 16 } as const;
 export type From = keyof typeof FROM;
 /** A value and where it comes from: a list, from all it holds and what chose them. */
 interface T {
@@ -102,6 +103,9 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		if (d?.outside) return FROM.outside;
 		return d?.fields[field]?.toAi ? FROM.family : FROM.private;
 	};
+	/** A field that may leave: what chose its record does not stick (only the family's own ids). */
+	const mayLeave = (r: Rec, field: string) =>
+		!m.records[r.record]?.outside && m.records[r.record]?.fields[field]?.mayLeave === true;
 	/** Never to the AI in a question's words: what may not go to it, nor what came from outside. */
 	const question = (q: T) => {
 		if (q.o & FROM.private)
@@ -161,7 +165,10 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				if (of.v === null) unknown(`what has \`${e.name}\``);
 				if (Array.isArray(of.v)) return listMethod(e, of as T & { v: Val[] }, ctx);
 				if (isRec(of.v))
-					return T0((of.v.fields[e.name] ?? null) as Val, of.o | fieldFrom(of.v, e.name));
+					return T0(
+						(of.v.fields[e.name] ?? null) as Val,
+						mayLeave(of.v, e.name) ? FROM.shared : of.o | fieldFrom(of.v, e.name)
+					);
 				if (typeof of.v === 'string' && e.name === 'include?' && e.k === 'method') {
 					const w = await value(e.args[0]!, ctx);
 					return T0(

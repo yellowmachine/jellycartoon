@@ -308,7 +308,7 @@ const remindEffect = {
 };
 mock.module('#lib/server/pizca-seilide.ts', () => ({
 	ORDER_MS: 24 * 3_600_000,
-	planOrder: async (_k: Kitchen, who: string | null, said: string) => {
+	planOrder: async (_k: Kitchen, _userId: string | null, who: string | null, said: string) => {
 		ordersPlanned.push({ who, said });
 		if (said.includes('cuántas'))
 			return {

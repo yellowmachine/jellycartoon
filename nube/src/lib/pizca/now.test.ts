@@ -405,3 +405,39 @@ test('marked by where it comes from (#711): the family’s data never leaves; wh
 		)
 	).rejects.toThrow('only as `about:`');
 });
+
+test('marked by where it comes from (#711): a public id (`mayLeave`) leaves, even chosen by the family or the AI', async () => {
+	const withId: Manifest = {
+		...WITH_OUTSIDE,
+		records: {
+			...WITH_OUTSIDE.records,
+			event: {
+				...M.records.event!,
+				fields: {
+					...M.records.event!.fields,
+					code: { type: { k: 'text' }, about: 'a public id', toAi: true, mayLeave: true }
+				}
+			}
+		}
+	};
+	const h: Host = {
+		read: async (c) =>
+			c === 'games'
+				? [{ record: 'game', id: 'g1', fields: { name: 'Hades' } }]
+				: EVENTS.map((e) => ({ ...e, fields: { ...e.fields, code: `id-${e.id}` } })),
+		askMany: async (qs) => qs.map(() => true)
+	};
+	const run = (body: string) => {
+		const o = readOrder(`now do\n${body}\nend`);
+		checkOrder(o, withId);
+		return runOrder(o, withId, h);
+	};
+	const plan = await run(
+		'xs = events().select { |c| c.time != nil and ask("¿Médica?", about: c, as: :yes_no) }\nn = xs.select { |c| games(title: c.code).any? }.count\nnotify("#{n}")'
+	);
+	expect(plan.effects[0]!.args.text).toBe('5');
+	// Its title, no: the family's.
+	await expect(
+		run('xs = events()\nn = xs.select { |c| games(title: c.title).any? }.count\nnotify("#{n}")')
+	).rejects.toThrow('cannot carry the family’s data');
+});

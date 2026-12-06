@@ -9,6 +9,9 @@ import {
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { tell } from '#lib/server/inbox.ts';
+import { protonSummary } from '#lib/server/sources/protondb.ts';
+import { listWishes } from '#lib/server/wishes.ts';
+import { steamApp } from '#lib/wishes.ts';
 import type { OrderProposal } from '#lib/server/inbox-store.ts';
 import { completeJson, completeText } from '#lib/server/openrouter.ts';
 import { voiceSettings } from '#lib/server/voice/settings.ts';
@@ -94,10 +97,56 @@ const ANSWER: Record<AskAs, (choices: string[]) => object> = {
 	choice: (choices) => ({ type: 'string', enum: choices })
 };
 
-function hostOf(k: Kitchen, apiKey: string | null): Host {
+/**
+ * The wishes who asks may see (Deseos' own rules: a gift's giver hidden from whom it is for), as
+ * records; none said by a satellite, where no one is known.
+ */
+async function readWishes(
+	k: Kitchen,
+	userId: string | null,
+	args: Record<string, unknown>
+): Promise<Rec[]> {
+	if (!userId) return [];
+	const { people, wishes } = await listWishes(k, userId, false);
+	const nameOf = new Map(people.map((p) => [p.id, p.name]));
+	const whom = ((args.people as string[] | undefined) ?? []).map(plain);
+	const shop = typeof args.shop === 'string' ? plain(args.shop) : null;
+	return wishes
+		.filter((w) => args.bought === true || !w.bought)
+		.filter((w) => !whom.length || whom.includes(plain(nameOf.get(w.personId) ?? '')))
+		.filter((w) => !shop || plain(w.shop) === shop)
+		.map((w) => ({
+			record: 'wish',
+			id: String(w.id),
+			fields: {
+				title: w.title,
+				shop: w.shop,
+				person: nameOf.get(w.personId) ?? '',
+				price: w.priceCents === null ? null : w.priceCents / 100,
+				currency: w.currency,
+				bought: Boolean(w.bought),
+				steam_app: steamApp(w.url)
+			}
+		}));
+}
+
+/** ProtonDB's rating of a Steam game (sources/protondb.ts): one record, or none. */
+async function readProton(args: Record<string, unknown>): Promise<Rec[]> {
+	const app = typeof args.app === 'string' ? args.app : null;
+	const got = app ? await protonSummary(app) : null;
+	return got ? [{ record: 'proton', id: app!, fields: { ...got } }] : [];
+}
+
+function hostOf(k: Kitchen, apiKey: string | null, userId: string | null): Host {
 	return {
 		read: (collection, args) =>
-			collection === 'events' ? readEvents(k, args) : Promise.resolve([]),
+			collection === 'events'
+				? readEvents(k, args)
+				: collection === 'wishes'
+					? readWishes(k, userId, args)
+					: collection === 'proton'
+						? readProton(args)
+						: Promise.resolve([]),
 		askMany: async (questions, as, choices) => {
 			if (!apiKey) throw new Error('sin la clave de OpenRouter de la familia');
 			const got = await inBackground(() =>
@@ -186,6 +235,7 @@ export interface PlannedOrder {
  */
 export async function planOrder(
 	k: Kitchen,
+	userId: string | null,
 	who: string | null,
 	said: string
 ): Promise<PlannedOrder | { problem: string }> {
@@ -224,7 +274,7 @@ export async function planOrder(
 	if (order.whyNot !== undefined) return { problem: order.whyNot || 'Eso no lo sé hacer.' };
 	let plan;
 	try {
-		plan = await runOrder(order, SEILIDE_MANIFEST, hostOf(k, apiKey));
+		plan = await runOrder(order, SEILIDE_MANIFEST, hostOf(k, apiKey, userId));
 	} catch (error) {
 		if (error instanceof RunError) {
 			if (error.kind === 'refused')
@@ -265,7 +315,7 @@ export async function doOrder(
 	who: string | null,
 	said: string
 ): Promise<{ said: string } | { problem: string }> {
-	const planned = await planOrder(k, who, said);
+	const planned = await planOrder(k, userId, who, said);
 	if ('problem' in planned) return planned;
 	const { alone, offered } = planned;
 	const done: string[] = [];
