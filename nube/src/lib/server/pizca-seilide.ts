@@ -128,8 +128,12 @@ function hostOf(k: Kitchen, apiKey: string | null): Host {
 	};
 }
 
+/**
+ * «Dentista, jueves 10 17:30»; one that repeats, «Natación, lunes 7 17:00 y las siguientes»: its
+ * reminder is the event's, for every time (Preguntar's AI took it for that one only, 2026-12-06).
+ */
 const labelOf = (r: Rec) =>
-	`${String(r.fields.title)}, ${dayName(String(r.fields.day))}${r.fields.time ? ` ${String(r.fields.time)}` : ''}`;
+	`${String(r.fields.title)}, ${dayName(String(r.fields.day))}${r.fields.time ? ` ${String(r.fields.time)}` : ''}${r.fields.repeats ? ' y las siguientes' : ''}`;
 
 export type SavedEffect = OrderProposal['effects'][number];
 const saved = (e: PlannedEffect): SavedEffect => ({
@@ -162,19 +166,29 @@ async function apply(k: Kitchen, userId: string | null, e: SavedEffect) {
 }
 
 /** An offered order waits this long for its yes. */
-const ORDER_MS = 24 * 3_600_000;
+export const ORDER_MS = 24 * 3_600_000;
+
+/** An order understood and evaluated, nothing done yet: what it would do, alone or with a yes. */
+export interface PlannedOrder {
+	/** How the AI understood it («pon un aviso de una hora antes a las citas de médicos»). */
+	understood: string | null;
+	/** The order in Pizca, to see on the card while Pizca is young. */
+	code: string;
+	/** What may be done alone (the notices included). */
+	alone: SavedEffect[];
+	/** What waits for a yes (`supervised`, or touching more than a few). */
+	offered: SavedEffect[];
+}
 
 /**
- * An order said (by voice): understood in Pizca (asked again with what was wrong), evaluated on
- * the family's data, what may be done alone done, the rest offered in the Buzón. What to answer,
- * in words; or why not.
+ * An order (by voice or in Preguntar): understood in Pizca (asked again with what was wrong) and
+ * evaluated on the family's data, nothing done. What it would do; or why not, in words.
  */
-export async function doOrder(
+export async function planOrder(
 	k: Kitchen,
-	userId: string | null,
 	who: string | null,
 	said: string
-): Promise<{ said: string } | { problem: string }> {
+): Promise<PlannedOrder | { problem: string }> {
 	const [apiKey, settings, people] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
@@ -221,10 +235,36 @@ export async function doOrder(
 			};
 		throw error;
 	}
+	return {
+		understood: order.understood ?? null,
+		code: codeOf(code),
+		alone: plan.effects.filter((e) => !e.supervised).map(saved),
+		offered: plan.effects.filter((e) => e.supervised).map(saved)
+	};
+}
+
+/** Effects done, in order: what came of each, in words. */
+export async function applyEffects(k: Kitchen, userId: string | null, effects: SavedEffect[]) {
+	const said: string[] = [];
+	for (const e of effects) said.push((await apply(k, userId, e)) ?? effectSaid(e));
+	return said;
+}
+
+/**
+ * An order said by voice: planned, what may be done alone done, the rest offered in the Buzón.
+ * What to answer, in words; or why not.
+ */
+export async function doOrder(
+	k: Kitchen,
+	userId: string | null,
+	who: string | null,
+	said: string
+): Promise<{ said: string } | { problem: string }> {
+	const planned = await planOrder(k, who, said);
+	if ('problem' in planned) return planned;
+	const { alone, offered } = planned;
 	const done: string[] = [];
-	const offered = plan.effects.filter((e) => e.supervised).map(saved);
 	// Its notices after what they tell of: first what is done alone.
-	const alone = plan.effects.filter((e) => !e.supervised).map(saved);
 	for (const e of alone.filter((e) => e.effect !== 'notify'))
 		done.push((await apply(k, userId, e))!);
 	if (offered.length) {
@@ -232,7 +272,7 @@ export async function doOrder(
 		const until = new Date(Date.now() + ORDER_MS);
 		await tell(k.familyId, to, {
 			kind: 'propuesta',
-			title: `✋ ${order.understood ?? said}`,
+			title: `✋ ${planned.understood ?? said}`,
 			body: '¿Lo hago?',
 			tag: `orden-${until.getTime()}`,
 			url: '/buzon',
@@ -242,7 +282,7 @@ export async function doOrder(
 				said,
 				effects: offered,
 				until: until.toISOString(),
-				code: codeOf(code)
+				code: planned.code
 			}
 		});
 	}
@@ -264,7 +304,12 @@ export async function doOrder(
 			: []),
 		...(!done.length && !offered.length && !told.length ? ['No había nada que hacer.'] : [])
 	];
-	console.info('[orden]', { said, understood: order.understood, done, offered: offered.length });
+	console.info('[orden]', {
+		said,
+		understood: planned.understood,
+		done,
+		offered: offered.length
+	});
 	return { said: parts.join(' ') };
 }
 
@@ -278,7 +323,5 @@ export async function answerOrder(
 	offer: OrderProposal
 ): Promise<{ problem: string } | { said: string }> {
 	if (Date.parse(offer.until) < Date.now()) return { problem: 'Ha caducado: ya no vale.' };
-	const said: string[] = [];
-	for (const e of offer.effects) said.push((await apply(k, userId, e)) ?? effectSaid(e));
-	return { said: said.join('; ') };
+	return { said: (await applyEffects(k, userId, offer.effects)).join('; ') };
 }

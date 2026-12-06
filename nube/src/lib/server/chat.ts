@@ -55,6 +55,8 @@ import {
 } from '#lib/server/plugs/pause-card.ts';
 import { pauseLine, PROPOSE_PLUG_PAUSE, PROPOSE_PLUG_SKIP, skipLine } from '#lib/plug-pause.ts';
 import { addWishFromCard, PROPOSE_WISH, proposeWish, wishLine } from '#lib/server/wishes.ts';
+import { applyEffects, ORDER_MS, planOrder } from '#lib/server/pizca-seilide.ts';
+import { effectSaid, orderLine, type OrderCard } from '#lib/order-said.ts';
 import {
 	changeLine,
 	planLine,
@@ -310,6 +312,7 @@ Cómo escribir:
 - Lo que se puede hacer con un toque va en tarjetas, no en el texto:
   - Si hace falta comprar algo (ingredientes, utensilios para empezar), propónlo con «propose_shopping», en una sola tarjeta, y no repitas la lista en el texto. No propongas lo que ya está en la lista de la compra (abajo) ni lo que la persona ha dicho que tiene; si alguna de esas hace falta, dilo en una frase.
   - Lo que quiere dejar programado para un día y una hora («mañana a las 9 pon el termo una hora si…, y a las 3 avísame para poner la lavadora»), con «propose_plan», todo en una sola tarjeta: los avisos sin más, en «avisos»; lo que enciende o apaga un enchufe o lleva condición, en «encargos», cada uno en su frase con su día y su hora. Si no está claro el día o la hora, pregunta antes en una frase. Para que un enchufe no se encienda solo un rato («que no se encienda el termo esta tarde»), «propose_plug_skip», no un encargo. Para ver lo programado, «read_errands»; para cambiar el día o la hora de uno o cancelarlo, «propose_errand_change» con su número, en una tarjeta que la persona confirma.
+  - Lo que se hace sobre varias citas de la Agenda a la vez, según cuáles sean («pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de la semana que viene»), con «propose_order»: enseña una tarjeta con lo que haría y la persona lo hace con un toque.
   - Una receta para hacer, con «propose_recipe», entera; no la escribas también en el texto. Ajústala a lo que ha dicho (su molde, su horno, cuántos son). Si está en el recetario (abajo), léela con «read_recipe» antes de hablar de ella.
 - Para enseñar algo que se ve mejor que con palabras: una gráfica de gastos («show_spending_chart») o la propia página de la sección ya filtrada («open_page»), que se abre en grande al lado del chat. Solo cuando ayuda; no las dos para lo mismo.
 - Los datos de la familia (agenda, gastos, notas, lo que recuerda la voz, reglas, viajes) no vienen en este mensaje: léelos con sus herramientas antes de contestar, y cruza varias si la pregunta lo pide. Las cifras y las fechas, solo las que te den las herramientas; si no hay datos, dilo. Di de qué días o meses hablas.
@@ -359,6 +362,7 @@ function cardLine(card: ChatCard) {
 	if (card.kind === 'busqueda')
 		return `[Buscado en internet: «${card.query}». Fuentes: ${card.sources.map((s) => s.title).join('; ') || 'ninguna'}]`;
 	if (card.kind === 'deseo') return wishLine(card);
+	if (card.kind === 'orden') return orderLine(card);
 	return `[Tarjeta de receta${card.savedId ? `, guardada en el recetario (receta ${card.savedId})` : ', sin guardar'}:\n${describeRecipe(card.recipe, -1)}]`;
 }
 
@@ -409,6 +413,58 @@ export function shoppingItems(value: unknown): string[] {
 			return true;
 		})
 		.slice(0, MAX_CARD_ITEMS);
+}
+
+/** An order on several things of the Agenda at once (#711, Pizca's `now`): only proposed here. */
+const PROPOSE_ORDER = fn(
+	'propose_order',
+	'Prepara una orden sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». No hace nada: enseña una tarjeta con lo que haría, citas incluidas, y la persona lo hace todo con un toque. No para crear una cita, ni para algo que se comprueba solo más adelante. Te dice lo que propone y, si la orden solo pregunta algo, la respuesta, para que la cuentes.',
+	{
+		text: {
+			type: 'string',
+			description:
+				'Lo que pide, completo y que se entienda solo: si se refiere a lo de antes («a esas»), nombra de qué se trata.'
+		}
+	},
+	['text']
+);
+
+/**
+ * An order planned by Pizca as a card (#711): nothing done. What only tells something goes back
+ * to the AI to say; the rest, to the card.
+ */
+async function proposeOrder(
+	k: Kitchen,
+	name: string | null,
+	args: Record<string, unknown>
+): Promise<{ result: string; card?: ChatCard }> {
+	const said = typeof args.text === 'string' ? args.text.trim().slice(0, 500) : '';
+	if (!said) return { result: 'Falta qué hacer.' };
+	const planned = await planOrder(k, name, said);
+	if ('problem' in planned) return { result: `No se puede: ${planned.problem}` };
+	const all = [...planned.alone, ...planned.offered];
+	// Told to whom asks: in the answer. To the whole family, a notice on the card like the rest.
+	const told = all
+		.filter((e) => e.effect === 'notify' && e.args.to !== 'home')
+		.map((e) => String(e.args.text ?? ''));
+	const effects = all.filter((e) => e.effect !== 'notify' || e.args.to === 'home');
+	const answer = told.length ? `Lo que dice: ${told.join(' ')}` : '';
+	if (!effects.length)
+		return { result: answer || 'No hay nada que hacer: no encaja con nada de la Agenda.' };
+	const card: OrderCard = {
+		kind: 'orden',
+		said,
+		understood: planned.understood,
+		effects,
+		until: new Date(Date.now() + ORDER_MS).toISOString(),
+		code: planned.code,
+		done: false,
+		result: null
+	};
+	return {
+		result: `${answer ? `${answer} ` : ''}Tarjeta enseñada, sin hacer aún: ${effects.map(effectSaid).join('; ')}. Dilo en una frase; no repitas la lista.`,
+		card
+	};
 }
 
 /** A tool run: its result for the AI, and the card it makes, if any. */
@@ -542,6 +598,8 @@ async function runTool(
 			return proposePlugSkip(k, args);
 		case 'propose_wish':
 			return proposeWish(k, userId, args);
+		case 'propose_order':
+			return proposeOrder(k, name, args);
 		case 'read_recipe': {
 			const saved = await getRecipe(k, Number(args.id));
 			if (!saved) return { result: 'Esa receta no está en el recetario.' };
@@ -858,6 +916,7 @@ export async function askChat(
 			PROPOSE_PLUG_PAUSE,
 			PROPOSE_PLUG_SKIP,
 			PROPOSE_WISH,
+			PROPOSE_ORDER,
 			...READ_TOOLS
 		]
 	});
@@ -1002,6 +1061,31 @@ export async function applySkipFromCard(
 	found.cards[index] = done.card;
 	await saveCards(k, userId, messageId, found.cards);
 	return done;
+}
+
+/**
+ * «Hazlo todo» on an order card (#711): each effect done, once, while in time (an event gone
+ * meanwhile, skipped and said). The card, or why not; null if no card.
+ */
+export async function applyOrderFromCard(
+	k: Kitchen,
+	userId: string,
+	messageId: number,
+	index: number
+) {
+	const found = await cardOf(k, userId, messageId, index);
+	if (found?.card.kind !== 'orden') return null;
+	if (found.card.done) return { card: found.card };
+	if (Date.parse(found.card.until) < Date.now())
+		return { problem: 'Ha caducado: pídelo otra vez.' };
+	const card: OrderCard = {
+		...found.card,
+		done: true,
+		result: (await applyEffects(k, userId, found.card.effects)).join('; ')
+	};
+	found.cards[index] = card;
+	await saveCards(k, userId, messageId, found.cards);
+	return { card };
 }
 
 /** «Añadir» on a wish card (#586): into that list, once. The card, or why not; null if no card. */

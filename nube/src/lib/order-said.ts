@@ -24,3 +24,30 @@ export function effectSaid(e: {
 	}
 	return `avisar: «${String(e.args.text ?? '')}»`;
 }
+
+/** An order's effect as kept (pizca-seilide.ts `SavedEffect`): on its records, by id and label. */
+export interface OrderEffect {
+	effect: string;
+	targets: { id: string; label: string }[];
+	args: Record<string, unknown>;
+}
+
+/**
+ * An order asked in Preguntar (#711): what Pizca would do, never done before the person's
+ * «Hazlo todo», all at once, while in time (`until`). Done, what came of it.
+ */
+export interface OrderCard {
+	kind: 'orden';
+	said: string;
+	understood: string | null;
+	effects: OrderEffect[];
+	until: string;
+	/** The order in Pizca, to see on the card while Pizca is young. */
+	code?: string;
+	done: boolean;
+	result: string | null;
+}
+
+/** What the AI is told of the card later. */
+export const orderLine = (c: OrderCard) =>
+	`[Tarjeta de orden: ${c.effects.map(effectSaid).join('; ')} (${c.done ? `hecho: ${c.result ?? ''}` : 'sin confirmar'})]`;

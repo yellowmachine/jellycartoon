@@ -295,6 +295,41 @@ mock.module('#lib/server/plugs/pause-card.ts', () => ({
 	}
 }));
 
+// Pizca's orders (#711): planned and done in pizca-seilide (now.test.ts tests Pizca); here, the card.
+const ordersPlanned: { who: string | null; said: string }[] = [];
+const ordersDone: unknown[][] = [];
+const remindEffect = {
+	effect: 'remind',
+	targets: [
+		{ id: '1', label: 'Dentista, jueves 10:00' },
+		{ id: '2', label: 'Pediatra, viernes 17:00' }
+	],
+	args: { value: 'hour_before' }
+};
+mock.module('#lib/server/pizca-seilide.ts', () => ({
+	ORDER_MS: 24 * 3_600_000,
+	planOrder: async (_k: Kitchen, who: string | null, said: string) => {
+		ordersPlanned.push({ who, said });
+		if (said.includes('cuántas'))
+			return {
+				understood: 'contar las citas',
+				code: 'now do end',
+				alone: [{ effect: 'notify', targets: [], args: { text: 'Tienes 2 citas.' } }],
+				offered: []
+			};
+		return {
+			understood: 'pon un aviso de una hora antes a las citas de médicos',
+			code: 'now do end',
+			alone: [remindEffect],
+			offered: []
+		};
+	},
+	applyEffects: async (_k: Kitchen, _u: string, effects: unknown[]) => {
+		ordersDone.push(effects);
+		return ['aviso una hora antes en «Dentista, jueves 10:00», «Pediatra, viernes 17:00»'];
+	}
+}));
+
 const chat = await import('./chat.ts');
 
 const ana = kitchen('A', 'ana');
@@ -930,4 +965,44 @@ test('the sources: web addresses only, each once', () => {
 		{ url: 'https://a.es/x', title: 'X' },
 		{ url: 'https://b.es/', title: 'b.es' }
 	]);
+});
+
+test('an order (#711): planned as a card, nothing done until «Hazlo todo», once; what it tells, to the AI', async () => {
+	answers = [
+		{
+			content: null,
+			toolCalls: [
+				call('propose_order', { text: 'pon un aviso de una hora antes a las citas de médicos' })
+			]
+		},
+		{ content: 'Te dejo la tarjeta.', toolCalls: [] }
+	];
+	const [, a] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'avisos a las de médicos');
+	expect(offered.at(-1)).toContain('propose_order');
+	expect(ordersPlanned.at(-1)).toEqual({
+		who: 'Ana',
+		said: 'pon un aviso de una hora antes a las citas de médicos'
+	});
+	expect(a!.cards).toMatchObject([{ kind: 'orden', effects: [remindEffect], done: false }]);
+	expect(ordersDone).toEqual([]);
+	expect(await chat.applyOrderFromCard(pepe, 'pepe', a!.id, 0)).toBeNull();
+	expect(await chat.applyOrderFromCard(ana, 'ana', a!.id, 0)).toMatchObject({
+		card: { done: true, result: expect.stringContaining('Dentista') }
+	});
+	await chat.applyOrderFromCard(ana, 'ana', a!.id, 0);
+	expect(ordersDone).toEqual([[remindEffect]]);
+
+	// Only telling something: no card, the answer to the AI.
+	answers = [
+		{ content: null, toolCalls: [call('propose_order', { text: 'dime cuántas citas tengo' })] },
+		{ content: 'Tienes 2.', toolCalls: [] }
+	];
+	const [, b] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'cuántas citas');
+	expect(b!.cards).toEqual([]);
+	expect(
+		sent
+			.at(-1)!
+			.map((m) => String(m.content))
+			.join('\n')
+	).toContain('Tienes 2 citas.');
 });

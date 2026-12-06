@@ -3,6 +3,7 @@ import type { Block } from '#lib/blocks.ts';
 import type { Cita } from '#lib/cita.ts';
 import type { ErrandChangeCard, PlanCard } from '#lib/encargos.ts';
 import type { PlugPauseCard, PlugSkipCard } from '#lib/plug-pause.ts';
+import type { OrderCard } from '#lib/order-said.ts';
 import type { WishCard } from '#lib/wishes.ts';
 
 /**
@@ -89,6 +90,7 @@ export type ChatCard =
 	| PlugPauseCard
 	| PlugSkipCard
 	| WishCard
+	| OrderCard
 	| WebCard;
 
 export interface ChatMessage {
