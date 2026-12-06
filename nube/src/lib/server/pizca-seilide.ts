@@ -226,13 +226,18 @@ export async function planOrder(
 	try {
 		plan = await runOrder(order, SEILIDE_MANIFEST, hostOf(k, apiKey));
 	} catch (error) {
-		if (error instanceof RunError)
+		if (error instanceof RunError) {
+			if (error.kind === 'refused')
+				console.warn('[orden] Pizca no deja', { said, why: error.message });
 			return {
 				problem:
 					error.kind === 'ai_failed'
 						? 'La IA no ha contestado: prueba otra vez.'
-						: `No lo sé: ${error.message}.`
+						: error.kind === 'refused'
+							? 'No lo hago: mandaría datos de la familia adonde no deben ir.'
+							: `No lo sé: ${error.message}.`
 			};
+		}
 		throw error;
 	}
 	return {

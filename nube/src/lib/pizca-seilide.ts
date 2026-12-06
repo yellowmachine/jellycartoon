@@ -79,7 +79,12 @@ export const SEILIDE_MANIFEST: Manifest = {
 			positional: 'text',
 			args: {
 				text: { type: { k: 'text' }, about: 'what to tell, short' },
-				to: { type: { k: 'symbol', oneOf: ['me', 'home'] }, about: 'to whom', optional: true }
+				to: {
+					type: { k: 'symbol', oneOf: ['me', 'home'] },
+					about: 'to whom',
+					optional: true,
+					delicate: true
+				}
 			},
 			autonomous: true
 		},
