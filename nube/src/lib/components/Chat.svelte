@@ -6,6 +6,7 @@
 	import { aiReady } from '#lib/ai-state.ts';
 	import BarsBlock from '#lib/components/BarsBlock.svelte';
 	import { tick, type Snippet } from 'svelte';
+	import { fade, fly } from 'svelte/transition';
 	import Caracol from '#lib/components/Caracol.svelte';
 	import ChatRecipeCard from '#lib/components/ChatRecipeCard.svelte';
 	import EncargosCard from '#lib/components/EncargosCard.svelte';
@@ -57,6 +58,58 @@
 	let pending = $state<string | null>(null);
 	/** What it is doing while it answers (chat-progress.ts). */
 	let doing = $state<string | null>(null);
+	/** The question being answered, by its id: to stop it («Parar»). */
+	let asking = $state<string | null>(null);
+	let stopping = $state(false);
+
+	/**
+	 * Each step in more detail, a moment (#711): a small card that goes after `NOTE_MS`, at most
+	 * `NOTES` at once. Steps of the same (ProtonDB, ProtonDB…) are one card that grows.
+	 */
+	const NOTE_MS = 2_000;
+	const NOTES = 3;
+	let notes = $state<{ id: number; what: string; text: string }[]>([]);
+	let noteId = 0;
+	const noteTimers = new Map<number, ReturnType<typeof setTimeout>>();
+	const forget = (id: number) => {
+		clearTimeout(noteTimers.get(id));
+		noteTimers.delete(id);
+		notes = notes.filter((n) => n.id !== id);
+	};
+	const keep = (id: number) => {
+		clearTimeout(noteTimers.get(id));
+		noteTimers.set(
+			id,
+			setTimeout(() => forget(id), NOTE_MS)
+		);
+	};
+	function note(what: string, text: string) {
+		const lastNote = notes.at(-1);
+		if (lastNote?.what === what) {
+			const grown = lastNote.text.includes(text) ? lastNote.text : `${lastNote.text} · ${text}`;
+			// The latest, if it grows too long.
+			lastNote.text = grown.length > 160 ? `…${grown.slice(-158)}` : grown;
+			keep(lastNote.id);
+			return;
+		}
+		const id = ++noteId;
+		notes.push({ id, what, text });
+		keep(id);
+		while (notes.length > NOTES) forget(notes[0]!.id);
+	}
+	function clearNotes() {
+		for (const t of noteTimers.values()) clearTimeout(t);
+		noteTimers.clear();
+		notes = [];
+	}
+
+	/** «Parar»: the server stops what it was doing; the question stays, marked «cancelada». */
+	async function stop() {
+		if (!asking || stopping) return;
+		stopping = true;
+		doing = 'Parando…';
+		await fetch(`/api/preguntar/progreso?id=${asking}`, { method: 'POST' }).catch(() => {});
+	}
 	let problem = $state<string | null>(null);
 	let confirmClear = $state(false);
 	let bottom: HTMLElement | undefined = $state();
@@ -198,6 +251,9 @@
 							title={time.format(new Date(m.createdAt))}
 						>
 							{m.text}
+							{#if m.cards.some((c) => c.kind === 'cancelada')}
+								<span class="mt-1 block text-xs text-zinc-500">(cancelada)</span>
+							{/if}
 						</div>
 					{:else}
 						<div class="min-w-0">
@@ -371,6 +427,18 @@
 					<Caracol modo="reptar" class="w-10 text-emerald-500" />
 					{doing ?? 'Pensando…'}
 				</li>
+				<!-- Each step a moment, in more detail: the line above says it to a screen reader. -->
+				<li aria-hidden="true" class="flex min-h-0 flex-col items-start gap-1 pl-12">
+					{#each notes as n (n.id)}
+						<div
+							in:fly={{ y: 6, duration: 150 }}
+							out:fade={{ duration: 250 }}
+							class="max-w-full truncate rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-xs text-zinc-400"
+						>
+							<span class="font-medium text-zinc-300">{n.what}</span> · {n.text}
+						</div>
+					{/each}
+				</li>
 			{/if}
 		</ol>
 
@@ -393,8 +461,19 @@
 				const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 				formData.set('progress', id);
 				doing = null;
+				asking = id;
+				stopping = false;
+				clearNotes();
 				const live = new EventSource(`/api/preguntar/progreso?id=${id}`);
-				live.onmessage = (e) => (doing = (JSON.parse(e.data) as { line: string }).line);
+				live.onmessage = (e) => {
+					if (stopping) return;
+					const got = JSON.parse(e.data) as {
+						line: string;
+						detail?: { what: string; text: string };
+					};
+					doing = got.line;
+					if (got.detail) note(got.detail.what, got.detail.text);
+				};
 				problem = null;
 				question = '';
 				// Not update(): from another page it would take there (Kit 3).
@@ -402,6 +481,9 @@
 					live.close();
 					doing = null;
 					pending = null;
+					asking = null;
+					stopping = false;
+					clearNotes();
 					now = Date.now();
 					if (result.type === 'success' && Array.isArray(result.data?.messages)) {
 						const added = result.data.messages as ChatMessage[];
@@ -436,10 +518,20 @@
 						e.currentTarget.form?.requestSubmit();
 					}
 				}}></textarea>
-			<button
-				class="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
-				disabled={!question.trim() || Boolean(pending)}>Enviar</button
-			>
+			{#if pending}
+				<button
+					type="button"
+					onclick={stop}
+					disabled={stopping || !asking}
+					class="rounded-lg border border-zinc-600 px-4 py-2 font-semibold text-zinc-200 hover:border-red-400 hover:text-red-300 disabled:opacity-40"
+					>{stopping ? 'Parando…' : 'Parar'}</button
+				>
+			{:else}
+				<button
+					class="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
+					disabled={!question.trim()}>Enviar</button
+				>
+			{/if}
 		</form>
 	{/if}
 	<div bind:this={bottom}></div>

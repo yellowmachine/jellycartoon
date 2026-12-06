@@ -32,6 +32,8 @@ const webAsked: { system: string; prompt: string }[] = [];
 const onList: string[] = [];
 const added: string[][] = [];
 const savedRecipes: { title: string; from: string }[] = [];
+/** The AI never answers: until the question is stopped («Parar»). */
+let hangs = false;
 
 // The real module's, as the tests after this one use them (a mock is the process's); its chat, faked.
 const openrouter = await import('#lib/server/openrouter.ts');
@@ -44,7 +46,14 @@ mock.module('#lib/server/openrouter.ts', () => ({
 	chatWithTools: async (r: {
 		messages: ToolChatMessage[];
 		tools: { function: { name: string } }[];
+		signal?: AbortSignal;
 	}) => {
+		if (hangs)
+			await new Promise((_, failed) =>
+				r.signal?.addEventListener('abort', () =>
+					failed(new DOMException('The operation was aborted.', 'AbortError'))
+				)
+			);
 		sent.push(structuredClone(r.messages));
 		offered.push(r.tools.map((t) => t.function.name));
 		if (fails) throw new Error(fails);
@@ -1148,4 +1157,32 @@ test('the same search twice is one card: the one with what was found', () => {
 		search([{ url: 'https://a.es/', title: 'A' }]),
 		{ kind: 'busqueda', query: 'otra', sources: [] }
 	]);
+});
+
+test('«Parar» (#711): the question stays, marked, with no answer; the AI is told not to answer it', async () => {
+	const pepe = kitchen('B', 'otro');
+	hangs = true;
+	const stop = new AbortController();
+	setTimeout(() => stop.abort(), 20);
+	const got = await chat.askChat(
+		pepe,
+		{ id: 'otro', name: 'Otro' },
+		'¿Qué juegos van bien en Linux?',
+		null,
+		null,
+		undefined,
+		stop.signal
+	);
+	hangs = false;
+	expect(got).toHaveLength(1);
+	expect(got[0]).toMatchObject({
+		role: 'user',
+		text: '¿Qué juegos van bien en Linux?',
+		cards: [{ kind: 'cancelada' }]
+	});
+	expect((await chat.chatHistory(pepe, 'otro')).at(-1)!.id).toBe(got[0]!.id);
+	// Asked again: the AI sees it was stopped.
+	sent.length = 0;
+	await chat.askChat(pepe, { id: 'otro', name: 'Otro' }, 'Otra cosa');
+	expect(JSON.stringify(sent[0])).toContain('La paró antes de que contestaras');
 });

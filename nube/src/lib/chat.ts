@@ -94,12 +94,18 @@ export type ChatCard =
 	| OrderCard
 	| SourceCard
 	| WebCard
-	| UsedCard;
+	| UsedCard
+	| CancelledCard;
 
 /**
  * What an answer looked at (the family's data, the order's sources), said under it in small: what
  * comes from data and what from the AI's memory. Not a card to act on.
  */
+/** On a question stopped before its answer («Parar», #711): it has none. */
+export interface CancelledCard {
+	kind: 'cancelada';
+}
+
 export interface UsedCard {
 	kind: 'consultas';
 	items: string[];
