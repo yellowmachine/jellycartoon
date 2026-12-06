@@ -75,7 +75,7 @@ const shown = (calls: { name: string; args: unknown }[]) =>
 				.join(', ');
 			return text ? `${c.name} {${text.length > 140 ? `${text.slice(0, 140)}…` : text}}` : c.name;
 		})
-		.join(' + ') || '(nada)';
+		.join(' + ');
 
 try {
 	// The app's own code, in this process, on the throwaway Seilide's database and secret.
@@ -161,7 +161,7 @@ try {
 				const problems = judge(c, d);
 				if (!problems.length) good++;
 				lines.push(
-					`${problems.length ? '✗' : '✓'} ${shown(d.calls)} (${d.ms} ms)${problems.length ? `\n      ${problems.join('; ')}` : ''}`
+					`${problems.length ? '✗' : '✓'} ${shown(d.calls) || `texto «${(d.text ?? '').slice(0, 160)}»`} (${d.ms} ms)${problems.length ? `\n      ${problems.join('; ')}` : ''}`
 				);
 			} catch (error) {
 				lines.push(`✗ ${error instanceof Error ? error.message : String(error)}`);

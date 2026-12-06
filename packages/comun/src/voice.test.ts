@@ -187,6 +187,13 @@ describe('questions', () => {
 		expect(assistantTurn(reply('Hecho.')).content).toBe('Hecho.');
 	});
 
+	test('in the conversation, an answer says what it used', () => {
+		expect(
+			assistantTurn({ ...reply('Este mes tienes dos citas.'), used: ['agenda'] }).content
+		).toBe('[Usó: agenda] Este mes tienes dos citas.');
+		expect(assistantTurn({ ...reply('Hecho.'), used: [] }).content).toBe('Hecho.');
+	});
+
 	test('kept whole when it comes back', () => {
 		const long = assistantTurn(
 			reply(

@@ -1110,9 +1110,13 @@ function ruleTools(satellite: boolean): Tool[] {
 		),
 		tool(
 			'do_now',
-			'Hace ahora algo sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». Lo que toca a muchas se le propone en el Buzón para que diga que sí. No para crear una cita (add_event) ni para algo que se comprueba solo más adelante (create_rule). Contesta con lo que ha hecho o propuesto.',
+			'Hace ahora algo sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean, también desde un satélite; es la forma de poner o quitar el aviso de citas ya apuntadas: «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». Lo que toca a muchas se le propone en el Buzón para que diga que sí. No para crear una cita (add_event) ni para algo que se comprueba solo más adelante (create_rule). También cuando sigue a lo que acabas de decir («añade un aviso de una hora antes a cada una», «quítales el aviso», después de decir unas citas). Contesta con lo que ha hecho o propuesto.',
 			{
-				text: { type: 'string', description: 'Lo que pide, tal como lo ha dicho, completo.' }
+				text: {
+					type: 'string',
+					description:
+						'Lo que pide, completo y que se entienda solo: si se refiere a lo de antes («a cada una», «a esas»), nombra de qué se trata, p. ej. «pon un aviso de una hora antes a las citas de este mes: la revisión del coche del día 21 y recoger el solomillo del 22».'
+				}
 			},
 			['text']
 		),
@@ -1256,6 +1260,7 @@ Cómo responder:
 - Si dudas de lo que has encontrado (un sitio, una canción, una serie que quizá no es la que dice), no le digas que lo compruebe: pregúntaselo con lo que has encontrado («Lo que encuentro es una calle en Lumbreras. ¿Es ahí?») y con «expects_answer», así contesta sin decir otra vez la palabra.
 - Habla de lo que has encontrado o hecho, nunca de cómo: nada de «la herramienta», «el sistema» ni «me ha devuelto».
 - Nunca digas que has hecho algo («lo anoto», «lo guardo», «te lo recuerdo», «pongo…») si no lo has hecho con su herramienta en esta orden.
+- Si tienes herramienta para algo (la agenda, la lista, las alarmas…), no digas que no puedes verlo o tocarlo: úsala. Tus respuestas anteriores llevan delante «[Usó: …]» con lo que miraste o hiciste para darlas: lo que dijiste con eso está comprobado. Si de verdad no tienes cómo, dilo, sin inventar.
 - El reconocimiento de voz a veces quita los «¿?»: si suena a pregunta («tengo algún viaje mañana», «hay leche»), es una pregunta; contéstala, no la guardes.
 - El reconocimiento de voz a veces escribe otra frase que suena igual o casi: si lo que llega no tiene sentido como orden, o se refiere a algo que no se ha dicho, piensa qué frase suena así y haz esa. «Dímela ahora» es «dime la hora»; «¿qué haces?», dicho de madrugada, seguramente «¿qué hora es?». Si dudas entre dos, haz la más probable y dila en tu respuesta («Son las cuatro y cuatro»): si no era eso, lo dirá.
 - Al terminar una orden, contesta con «answer»: ${saidIn(language)}, una sola frase corta que diga lo que has hecho y dónde, p. ej. «Pongo Alaska y Dinarama aquí». Se lee en voz alta: sin listas, emojis, ids ni formato.
@@ -1356,6 +1361,22 @@ const SOUNDING = new Set(['play_music', 'play_radio', 'play_video']);
  * Whether the order put something on: then a satellite does not listen after it without the word
  * (it would hear that instead of a correction or the next order).
  */
+/** Not what it looked up or did: how it answered. */
+const NOT_USED = new Set([...ANSWERS, 'used_learned']);
+
+/**
+ * The tools an answer used, once each (`VoiceReply.used`): kept with it in the conversation, so the
+ * next order knows it was looked up and can go on from it («añade un aviso a cada una», 2026-12-06).
+ */
+export const toolsUsed = (timing: VoiceTiming) => [
+	...new Set(
+		timing.rounds
+			.flatMap((r) => r.tools)
+			.map((t) => t.replace(/ \(escrita\)$/, ''))
+			.filter((t) => !NOT_USED.has(t))
+	)
+];
+
 export const putOn = (timing: VoiceTiming) =>
 	timing.rounds.some((r) => r.tools.some((t) => SOUNDING.has(t)));
 
@@ -2727,7 +2748,9 @@ async function voiceTurn(
 	const outcome: Outcome = { actions: [], options: [], asked: null, done: 0, usedLearned: [] };
 	const siteKey = site && `${k.familyId}:${site}`;
 	const assumed = siteKey && assumedNote(siteKey);
-	const reply = (text: string, expectsAnswerSaid = false) => {
+	const reply = (raw: string, expectsAnswerSaid = false) => {
+		// Its earlier answers carry «[Usó: …]» (assistantTurn): never said aloud if it copies it.
+		const text = raw.replace(/^\s*\[Usó:[^\]]*\]\s*/, '') || raw;
 		// Ending in a question, it waits for the answer even if the model forgot to say so (#361).
 		const expectsAnswer = expectsAnswerSaid || endsAsking(text);
 		// Only those the order has to do with: the model also says it of a «para».
@@ -2738,7 +2761,8 @@ async function voiceTurn(
 		const sounding = putOn(timing);
 		const said = {
 			...replyOf(text, outcome, expectsAnswer),
-			...(used.length && !expectsAnswer && !sounding ? { listenAfter: true } : {})
+			...(used.length && !expectsAnswer && !sounding ? { listenAfter: true } : {}),
+			used: toolsUsed(timing)
 		};
 		if (used.length)
 			countHits(

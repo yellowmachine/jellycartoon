@@ -149,6 +149,50 @@ export const CASES: VoiceCase[] = [
 			return a.time === '17:00' ? null : `a las ${String(a.time)}, no a las 17:00`;
 		}
 	},
+	// 2026-12-06, with Jimena: after saying the month's appointments, «a cada una» is do_now, with
+	// them named; it answered «no puedo ver ni tocar tu agenda» instead, without calling anything.
+	{
+		name: 'aviso a cada una, tras decir las citas',
+		where: 'satelite',
+		said: 'Añade un aviso de una hora antes a cada una',
+		before: [
+			{ role: 'user', content: '¿Qué citas tengo este mes?' },
+			{
+				role: 'assistant',
+				content:
+					'[Usó: agenda] Este mes tienes dos: el dentista de Lucía el jueves 17 y la tutoría del colegio el viernes 18.'
+			}
+		],
+		calls: ['do_now'],
+		check: (calls) => {
+			const text = String(argsOf(calls, 'do_now').text ?? '');
+			return /dentista|tutor|17|18/i.test(text) ? null : `sin decir cuáles: «${text}»`;
+		}
+	},
+	{
+		name: 'quítales el aviso, tras decir las citas',
+		where: 'satelite',
+		said: 'Quítales el aviso',
+		before: [
+			{ role: 'user', content: '¿Qué citas hay la semana que viene?' },
+			{
+				role: 'assistant',
+				content:
+					'[Usó: agenda] La semana que viene hay dos: el médico de Pablo el lunes y la reunión de vecinos el miércoles.'
+			}
+		],
+		// Done, or asked which with both named: not «no puedo» (2026-12-06).
+		calls: [],
+		check: (calls) => {
+			const done = String(argsOf(calls, 'do_now').text ?? '');
+			if (done)
+				return /médico|medico|vecinos|semana/i.test(done) ? null : `sin decir cuáles: «${done}»`;
+			const asked = String(argsOf(calls, 'ask').question ?? '');
+			return /médico|medico/i.test(asked) && /vecinos/i.test(asked)
+				? null
+				: 'ni do_now ni preguntó cuál, con las dos';
+		}
+	},
 	{
 		name: 'lo gastado',
 		where: 'hablar',
