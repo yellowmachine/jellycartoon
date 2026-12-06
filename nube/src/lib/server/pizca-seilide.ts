@@ -148,19 +148,29 @@ async function readFrom(d: SourceDef, args: Record<string, unknown>): Promise<Re
 	}
 }
 
+/** Each collection read by an order: how many times, and how many came back. */
+type Reads = Map<string, { times: number; results: number }>;
+
 function hostOf(
 	k: Kitchen,
 	apiKey: string | null,
 	userId: string | null,
 	sources: SourceDef[],
-	m: Manifest
+	m: Manifest,
+	reads: Reads = new Map()
 ): Host {
+	const counted = async (collection: string, got: Promise<Rec[]>) => {
+		const results = await got;
+		const was = reads.get(collection) ?? { times: 0, results: 0 };
+		reads.set(collection, { times: was.times + 1, results: was.results + results.length });
+		return results;
+	};
 	return {
 		read: (collection, args) => {
-			if (collection === 'events') return readEvents(k, args);
-			if (collection === 'wishes') return readWishes(k, userId, args);
+			if (collection === 'events') return counted(collection, readEvents(k, args));
+			if (collection === 'wishes') return counted(collection, readWishes(k, userId, args));
 			const source = sources.find((d) => d.name === collection);
-			return source ? readFrom(source, args) : Promise.resolve([]);
+			return source ? counted(collection, readFrom(source, args)) : Promise.resolve([]);
 		},
 		askMany: async (questions, as, choices) => {
 			if (!apiKey) throw new Error('sin la clave de OpenRouter de la familia');
@@ -242,6 +252,8 @@ export interface PlannedOrder {
 	alone: SavedEffect[];
 	/** What waits for a yes (`supervised`, or touching more than a few). */
 	offered: SavedEffect[];
+	/** What it read, by name for the family: «Agenda», «ProtonDB (3 juegos)». */
+	read: string[];
 }
 
 /**
@@ -292,8 +304,9 @@ export async function planOrder(
 	const order = got.read;
 	if (order.whyNot !== undefined) return { problem: order.whyNot || 'Eso no lo sé hacer.' };
 	let plan;
+	const reads: Reads = new Map();
 	try {
-		plan = await runOrder(order, manifest, hostOf(k, apiKey, userId, sources, manifest));
+		plan = await runOrder(order, manifest, hostOf(k, apiKey, userId, sources, manifest, reads));
 	} catch (error) {
 		if (error instanceof RunError) {
 			if (error.kind === 'refused')
@@ -309,11 +322,23 @@ export async function planOrder(
 		}
 		throw error;
 	}
+	const asked = sources.filter((d) => reads.has(d.name));
+	// Each source asked, in the log also when it answers: what an answer rests on.
+	if (asked.length)
+		console.info('[orden] Fuentes leídas', {
+			said,
+			sources: Object.fromEntries(asked.map((d) => [d.name, reads.get(d.name)]))
+		});
 	return {
 		understood: order.understood ?? null,
 		code: codeOf(code),
 		alone: plan.effects.filter((e) => !e.supervised).map(saved),
-		offered: plan.effects.filter((e) => e.supervised).map(saved)
+		offered: plan.effects.filter((e) => e.supervised).map(saved),
+		read: [...reads].map(([name, r]) => {
+			const source = sources.find((d) => d.name === name);
+			if (!source) return name === 'events' ? 'Agenda' : 'Deseos';
+			return `${source.label ?? source.name} (${r.times} ${r.times === 1 ? 'consulta' : 'consultas'})`;
+		})
 	};
 }
 

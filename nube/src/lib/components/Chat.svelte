@@ -15,6 +15,7 @@
 	import SaltarHorarioCard from '#lib/components/SaltarHorarioCard.svelte';
 	import OrdenCard from '#lib/components/OrdenCard.svelte';
 	import FuenteCard from '#lib/components/FuenteCard.svelte';
+	import PizcaCode from '#lib/components/PizcaCode.svelte';
 	import ShoppingCard from '#lib/components/ShoppingCard.svelte';
 	import { firstRead, MAX_CHAT_QUESTION, type ChatMessage } from '#lib/chat.ts';
 
@@ -306,6 +307,11 @@
 										index={i}
 										ondone={(done) => setCard(m.id, i, () => done)}
 									/>
+								{:else if card.kind === 'consultas'}
+									{#if card.items.length}
+										<p class="mt-1 text-xs text-zinc-500">Miré: {card.items.join(' · ')}</p>
+									{/if}
+									{#each card.code ?? [] as code, n (n)}<PizcaCode {code} />{/each}
 								{:else if card.kind === 'fuente'}
 									<FuenteCard
 										{card}

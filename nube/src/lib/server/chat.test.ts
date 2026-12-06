@@ -315,13 +315,15 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 				understood: 'contar las citas',
 				code: 'now do end',
 				alone: [{ effect: 'notify', targets: [], args: { text: 'Tienes 2 citas.' } }],
-				offered: []
+				offered: [],
+				read: ['Agenda', 'ProtonDB (2 consultas)']
 			};
 		return {
 			understood: 'pon un aviso de una hora antes a las citas de médicos',
 			code: 'now do end',
 			alone: [remindEffect],
-			offered: []
+			offered: [],
+			read: ['Agenda']
 		};
 	},
 	applyEffects: async (_k: Kitchen, _u: string, effects: unknown[]) => {
@@ -535,7 +537,8 @@ test('it reads a section (#504) as the person who asks, and answers with what it
 		content: expect.stringContaining('412,30 €')
 	});
 	expect(a!.text).toBe('En octubre, 412,30 €: sobre todo comida.');
-	expect(a!.cards).toEqual([]);
+	// Under the answer, what it read.
+	expect(a!.cards).toEqual([{ kind: 'consultas', items: ['Gastos'] }]);
 	// The AI is offered the reads, and told to read before it answers.
 	expect(sent[0]![0]!.content as string).toContain('léelos con sus herramientas');
 });
@@ -584,7 +587,8 @@ test('it shows (#504 phase 3): a page already filtered and a chart with the data
 					{ name: 'Supermercado', values: [2500] }
 				]
 			}
-		}
+		},
+		{ kind: 'consultas', items: ['Gastos'] }
 	]);
 	// The AI was told the chart's figures, and that the made-up page is not one.
 	const told = sent[1]!.filter((m) => m.role === 'tool').map((m) => m.content as string);
@@ -819,7 +823,8 @@ test('errands (#557, phase 3): read, a change proposed in a card, done only on �
 	const [, a] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'el termo mejor a las 8');
 	expect(String(sent[1]!.at(-1)!.content)).toContain('Encargos pendientes de ana');
 	expect(a!.cards).toMatchObject([
-		{ kind: 'cambio-encargo', ruleId: 9, time: '08:00', done: false }
+		{ kind: 'cambio-encargo', ruleId: 9, time: '08:00', done: false },
+		{ kind: 'consultas', items: ['Encargos'] }
 	]);
 	expect(changesDone).toEqual([]);
 	expect(await chat.applyChangeFromCard(pepe, 'pepe', a!.id, 0)).toBeNull();
@@ -983,7 +988,10 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 		who: 'Ana',
 		said: 'pon un aviso de una hora antes a las citas de médicos'
 	});
-	expect(a!.cards).toMatchObject([{ kind: 'orden', effects: [remindEffect], done: false }]);
+	expect(a!.cards).toMatchObject([
+		{ kind: 'orden', effects: [remindEffect], done: false },
+		{ kind: 'consultas', items: ['Agenda'] }
+	]);
 	expect(ordersDone).toEqual([]);
 	expect(await chat.applyOrderFromCard(pepe, 'pepe', a!.id, 0)).toBeNull();
 	expect(await chat.applyOrderFromCard(ana, 'ana', a!.id, 0)).toMatchObject({
@@ -998,7 +1006,10 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 		{ content: 'Tienes 2.', toolCalls: [] }
 	];
 	const [, b] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'cuántas citas');
-	expect(b!.cards).toEqual([]);
+	// No card to act on: only what it looked at, in small.
+	expect(b!.cards).toEqual([
+		{ kind: 'consultas', items: ['Agenda', 'ProtonDB (2 consultas)'], code: ['now do end'] }
+	]);
 	expect(
 		sent
 			.at(-1)!

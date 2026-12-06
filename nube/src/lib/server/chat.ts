@@ -340,7 +340,7 @@ ${
 - El texto acompaña a las tarjetas: por qué esas cosas, un consejo, qué viene después. Breve.
 - Lo que conviene «para más adelante» (no ahora), en el texto, en pocas líneas: no en la tarjeta de compra.
 - Nada se guarda sin que la persona lo toque, salvo los informes que pide («make_report» los guarda): no digas que has añadido o guardado nada más. Si después aparece en lo hablado que lo añadió o guardó, ya está hecho.
-${context.style ? `- El carácter de la casa, solo el tono: «${context.style}».\n` : ''}
+${context.style ? `- El carácter de la casa, solo en el tono, sin nombrarlo: «${context.style}». Nunca lo escribas como etiqueta ni encabezado («Con buen humor: …»): que se note en cómo lo dices.\n` : ''}
 Ahora es ${today} (${localDay()}).
 ${context.section ? `\nEscribe desde el panel de Preguntar abierto al lado de la sección «${context.section}» de Seilide, que está mirando: si la pregunta no dice de qué habla, seguramente va de eso. Si es de una sección que tus herramientas no leen, dilo en una frase, sin inventar sus datos.${context.opened ? ` Tiene abierto ahí ${context.opened}; «esto», «esta» o «aquí» es eso.` : ''}\n` : ''}
 
@@ -381,6 +381,7 @@ function cardLine(card: ChatCard) {
 	if (card.kind === 'deseo') return wishLine(card);
 	if (card.kind === 'orden') return orderLine(card);
 	if (card.kind === 'fuente') return sourceLine(card);
+	if (card.kind === 'consultas') return `[Consultó: ${card.items.join(', ')}]`;
 	return `[Tarjeta de receta${card.savedId ? `, guardada en el recetario (receta ${card.savedId})` : ', sin guardar'}:\n${describeRecipe(card.recipe, -1)}]`;
 }
 
@@ -456,11 +457,12 @@ async function proposeOrder(
 	userId: string,
 	name: string | null,
 	args: Record<string, unknown>
-): Promise<{ result: string; card?: ChatCard }> {
+): Promise<{ result: string; card?: ChatCard; used?: string[]; code?: string }> {
 	const said = typeof args.text === 'string' ? args.text.trim().slice(0, 500) : '';
 	if (!said) return { result: 'Falta qué hacer.' };
 	const planned = await planOrder(k, userId, name, said);
 	if ('problem' in planned) return { result: `No se puede: ${planned.problem}` };
+	const used = planned.read;
 	const all = [...planned.alone, ...planned.offered];
 	// Told to whom asks: in the answer. To the whole family, a notice on the card like the rest.
 	const told = all
@@ -469,7 +471,11 @@ async function proposeOrder(
 	const effects = all.filter((e) => e.effect !== 'notify' || e.args.to === 'home');
 	const answer = told.length ? `Lo que dice: ${told.join(' ')}` : '';
 	if (!effects.length)
-		return { result: answer || 'No hay nada que hacer: no encaja con nada de la Agenda.' };
+		return {
+			result: answer || 'No hay nada que hacer: no encaja con nada de la Agenda.',
+			used,
+			code: planned.code
+		};
 	const card: OrderCard = {
 		kind: 'orden',
 		said,
@@ -482,7 +488,8 @@ async function proposeOrder(
 	};
 	return {
 		result: `${answer ? `${answer} ` : ''}Tarjeta enseñada, sin hacer aún: ${effects.map(effectSaid).join('; ')}. Dilo en una frase; no repitas la lista.`,
-		card
+		card,
+		used
 	};
 }
 
@@ -666,7 +673,7 @@ async function runTool(
 	name: string | null = null,
 	/** The page beside the panel, for what builds on it (Energía → Simulación). */
 	path: string | null = null
-): Promise<{ result: string; card?: ChatCard }> {
+): Promise<{ result: string; card?: ChatCard; used?: string[]; code?: string }> {
 	const args = parseArgs(call);
 	// The sections' reads (#504): what the person may see of them.
 	if (isRead(call.function.name))
@@ -785,6 +792,28 @@ async function runTool(
 export class ChatError extends Error {}
 
 /** The AI and its tools, round after round, until it answers: what it said and the cards it made. */
+/** The reads, by the section they look at: said under the answer (UsedCard). */
+const USED: Record<string, string> = {
+	read_agenda: 'Agenda',
+	read_spending: 'Gastos',
+	search_expenses: 'Gastos',
+	show_spending_chart: 'Gastos',
+	find_notes: 'Notas',
+	list_memories: 'Memoria',
+	list_rules: 'Reglas',
+	read_errands: 'Encargos',
+	planned_trips: 'Viajes',
+	find_trips: 'Viajes',
+	read_period: 'Viajes',
+	read_weather: 'El tiempo',
+	read_plug_energy: 'Enchufes',
+	read_temperature: 'Temperatura',
+	read_energy_forecast: 'Previsión de energía',
+	read_ai_spending: 'Gasto en IA',
+	read_wishes: 'Deseos',
+	read_recipe: 'Recetario'
+};
+
 async function rounds(
 	k: Kitchen,
 	userId: string,
@@ -802,6 +831,8 @@ async function rounds(
 	}
 ) {
 	const cards: ChatCard[] = [];
+	const used = new Set<string>();
+	const codes: string[] = [];
 	let text = '';
 	let searches = 0;
 	/** One search: what was found, and the card saying what was asked and where it came from. */
@@ -843,13 +874,17 @@ async function rounds(
 			if (!answer.toolCalls.length) break;
 			messages.push({ role: 'assistant', content: answer.content, tool_calls: answer.toolCalls });
 			for (const call of answer.toolCalls) {
-				const { result, card } = offered.has(call.function.name)
-					? call.function.name === WEB_TOOL
-						? await searched(call)
-						: await runTool(k, userId, call, o.name ?? null, o.path ?? null)
-					: { result: `No hay ninguna herramienta «${call.function.name}».`, card: undefined };
-				if (card) cards.push(card);
-				messages.push({ role: 'tool', tool_call_id: call.id, content: result });
+				const ran: { result: string; card?: ChatCard; used?: string[]; code?: string } =
+					offered.has(call.function.name)
+						? call.function.name === WEB_TOOL
+							? await searched(call)
+							: await runTool(k, userId, call, o.name ?? null, o.path ?? null)
+						: { result: `No hay ninguna herramienta «${call.function.name}».` };
+				if (ran.card) cards.push(ran.card);
+				const label = USED[call.function.name];
+				for (const u of label ? [label] : (ran.used ?? [])) used.add(u);
+				if (ran.code) codes.push(ran.code);
+				messages.push({ role: 'tool', tool_call_id: call.id, content: ran.result });
 			}
 		}
 	} catch (err) {
@@ -858,7 +893,7 @@ async function rounds(
 		throw new ChatError(sayableError(message));
 	}
 	if (!text && !cards.length) text = 'No sé qué contestar a eso. ¿Me lo dices de otra forma?';
-	return { text, cards };
+	return { text, cards, used: [...used], codes };
 }
 
 /** A recipe of the family's book, to send as it is (#555): only in Mensajes' panel. */
@@ -1070,7 +1105,12 @@ export async function askChat(
 			.map((m): ToolChatMessage => ({ role: m.role, content: asText(m) || '(sin texto)' })),
 		{ role: 'user', content: said }
 	];
-	const { text, cards } = await rounds(k, who.id, messages, {
+	const {
+		text,
+		cards: made,
+		used,
+		codes
+	} = await rounds(k, who.id, messages, {
 		apiKey,
 		label: 'Preguntar',
 		name: who.name,
@@ -1091,6 +1131,11 @@ export async function askChat(
 			...READ_TOOLS
 		]
 	});
+	// What it looked at, under the answer (and to the AI later, as with the voice's «[Usó: …]»).
+	const cards: ChatCard[] =
+		used.length || codes.length
+			? [...made, { kind: 'consultas', items: used, ...(codes.length ? { code: codes } : {}) }]
+			: made;
 	return k.run(async (tx) => {
 		const rows = await tx
 			.insert(chatMessage)
