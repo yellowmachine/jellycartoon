@@ -504,7 +504,7 @@ async function proposeOrder(
 /** A site to read one by one in orders (#711): only suggested, as a card to try and add. */
 const SUGGEST_SOURCE = fn(
 	'suggest_source',
-	'Propone a la familia una fuente de fuera para las órdenes: una API pública, sin clave, que contesta JSON, con una dirección con huecos {así} para lo que se pregunta. No la añade: enseña una tarjeta para probarla y añadirla. Solo una que conozcas bien, con la forma de su respuesta. La respuesta no puede pasar de 256 KB: usa la dirección del resumen, o la que deja pedir menos resultados o sin textos largos (por ejemplo, las opiniones de Steam: appreviews/{app}?json=1&language=all&num_per_page=0, que da solo query_summary).',
+	'Propone a la familia una fuente de fuera para las órdenes: una API pública, sin clave, que contesta JSON, con una dirección con huecos {así} para lo que se pregunta. No la añade: enseña una tarjeta para probarla y añadirla. Solo una que conozcas bien, con la forma de su respuesta. La respuesta no puede pasar de 256 KB: usa la dirección del resumen, o la que deja pedir menos resultados o sin textos largos. Las opiniones de los usuarios de Steam no salen sin clave (appreviews redirige a su portada): para eso, busca en internet; la tienda de Steam sin clave solo da api/appdetails (precio, nota de Metacritic, recomendaciones).',
 	{
 		name: {
 			type: 'string',

@@ -62,6 +62,17 @@
 	let bottom: HTMLElement | undefined = $state();
 	let input: HTMLTextAreaElement | undefined = $state();
 
+	/**
+	 * Asked for them, as if written (#711): once a source is added from its card, the question it
+	 * was for goes on by itself, said in the chat. Not while another is being answered.
+	 */
+	async function goOn(text: string) {
+		if (pending || !input?.form) return;
+		question = text;
+		await tick();
+		input.form.requestSubmit();
+	}
+
 	const toBottom = async () => {
 		await tick();
 		bottom?.scrollIntoView({ block: 'end' });
@@ -319,7 +330,12 @@
 										{card}
 										message={m.id}
 										index={i}
-										ondone={(done) => setCard(m.id, i, () => done)}
+										ondone={(done) => {
+											setCard(m.id, i, () => done);
+											void goOn(
+												`He añadido «${done.def.label ?? done.def.name}»: sigue con lo que te pedí.`
+											);
+										}}
 									/>
 								{:else if card.kind === 'receta'}
 									<!-- A plan (`cita`) is only made in Mensajes' panel (#555). -->
