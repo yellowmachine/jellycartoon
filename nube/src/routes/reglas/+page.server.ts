@@ -3,6 +3,10 @@ import type { Actions, PageServerLoad } from './$types';
 import { withFamily } from '#lib/server/family.ts';
 import { familyPlace } from '#lib/server/family-settings.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
+import { addSource, deleteSource, listSources } from '#lib/server/sources/store.ts';
+import { readSource, SourceError } from '#lib/server/sources/read.ts';
+import { sourceHost } from '#lib/pizca/source.ts';
+import { SUGGESTED_SOURCES } from '#lib/pizca-sources.ts';
 import { forgetLearned, listLearned } from '#lib/server/voice/learned.ts';
 import { editMemory, forget, listMemories, remember } from '#lib/server/memory.ts';
 import { RULE_TEMPLATES } from '#lib/rule-templates.ts';
@@ -58,9 +62,10 @@ function ifsOf(form: FormData): WhatIf {
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const k = await kitchenOf(locals.user!.id);
 	const admin = await withFamily(locals.user!.id, async (_, m) => m.role === 'admin');
-	const [all, errands] = await Promise.all([
+	const [all, errands, sources] = await Promise.all([
 		listRules(k, locals.user!.id),
-		listErrands(k, locals.user!.id)
+		listErrands(k, locals.user!.id),
+		listSources(k)
 	]);
 	// The errands (#557, phase 3), in their own tab: one day at one time, not a rule that stays.
 	const rules = all.filter((r) => r.spec.when.kind !== 'en_fecha');
@@ -102,6 +107,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			does: t.does,
 			on: rules.some((r) => r.userId === locals.user!.id && r.spec.template === t.id)
 		})),
+		/** «Fuentes» (#711): the family's sources for Pizca, and those offered not added yet. */
+		sources: sources.map((x) => ({ id: x.id, def: x.def, host: sourceHost(x.def.url) ?? '' })),
+		suggestedSources: SUGGESTED_SOURCES.filter(
+			(x) => !sources.some((y) => y.def.name === x.def.name)
+		).map((x) => ({ name: x.def.name, label: x.label, why: x.why })),
 		/** Their errands and the house's (#557): to come, by their moment; and the last ones past. */
 		errands: { coming: errands.coming.map(errand), past: errands.past.map(errand) },
 		/** Their rules and the house's (#331): as understood, and the last time each told. */
@@ -269,6 +279,39 @@ export const actions: Actions = {
 		);
 		if (problem) return fail(400, { ruleProblem: problem, ruleId: id });
 		return { saved: 'rule', ruleId: id };
+	},
+	/** «Fuentes» (#711): one already written, added with a tap. Any adult. */
+	addSuggestedSource: async ({ request, locals }) => {
+		const name = String((await request.formData()).get('name') ?? '');
+		const offered = SUGGESTED_SOURCES.find((x) => x.def.name === name);
+		if (!offered) return fail(400, { sourceProblem: 'Esa fuente no está entre las sugeridas.' });
+		const problem = await addSource(await kitchenOf(locals.user!.id), locals.user!.id, offered.def);
+		if (problem) return fail(400, { sourceProblem: problem });
+		return { saved: 'source' };
+	},
+	deleteSource: async ({ request, locals }) => {
+		const id = Number((await request.formData()).get('id'));
+		if (Number.isInteger(id)) await deleteSource(await kitchenOf(locals.user!.id), id);
+		return { saved: 'source' };
+	},
+	/** «Probar»: what it answers for what was written, as an order would read it. */
+	trySource: async ({ request, locals }) => {
+		const form = await request.formData();
+		const id = Number(form.get('id'));
+		const source = (await listSources(await kitchenOf(locals.user!.id))).find((x) => x.id === id);
+		if (!source) return fail(404, { tried: id, problem: 'Esa fuente ya no está.', results: [] });
+		const args = Object.fromEntries(
+			Object.keys(source.def.params).map((p) => [p, String(form.get(`p_${p}`) ?? '')])
+		);
+		try {
+			return { tried: id, problem: null, results: await readSource(source.def, args) };
+		} catch (error) {
+			return {
+				tried: id,
+				problem: error instanceof SourceError ? error.message : 'No se ha podido leer.',
+				results: []
+			};
+		}
 	},
 	deleteRule: async ({ request, locals }) => {
 		const id = Number((await request.formData()).get('id'));

@@ -6,6 +6,7 @@
 	import Encargos from './Encargos.svelte';
 	import VozRecuerda from './VozRecuerda.svelte';
 	import VozAprendido from './VozAprendido.svelte';
+	import Fuentes from './Fuentes.svelte';
 	import type { PageProps } from './$types';
 
 	/**
@@ -18,7 +19,8 @@
 	const tabs = [
 		{ id: 'reglas', label: 'Reglas' },
 		{ id: 'encargos', label: 'Encargos' },
-		{ id: 'memoria', label: 'Memoria' }
+		{ id: 'memoria', label: 'Memoria' },
+		{ id: 'fuentes', label: 'Fuentes' }
 	] as const;
 	const tab = $derived(tabs.find((t) => t.id === page.url.searchParams.get('ver'))?.id ?? 'reglas');
 </script>
@@ -52,6 +54,8 @@
 		<Reglas {data} {form} {tab} />
 	{:else if tab === 'encargos'}
 		<Encargos {data} {form} {tab} />
+	{:else if tab === 'fuentes'}
+		<Fuentes {data} {form} />
 	{:else}
 		<VozRecuerda {data} {form} {tab} />
 

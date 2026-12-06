@@ -9,7 +9,10 @@ import {
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { tell } from '#lib/server/inbox.ts';
-import { protonSummary } from '#lib/server/sources/protondb.ts';
+import { readSource } from '#lib/server/sources/read.ts';
+import { listSources } from '#lib/server/sources/store.ts';
+import type { SourceDef } from '#lib/pizca/source.ts';
+import type { Manifest } from '#lib/pizca/manifest.ts';
 import { listWishes } from '#lib/server/wishes.ts';
 import { steamApp } from '#lib/wishes.ts';
 import type { OrderProposal } from '#lib/server/inbox-store.ts';
@@ -23,7 +26,8 @@ import {
 	REMIND,
 	REMINDER_OF,
 	REMINDERS,
-	SEILIDE_MANIFEST
+	SEILIDE_MANIFEST,
+	withSources
 } from '#lib/pizca-seilide.ts';
 import { readCheckedOrder } from '#lib/pizca/now.ts';
 import {
@@ -86,9 +90,9 @@ async function readEvents(k: Kitchen, args: Record<string, unknown>): Promise<Re
 }
 
 /** What of a record may go to the AI: its fields marked so, only. */
-const forAi = (r: Rec) =>
+const forAi = (m: Manifest, r: Rec) =>
 	Object.fromEntries(
-		Object.entries(r.fields).filter(([f]) => SEILIDE_MANIFEST.records[r.record]?.fields[f]?.toAi)
+		Object.entries(r.fields).filter(([f]) => m.records[r.record]?.fields[f]?.toAi)
 	);
 
 const ANSWER: Record<AskAs, (choices: string[]) => object> = {
@@ -130,23 +134,34 @@ async function readWishes(
 		}));
 }
 
-/** ProtonDB's rating of a Steam game (sources/protondb.ts): one record, or none. */
-async function readProton(args: Record<string, unknown>): Promise<Rec[]> {
-	const app = typeof args.app === 'string' ? args.app : null;
-	const got = app ? await protonSummary(app) : null;
-	return got ? [{ record: 'proton', id: app!, fields: { ...got } }] : [];
+/** A family's source (sources/read.ts): its results as records from outside; failing, none. */
+async function readFrom(d: SourceDef, args: Record<string, unknown>): Promise<Rec[]> {
+	try {
+		const results = await readSource(d, args);
+		return results.map((fields, i) => ({ record: d.name, id: `${d.name}:${i}`, fields }));
+	} catch (error) {
+		console.warn('[orden] Fuente sin leer', {
+			source: d.name,
+			why: error instanceof Error ? error.message : error
+		});
+		return [];
+	}
 }
 
-function hostOf(k: Kitchen, apiKey: string | null, userId: string | null): Host {
+function hostOf(
+	k: Kitchen,
+	apiKey: string | null,
+	userId: string | null,
+	sources: SourceDef[],
+	m: Manifest
+): Host {
 	return {
-		read: (collection, args) =>
-			collection === 'events'
-				? readEvents(k, args)
-				: collection === 'wishes'
-					? readWishes(k, userId, args)
-					: collection === 'proton'
-						? readProton(args)
-						: Promise.resolve([]),
+		read: (collection, args) => {
+			if (collection === 'events') return readEvents(k, args);
+			if (collection === 'wishes') return readWishes(k, userId, args);
+			const source = sources.find((d) => d.name === collection);
+			return source ? readFrom(source, args) : Promise.resolve([]);
+		},
 		askMany: async (questions, as, choices) => {
 			if (!apiKey) throw new Error('sin la clave de OpenRouter de la familia');
 			const got = await inBackground(() =>
@@ -158,7 +173,7 @@ function hostOf(k: Kitchen, apiKey: string | null, userId: string | null): Host 
 					prompt: questions
 						.map(
 							(q, i) =>
-								`${i + 1}. ${q.question}${q.about ? ` Sobre: ${JSON.stringify(forAi(q.about))}` : ''}`
+								`${i + 1}. ${q.question}${q.about ? ` Sobre: ${JSON.stringify(forAi(m, q.about))}` : ''}`
 						)
 						.join('\n'),
 					name: 'answers',
@@ -239,12 +254,15 @@ export async function planOrder(
 	who: string | null,
 	said: string
 ): Promise<PlannedOrder | { problem: string }> {
-	const [apiKey, settings, people] = await Promise.all([
+	const [apiKey, settings, people, familySources] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
-		agendaPeople(k)
+		agendaPeople(k),
+		listSources(k)
 	]);
 	if (!apiKey) return { problem: 'Sin la clave de OpenRouter de la familia no sé hacer órdenes.' };
+	const sources = familySources.map((x) => x.def);
+	const manifest = withSources(SEILIDE_MANIFEST, sources);
 	let code = '';
 	const got = await askPizca(
 		async (messages) =>
@@ -260,11 +278,12 @@ export async function planOrder(
 			localDay(),
 			localTime(),
 			people.map((p) => p.name),
-			who ? `Quien lo pide es ${who}.` : 'Se pide en un satélite: es para toda la casa.'
+			who ? `Quien lo pide es ${who}.` : 'Se pide en un satélite: es para toda la casa.',
+			manifest
 		),
 		said,
 		2,
-		readCheckedOrder(SEILIDE_MANIFEST)
+		readCheckedOrder(manifest)
 	);
 	if ('problem' in got) {
 		console.warn('[orden] Pizca sin leer', { said, why: got.why });
@@ -274,7 +293,7 @@ export async function planOrder(
 	if (order.whyNot !== undefined) return { problem: order.whyNot || 'Eso no lo sé hacer.' };
 	let plan;
 	try {
-		plan = await runOrder(order, SEILIDE_MANIFEST, hostOf(k, apiKey, userId));
+		plan = await runOrder(order, manifest, hostOf(k, apiKey, userId, sources, manifest));
 	} catch (error) {
 		if (error instanceof RunError) {
 			if (error.kind === 'refused')

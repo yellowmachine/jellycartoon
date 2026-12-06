@@ -1,0 +1,187 @@
+import type { CollectionDecl, FieldType, RecordDecl } from './manifest.ts';
+
+/**
+ * A source of Pizca's (#711): a public address that answers JSON, saved by a family as data, not
+ * code («Reglas → Fuentes»). Its address with holes for what is asked (each only of its kind, so
+ * nothing else can go in it), and which of its fields are read, of what type. An order reads it as
+ * a collection (`proton(app: w.steam_app)`); what comes from it is marked as from outside.
+ */
+
+/** What may fill a hole of the address: digits (an id), one word, or any short text, encoded. */
+export const PARAM_KINDS = ['digits', 'word', 'text'] as const;
+export type ParamKind = (typeof PARAM_KINDS)[number];
+
+export type SourceFieldType = 'text' | 'number' | 'bool' | { oneOf: string[] };
+
+export interface SourceField {
+	/** Where it is in the JSON: «tier», «data.price», «items.0.name». */
+	path: string;
+	type: SourceFieldType;
+	about: string;
+}
+
+export interface SourceDef {
+	/** As an order writes it: «proton». */
+	name: string;
+	/** What it gives, for the AI: «ProtonDB’s rating of a Steam game». */
+	about: string;
+	/** For the family, in Spanish: its name and what it is for («ProtonDB», «Cómo va…»). */
+	label?: string;
+	does?: string;
+	/** Its address: https, with holes `{app}`. */
+	url: string;
+	/** Each hole: for the AI (`about`), for the family (`label`), and what may fill it. */
+	params: Record<string, { about: string; label?: string; kind: ParamKind }>;
+	/** Where its list is in the JSON; none, the whole answer is one. */
+	list?: string;
+	fields: Record<string, SourceField>;
+}
+
+/** Names an order already has: never a source's. */
+const TAKEN = new Set(['events', 'wishes', 'ask', 'notify', 'remind', 'now', 'rule', 'expand']);
+const NAME = /^[a-z][a-z0-9_]{1,30}$/;
+const HOLE = /\{([a-z][a-z0-9_]{0,30})\}/g;
+/** At most this many results from one source: an order's loop ends, and soon. */
+export const SOURCE_MAX = 10;
+
+const kindOk: Record<ParamKind, (v: string) => boolean> = {
+	digits: (v) => /^\d{1,20}$/.test(v),
+	word: (v) => /^[\p{L}\p{N}._-]{1,64}$/u.test(v),
+	text: (v) => v.length > 0 && v.length <= 200
+};
+
+/** The host a source asks, or null if its address is not a plain https one. */
+export function sourceHost(url: string) {
+	try {
+		const u = new URL(url.replace(HOLE, 'x'));
+		if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+		return u.hostname;
+	} catch {
+		return null;
+	}
+}
+
+/** What is wrong with a definition, in Spanish; null if nothing. */
+export function sourceProblem(d: SourceDef): string | null {
+	if (!NAME.test(d.name)) return 'El nombre: minúsculas, números y _, empezando por una letra.';
+	if (TAKEN.has(d.name)) return `«${d.name}» ya es otra cosa de Pizca.`;
+	if (!d.about?.trim() || d.about.length > 300) return 'Falta decir qué da (hasta 300 letras).';
+	if ((d.label?.length ?? 0) > 60 || (d.does?.length ?? 0) > 300)
+		return 'El nombre para la familia, hasta 60 letras; qué hace, hasta 300.';
+	if (!sourceHost(d.url)) return 'La dirección tiene que ser https://, sin usuario ni puerto.';
+	const holes = [...d.url.matchAll(HOLE)].map((m) => m[1]!);
+	const params = Object.keys(d.params ?? {});
+	if (holes.some((h) => !params.includes(h)) || params.some((p) => !holes.includes(p)))
+		return 'Cada hueco {…} de la dirección, con su parámetro, y al revés.';
+	if (/\{[^}]*\}/.test(d.url.replace(HOLE, ''))) return 'Un hueco: {nombre}, en minúsculas.';
+	// Only in the path or the query: never the site's name.
+	if (d.url.split('/').slice(0, 3).join('/').includes('{'))
+		return 'Los huecos no pueden ir en el nombre del sitio.';
+	for (const [p, decl] of Object.entries(d.params))
+		if (!PARAM_KINDS.includes(decl.kind)) return `«${p}»: digits, word o text.`;
+	const fields = Object.entries(d.fields ?? {});
+	if (!fields.length || fields.length > 12) return 'Entre 1 y 12 campos.';
+	for (const [f, decl] of fields) {
+		if (!NAME.test(f)) return `El campo «${f}»: minúsculas, números y _.`;
+		if (!decl.path?.trim()) return `El campo «${f}»: falta dónde está.`;
+		const t = decl.type;
+		if (
+			typeof t === 'object'
+				? !t.oneOf?.length || t.oneOf.some((w) => !NAME.test(w))
+				: !['text', 'number', 'bool'].includes(t)
+		)
+			return `El campo «${f}»: text, number, bool o una lista de palabras.`;
+	}
+	return null;
+}
+
+/** Its address for these arguments, each checked of its kind; or why not. */
+export function sourceUrl(
+	d: SourceDef,
+	args: Record<string, unknown>
+): string | { problem: string } {
+	let problem: string | null = null;
+	const url = d.url.replace(HOLE, (_, p: string) => {
+		const v = args[p];
+		const text = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
+		if (!kindOk[d.params[p]!.kind](text)) problem ??= `«${p}» no vale: ${d.params[p]!.kind}`;
+		return encodeURIComponent(text);
+	});
+	return problem ? { problem } : url;
+}
+
+/** «a.b.0.c» in a JSON value. */
+const at = (v: unknown, path: string) =>
+	path
+		.split('.')
+		.reduce<unknown>(
+			(x, k) => (x && typeof x === 'object' ? (x as Record<string, unknown>)[k] : undefined),
+			v
+		);
+
+/** One result's fields, each of its type; what is not, nil. */
+function fieldsOf(d: SourceDef, item: unknown) {
+	return Object.fromEntries(
+		Object.entries(d.fields).map(([f, decl]) => {
+			const v = at(item, decl.path);
+			const t = decl.type;
+			const got =
+				typeof t === 'object'
+					? typeof v === 'string' && t.oneOf.includes(v.toLowerCase())
+						? v.toLowerCase()
+						: null
+					: t === 'number'
+						? typeof v === 'number' && Number.isFinite(v)
+							? v
+							: typeof v === 'string' && v.trim() && Number.isFinite(Number(v))
+								? Number(v)
+								: null
+						: t === 'bool'
+							? typeof v === 'boolean'
+								? v
+								: null
+							: typeof v === 'string' || typeof v === 'number'
+								? String(v).slice(0, 500)
+								: null;
+			return [f, got];
+		})
+	);
+}
+
+/** Its answer as results: its list's, or the whole one; those with nothing read, left out. */
+export function sourceResults(d: SourceDef, body: unknown) {
+	const items = d.list ? at(body, d.list) : [body];
+	return (Array.isArray(items) ? items : [])
+		.slice(0, SOURCE_MAX)
+		.map((item) => fieldsOf(d, item))
+		.filter((f) => Object.values(f).some((v) => v !== null));
+}
+
+const typeOf = (t: SourceFieldType): FieldType =>
+	typeof t === 'object' ? { k: 'symbol', oneOf: t.oneOf } : { k: t };
+
+/** It as the manifest has it: a record from outside, and a collection that reads it. */
+export function sourceDecls(d: SourceDef): { record: RecordDecl; collection: CollectionDecl } {
+	const host = sourceHost(d.url);
+	return {
+		record: {
+			about: `${d.about}, read from ${host}`,
+			outside: true,
+			fields: Object.fromEntries(
+				Object.entries(d.fields).map(([f, decl]) => [
+					f,
+					// To the AI only as `about:`, as data (run.ts never lets it into a question).
+					{ type: typeOf(decl.type), about: decl.about, nullable: true, toAi: true }
+				])
+			)
+		},
+		collection: {
+			of: d.name,
+			about: `${d.about} (from ${host}): a list, empty if it has none`,
+			args: Object.fromEntries(
+				Object.entries(d.params).map(([p, decl]) => [p, { type: { k: 'text' }, about: decl.about }])
+			),
+			max: SOURCE_MAX
+		}
+	};
+}

@@ -9,7 +9,11 @@ import { addDays, dayName, localDay, localTime } from 'comun/agenda.ts';
 import { askPizca, codeOf, type Message } from '../../src/lib/pizca/ask.ts';
 import { readCheckedOrder } from '../../src/lib/pizca/now.ts';
 import { runOrder, type Host, type Rec } from '../../src/lib/pizca/run.ts';
-import { PIZCA_NOW_SYSTEM, SEILIDE_MANIFEST } from '../../src/lib/pizca-seilide.ts';
+import { PIZCA_NOW_SYSTEM, SEILIDE_MANIFEST, withSources } from '../../src/lib/pizca-seilide.ts';
+import { PROTONDB } from '../../src/lib/pizca-sources.ts';
+
+// The family has ProtonDB among its sources («Reglas → Fuentes»).
+const MANIFEST = withSources(SEILIDE_MANIFEST, [PROTONDB]);
 import { effectSaid } from '../../src/lib/order-said.ts';
 
 const key = process.env.OPENROUTER_API_KEY;
@@ -203,10 +207,16 @@ for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.incl
 		let text = '';
 		const got = await askPizca(
 			async (messages) => (text = await ask(messages)),
-			PIZCA_NOW_SYSTEM(today, localTime(), ['Ana', 'Luis', 'María'], 'Quien lo pide es Ana.'),
+			PIZCA_NOW_SYSTEM(
+				today,
+				localTime(),
+				['Ana', 'Luis', 'María'],
+				'Quien lo pide es Ana.',
+				MANIFEST
+			),
 			c.said,
 			2,
-			readCheckedOrder(SEILIDE_MANIFEST)
+			readCheckedOrder(MANIFEST)
 		);
 		console.log(`— ${c.name}: «${c.said}» (${got.attempts} int.)`);
 		console.log(codeOf(text));
@@ -219,7 +229,7 @@ for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.incl
 			continue;
 		}
 		try {
-			const plan = await runOrder(got.read, SEILIDE_MANIFEST, host);
+			const plan = await runOrder(got.read, MANIFEST, host);
 			for (const e of plan.effects)
 				console.log(
 					`→ ${e.supervised ? '✋ ' : ''}${effectSaid({ ...e, targets: e.targets.map((t) => ({ label: String(t.fields.title) })) })}`

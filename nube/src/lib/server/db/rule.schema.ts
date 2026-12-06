@@ -1,4 +1,14 @@
-import { boolean, index, jsonb, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+	boolean,
+	index,
+	jsonb,
+	pgTable,
+	serial,
+	text,
+	timestamp,
+	unique
+} from 'drizzle-orm/pg-core';
+import type { SourceDef } from '#lib/pizca/source.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import { user } from './auth.schema.ts';
 import { family, familyRows, onlyTheirs } from './family.schema.ts';
@@ -44,5 +54,30 @@ export const rule = pgTable(
 		familyRows('rule_own', t.familyId),
 		// Only theirs, by Postgres too (#682); the house's, everyone's.
 		...onlyTheirs('rule_theirs', t.userId)
+	]
+).enableRLS();
+
+/**
+ * The family's sources for Pizca (#711, «Reglas → Fuentes»): public addresses that answer JSON,
+ * each as data (pizca/source.ts), added by any adult. What orders may read from outside Seilide:
+ * nothing else.
+ */
+export const pizcaSource = pgTable(
+	'pizca_source',
+	{
+		id: serial('id').primaryKey(),
+		familyId: text('family_id')
+			.notNull()
+			.references(() => family.id, { onDelete: 'cascade' }),
+		/** As an order writes it («proton»): one per family. */
+		name: text('name').notNull(),
+		def: jsonb('def').$type<SourceDef>().notNull(),
+		/** Who added it; gone, it stays. */
+		addedBy: text('added_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at').notNull().defaultNow()
+	},
+	(t) => [
+		unique('pizca_source_name').on(t.familyId, t.name),
+		familyRows('pizca_source_own', t.familyId)
 	]
 ).enableRLS();
