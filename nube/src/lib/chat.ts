@@ -93,7 +93,19 @@ export type ChatCard =
 	| WishCard
 	| OrderCard
 	| SourceCard
-	| WebCard;
+	| WebCard
+	| UsedCard;
+
+/**
+ * What an answer looked at (the family's data, the order's sources), said under it in small: what
+ * comes from data and what from the AI's memory. Not a card to act on.
+ */
+export interface UsedCard {
+	kind: 'consultas';
+	items: string[];
+	/** The Pizca of each order that only told something (#711): with no card, its code here. */
+	code?: string[];
+}
 
 export interface ChatMessage {
 	id: number;
