@@ -104,7 +104,8 @@ async function gunzip(bytes: Uint8Array<ArrayBuffer>, max: number) {
 /**
  * A public web address, following its redirects (each checked), up to `maxBytes`. Why not, in
  * Spanish, if it cannot be. `redirects: false` for what carries a secret in its headers: they are
- * sent again on each hop, so another address never gets to see them.
+ * sent again on each hop, so another address never gets to see them. `'sameHost'`: only within the
+ * same site (a family's source, #711: the site they approved, never another).
  */
 export async function fetchPublic(
 	address: string,
@@ -114,7 +115,7 @@ export async function fetchPublic(
 		headers?: HeadersInit;
 		timeoutMs?: number;
 		maxBytes: number;
-		redirects?: boolean;
+		redirects?: boolean | 'sameHost';
 	}
 ) {
 	let url: URL;
@@ -139,7 +140,15 @@ export async function fetchPublic(
 		if (res.status >= 300 && res.status < 400 && location) {
 			if (options.redirects === false) throw new Error('Esa dirección redirige a otra');
 			if (hop >= MAX_REDIRECTS) throw new Error('Demasiadas redirecciones');
-			url = new URL(location, url);
+			const next = new URL(location, url);
+			if (
+				options.redirects === 'sameHost' &&
+				(next.hostname !== url.hostname || next.protocol !== 'https:')
+			)
+				throw new Error(
+					`Lleva a otro sitio: ${next.protocol === 'https:' ? next.hostname : next.href}`
+				);
+			url = next;
 			continue;
 		}
 		if (!res.ok) throw new FetchError(res.status, url.href);

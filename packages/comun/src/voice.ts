@@ -306,6 +306,13 @@ export const MAX_VOICE_STYLE = 500;
  */
 export const SAID_NO_CREDIT = OWN_WORDS.es.noCredit;
 
+/**
+ * Seilide's words for OpenRouter's no credit (nube's ai-block.ts), in the error of any request: a
+ * satellite reading them says its recorded `SAID_NO_CREDIT`, not only a beep.
+ */
+export const OPENROUTER_NO_CREDIT = 'No queda saldo en OpenRouter';
+export const OPENROUTER_SHORT_CREDIT = 'El saldo de OpenRouter no llega para esto';
+
 /** Said when the family's key has expired: as `SAID_NO_CREDIT`, kept recorded by each satellite. */
 export const SAID_KEY_EXPIRED = OWN_WORDS.es.keyExpired;
 

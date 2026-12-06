@@ -129,6 +129,13 @@ const at = (v: unknown, path: string, args: Record<string, unknown>) =>
 			v
 		);
 
+/** A word of a closed list as a symbol: «Very Positive» → `very_positive` (Steam's reviews). */
+export const asWord = (v: string) =>
+	v
+		.trim()
+		.toLowerCase()
+		.replace(/[\s-]+/g, '_');
+
 /** One result's fields, each of its type; what is not, nil. */
 function fieldsOf(d: SourceDef, item: unknown, args: Record<string, unknown>) {
 	return Object.fromEntries(
@@ -137,8 +144,8 @@ function fieldsOf(d: SourceDef, item: unknown, args: Record<string, unknown>) {
 			const t = decl.type;
 			const got =
 				typeof t === 'object'
-					? typeof v === 'string' && t.oneOf.includes(v.toLowerCase())
-						? v.toLowerCase()
+					? typeof v === 'string' && t.oneOf.includes(asWord(v))
+						? asWord(v)
 						: null
 					: t === 'number'
 						? typeof v === 'number' && Number.isFinite(v)

@@ -676,8 +676,9 @@ export function checkOrder(order: Order, m: Manifest) {
 				}
 				return { t: { k: 'bool' }, nullable: false };
 			case 'join':
-				if (item.t.k !== 'text')
-					fail(e.at, '`join` puts texts together: `map { |x| x.title }.join(", ")` first');
+				// As Ruby's: each one as text (a symbol, a number, a day…); a record or a list, not.
+				if (item.t.k === 'record' || item.t.k === 'list' || item.t.k === 'texts')
+					fail(e.at, '`join` puts values together: `map { |x| x.title }.join(", ")` first');
 				if (args.length > 1) fail(e.at, '`join` takes its separator');
 				if (args[0])
 					fits(expr(args[0], inBlock), { k: 'text' }, false, args[0].at, '`join`’s separator');

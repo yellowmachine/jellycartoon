@@ -84,6 +84,18 @@ test('an answer keyed by what was asked (Steam’s): the hole in the path, fille
 	).toContain('hueco');
 });
 
+test('a closed list as the site writes it: «Very Positive» is `very_positive`', () => {
+	const reviews = def({
+		fields: {
+			summary: { path: 'q.desc', type: { oneOf: ['very_positive', 'mixed'] }, about: '' }
+		}
+	});
+	expect(sourceResults(reviews, { q: { desc: 'Very Positive' } })).toEqual([
+		{ summary: 'very_positive' }
+	]);
+	expect(sourceResults(reviews, { q: { desc: 'Mostly Negative' } })).toEqual([]);
+});
+
 test('in the manifest: from outside, its fields to the AI only as data, its params as text', () => {
 	const { record, collection } = sourceDecls(PROTONDB);
 	expect(record.outside).toBe(true);

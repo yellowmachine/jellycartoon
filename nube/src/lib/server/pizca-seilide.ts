@@ -136,20 +136,12 @@ async function readWishes(
 
 /** A family's source (sources/read.ts): its results as records from outside; failing, none. */
 async function readFrom(d: SourceDef, args: Record<string, unknown>): Promise<Rec[]> {
-	try {
-		const results = await readSource(d, args);
-		return results.map((fields, i) => ({ record: d.name, id: `${d.name}:${i}`, fields }));
-	} catch (error) {
-		console.warn('[orden] Fuente sin leer', {
-			source: d.name,
-			why: error instanceof Error ? error.message : error
-		});
-		return [];
-	}
+	const results = await readSource(d, args);
+	return results.map((fields, i) => ({ record: d.name, id: `${d.name}:${i}`, fields }));
 }
 
-/** Each collection read by an order: how many times, and how many came back. */
-type Reads = Map<string, { times: number; results: number }>;
+/** Each collection read by an order: how many times, how many came back, and why not if it failed. */
+type Reads = Map<string, { times: number; results: number; failed?: string }>;
 
 function hostOf(
 	k: Kitchen,
@@ -159,18 +151,34 @@ function hostOf(
 	m: Manifest,
 	reads: Reads = new Map()
 ): Host {
-	const counted = async (collection: string, got: Promise<Rec[]>) => {
-		const results = await got;
+	/**
+	 * A source that fails gives none and the order goes on, but it is said (to the AI, in «Miré»
+	 * and aloud): an empty list is not «nothing there».
+	 */
+	const counted = async (collection: string, got: () => Promise<Rec[]>, outside = false) => {
 		const was = reads.get(collection) ?? { times: 0, results: 0 };
-		reads.set(collection, { times: was.times + 1, results: was.results + results.length });
-		return results;
+		try {
+			const results = await got();
+			reads.set(collection, {
+				...was,
+				times: was.times + 1,
+				results: was.results + results.length
+			});
+			return results;
+		} catch (error) {
+			if (!outside) throw error;
+			const why = error instanceof Error ? error.message : String(error);
+			console.warn('[orden] Fuente sin leer', { source: collection, why });
+			reads.set(collection, { ...was, times: was.times + 1, failed: why });
+			return [];
+		}
 	};
 	return {
 		read: (collection, args) => {
-			if (collection === 'events') return counted(collection, readEvents(k, args));
-			if (collection === 'wishes') return counted(collection, readWishes(k, userId, args));
+			if (collection === 'events') return counted(collection, () => readEvents(k, args));
+			if (collection === 'wishes') return counted(collection, () => readWishes(k, userId, args));
 			const source = sources.find((d) => d.name === collection);
-			return source ? counted(collection, readFrom(source, args)) : Promise.resolve([]);
+			return source ? counted(collection, () => readFrom(source, args), true) : Promise.resolve([]);
 		},
 		askMany: async (questions, as, choices) => {
 			if (!apiKey) throw new Error('sin la clave de OpenRouter de la familia');
@@ -252,8 +260,37 @@ export interface PlannedOrder {
 	alone: SavedEffect[];
 	/** What waits for a yes (`supervised`, or touching more than a few). */
 	offered: SavedEffect[];
-	/** What it read, by name for the family: «Agenda», «ProtonDB (3 juegos)». */
+	/** What it read, by name for the family: «Agenda», «ProtonDB (3 consultas)», «X (no contestó)». */
 	read: string[];
+	/** The sources that did not answer, and why: «Opiniones de Steam no contestó: …». */
+	failed: string[];
+}
+
+/** Why it could not; with what it got to write and read, to see it (Preguntar's «Miré»). */
+export interface OrderProblem {
+	problem: string;
+	code?: string;
+	read?: string[];
+}
+
+/** What an order read, by name for the family. */
+function readSaid(reads: Reads, sources: SourceDef[]) {
+	const label = (name: string) => {
+		const d = sources.find((x) => x.name === name);
+		return d ? (d.label ?? d.name) : name === 'events' ? 'Agenda' : 'Deseos';
+	};
+	return {
+		read: [...reads].map(([name, r]) =>
+			r.failed
+				? `${label(name)} (no contestó)`
+				: sources.some((x) => x.name === name)
+					? `${label(name)} (${r.times} ${r.times === 1 ? 'consulta' : 'consultas'})`
+					: label(name)
+		),
+		failed: [...reads]
+			.filter(([, r]) => r.failed)
+			.map(([name, r]) => `${label(name)} no contestó: ${r.failed}`)
+	};
 }
 
 /**
@@ -265,7 +302,7 @@ export async function planOrder(
 	userId: string | null,
 	who: string | null,
 	said: string
-): Promise<PlannedOrder | { problem: string }> {
+): Promise<PlannedOrder | OrderProblem> {
 	const [apiKey, settings, people, familySources] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
@@ -299,7 +336,10 @@ export async function planOrder(
 	);
 	if ('problem' in got) {
 		console.warn('[orden] Pizca sin leer', { said, why: got.why });
-		return { problem: 'No lo he entendido bien: prueba a decirlo de otra forma.' };
+		return {
+			problem: 'No lo he entendido bien: prueba a decirlo de otra forma.',
+			code: codeOf(code)
+		};
 	}
 	const order = got.read;
 	if (order.whyNot !== undefined) return { problem: order.whyNot || 'Eso no lo sé hacer.' };
@@ -312,6 +352,8 @@ export async function planOrder(
 			if (error.kind === 'refused')
 				console.warn('[orden] Pizca no deja', { said, why: error.message });
 			return {
+				code: codeOf(code),
+				read: readSaid(reads, sources).read,
 				problem:
 					error.kind === 'ai_failed'
 						? 'La IA no ha contestado: prueba otra vez.'
@@ -334,11 +376,7 @@ export async function planOrder(
 		code: codeOf(code),
 		alone: plan.effects.filter((e) => !e.supervised).map(saved),
 		offered: plan.effects.filter((e) => e.supervised).map(saved),
-		read: [...reads].map(([name, r]) => {
-			const source = sources.find((d) => d.name === name);
-			if (!source) return name === 'events' ? 'Agenda' : 'Deseos';
-			return `${source.label ?? source.name} (${r.times} ${r.times === 1 ? 'consulta' : 'consultas'})`;
-		})
+		...readSaid(reads, sources)
 	};
 }
 
@@ -401,7 +439,10 @@ export async function doOrder(
 					`Te lo he dejado en el Buzón para que digas que sí: ${offered.map(effectSaid).join('; ')}.`
 				]
 			: []),
-		...(!done.length && !offered.length && !told.length ? ['No había nada que hacer.'] : [])
+		...planned.failed.map((f) => `${f}.`),
+		...(!done.length && !offered.length && !told.length && !planned.failed.length
+			? ['No había nada que hacer.']
+			: [])
 	];
 	console.info('[orden]', {
 		said,

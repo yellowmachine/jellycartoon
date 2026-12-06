@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { SAID_KEY_EXPIRED, SAID_NO_CREDIT } from '../../packages/comun/src/voice.ts';
+import {
+	OPENROUTER_NO_CREDIT,
+	OPENROUTER_SHORT_CREDIT,
+	SAID_KEY_EXPIRED,
+	SAID_NO_CREDIT
+} from '../../packages/comun/src/voice.ts';
 import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { ServerError, speech } from './server.ts';
 import { beep, play } from './sound.ts';
@@ -134,12 +139,24 @@ export async function sayFallback(which: Fallback) {
  * whether something was done.
  */
 export function fallbackFor(reply: string, actions: number, err: unknown): Fallback {
-	if (reply === SAID_NO_CREDIT || (err instanceof ServerError && err.status === 402))
-		return 'noCredit';
+	if (reply === SAID_NO_CREDIT) return 'noCredit';
+	if (reply === SAID_KEY_EXPIRED) return 'keyExpired';
+	return refusedFallback(err) ?? (actions ? 'noVoice' : 'noVoiceNothingDone');
+}
+
+/**
+ * A request Seilide said no to for the family's AI account (any of them: hearing, answering,
+ * saying): no credit (a 402, or our words in its error, as a 503 when not even what it would cost is
+ * left) or the key expired. Its phrase, not only a beep; null, another no.
+ */
+export function refusedFallback(err: unknown): Fallback | null {
+	if (!(err instanceof ServerError)) return null;
 	if (
-		reply === SAID_KEY_EXPIRED ||
-		(err instanceof ServerError && err.message.includes(SAID_KEY_EXPIRED))
+		err.status === 402 ||
+		err.message.includes(OPENROUTER_NO_CREDIT) ||
+		err.message.includes(OPENROUTER_SHORT_CREDIT)
 	)
-		return 'keyExpired';
-	return actions ? 'noVoice' : 'noVoiceNothingDone';
+		return 'noCredit';
+	if (err.message.includes(SAID_KEY_EXPIRED)) return 'keyExpired';
+	return null;
 }
