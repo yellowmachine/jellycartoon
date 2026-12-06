@@ -203,6 +203,9 @@ notify("Sin hora: #{sin_hora.map { |c| c.title }.join(", ")}")`),
 });
 
 test('checked against the manifest (#711): what does not exist, where, and why', () => {
+	expect(fails('notify(events("x").count)')).toContain(
+		'`events` takes only named values: days:, words:'
+	);
 	expect(fails('x = events()\nx = events()')).toContain('`x` already has a value');
 	expect(fails('if true\n  x = 1\nend\nnotify("#{x}")')).toContain('`x` has no value here');
 	expect(fails('c = events().first\nnotify(c.colour)')).toContain(
@@ -305,6 +308,20 @@ const outsideHost = (answer: boolean | string = true) => {
 	};
 	return h;
 };
+
+test('a collection of one value takes it without its name, as Ruby: `games("Hades")`', async () => {
+	const asked: unknown[] = [];
+	const h: Host = {
+		read: async (c, args) => {
+			asked.push(args);
+			return c === 'games' ? [{ record: 'game', id: 'g1', fields: { name: 'Hades' } }] : [];
+		},
+		askMany: async (qs) => qs.map(() => true)
+	};
+	const plan = await runOrder(outsideOrder('notify(games("Hades").first.name)'), WITH_OUTSIDE, h);
+	expect(asked).toEqual([{ title: 'Hades' }]);
+	expect(plan.effects[0]!.args.text).toBe('Hades');
+});
 
 test('marked by where it comes from (#711): what may not go to the AI never goes in a question', async () => {
 	await expect(

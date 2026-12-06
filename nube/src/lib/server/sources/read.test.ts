@@ -27,6 +27,10 @@ test('a source read (#711): kept an hour; not there, none; not JSON or a bad val
 	expect(await readSource(PROTONDB, { app: '42' }, missing.get)).toEqual([]);
 	const html = getter(() => '<html>');
 	await expect(readSource(PROTONDB, { app: '43' }, html.get)).rejects.toThrow(SourceError);
+	const big = getter(() => {
+		throw new Error('La página es demasiado grande');
+	});
+	await expect(readSource(PROTONDB, { app: '44' }, big.get)).rejects.toThrow('pasa de 256 KB');
 	const never = getter(() => '{}');
 	await expect(readSource(PROTONDB, { app: '1 OR 1' }, never.get)).rejects.toThrow('no vale');
 	expect(never.asked).toEqual([]);

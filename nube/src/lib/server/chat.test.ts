@@ -996,7 +996,17 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 		},
 		{ content: 'Te dejo la tarjeta.', toolCalls: [] }
 	];
-	const [, a] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'avisos a las de médicos');
+	const lines: string[] = [];
+	const [, a] = await chat.askChat(
+		ana,
+		{ id: 'ana', name: 'Ana' },
+		'avisos a las de médicos',
+		null,
+		null,
+		(l) => lines.push(l)
+	);
+	// What it was doing, as it went (chat-progress.ts).
+	expect(lines).toEqual(['Pensando…', 'Preparando la orden…', 'Pensando con lo que ha visto…']);
 	expect(offered.at(-1)).toContain('propose_order');
 	expect(ordersPlanned.at(-1)).toEqual({
 		who: 'Ana',

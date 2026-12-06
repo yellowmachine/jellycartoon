@@ -611,7 +611,18 @@ export function checkOrder(order: Order, m: Manifest) {
 							? `\`${e.name}\` does something: it goes alone on its line, not as a value`
 							: `unknown \`${e.name}\`; what can be read: ${Object.keys(m.collections).join(', ')}`
 					);
-				if (e.args.length) fail(e.at, `\`${e.name}\` takes only named values`);
+				// One that takes a single value, given without its name (`proton(w.steam_app)`): that
+				// one, as Ruby would read a method of one argument. Written into the call, for the run.
+				const only = Object.keys(c.args);
+				if (e.args.length === 1 && only.length === 1 && !Object.keys(e.kw).length) {
+					e.kw = { [only[0]!]: e.args[0]! };
+					e.args = [];
+				}
+				if (e.args.length)
+					fail(
+						e.at,
+						`\`${e.name}\` takes only named values: ${only.map((k) => `${k}:`).join(', ')}`
+					);
 				for (const [k, v] of Object.entries(e.kw)) {
 					const a = c.args[k];
 					if (!a)
