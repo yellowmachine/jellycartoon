@@ -111,6 +111,8 @@ export interface UsedCard {
 	items: string[];
 	/** The Pizca of each order that only told something (#711): with no card, its code here. */
 	code?: string[];
+	/** What the answer cost in the AI, in dollars (OpenRouter's), all its calls together. */
+	cost?: number;
 }
 
 export interface ChatMessage {

@@ -234,6 +234,7 @@ for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.incl
 				console.log(
 					`→ ${e.supervised ? '✋ ' : ''}${effectSaid({ ...e, targets: e.targets.map((t) => ({ label: String(t.fields.title) })) })}`
 				);
+			if (plan.value) console.log(`→ devuelve: «${String(plan.value.v)}»`);
 		} catch (error) {
 			console.log(`✗ al hacerla: ${error instanceof Error ? error.message : error}`);
 		}

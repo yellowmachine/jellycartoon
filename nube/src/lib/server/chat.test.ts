@@ -324,7 +324,8 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 			return {
 				understood: 'contar las citas',
 				code: 'now do end',
-				alone: [{ effect: 'notify', targets: [], args: { text: 'Tienes 2 citas.' } }],
+				answer: { text: 'Tienes 2 citas.', private: false },
+				alone: [],
 				offered: [],
 				read: ['Agenda', 'ProtonDB (2 consultas)'],
 				failed: []
@@ -333,6 +334,7 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 			return {
 				understood: 'las opiniones de Steam',
 				code: 'now do notify("x") end',
+				answer: null,
 				alone: [{ effect: 'notify', targets: [], args: { text: 'Opiniones: ' } }],
 				offered: [],
 				read: ['Deseos', 'Opiniones de Steam (no contestó)'],
@@ -343,6 +345,7 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 		return {
 			understood: 'pon un aviso de una hora antes a las citas de médicos',
 			code: 'now do end',
+			answer: null,
 			alone: [remindEffect],
 			offered: [],
 			read: ['Agenda'],

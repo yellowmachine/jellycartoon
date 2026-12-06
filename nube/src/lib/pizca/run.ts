@@ -95,6 +95,8 @@ export const READS_AT_ONCE = 4;
 
 export async function runOrder(order: Order, m: Manifest, host: Host) {
 	const effects: PlannedEffect[] = [];
+	/** What the order comes to (`return`), with where it came from: for whoever runs it. */
+	let returned: T | null = null;
 	/** The order's reads, through one queue: nested blocks never ask more at once. */
 	const reading = limiter(READS_AT_ONCE);
 	const lookup = (name: string, ctx: Ctx) => {
@@ -272,6 +274,16 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						return T0(x >= y, o);
 				}
 				break;
+			}
+			case 'ifx': {
+				const c = await value(e.cond, ctx);
+				if ((c as unknown) === ASKING) return ASKING as unknown as T;
+				const yes = bool(c.v, 'what the `if` looks at');
+				const branch = yes ? e.then : e.else;
+				const got = branch ? await value(branch, ctx) : T0(null);
+				if ((got as unknown) === ASKING) return ASKING as unknown as T;
+				// Which branch, chosen by its condition: the value carries where that came from too.
+				return T0(got.v, got.o | c.o);
 			}
 			case 'not': {
 				const a = await value(e.a, ctx);
@@ -464,13 +476,17 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				case 'supervised':
 					await run(s.body, env, true, loop, pc);
 					break;
+				case 'return':
+					returned = await value(s.value, at());
+					break;
 				case 'expr':
 					break;
 			}
 		}
 	};
 	await run(order.body, null, false, 0, 0);
-	return { effects: merged(effects) };
+	// Set inside `run`, which TypeScript does not follow.
+	return { effects: merged(effects), value: returned as T | null };
 }
 
 /** At most `n` at once; the rest wait their turn, each going in as another comes out. */
@@ -495,21 +511,23 @@ export function limiter(n: number) {
 function findAsk(e: Expr): (Expr & { k: 'call' }) | null {
 	if (e.k === 'call' && e.name === 'ask') return e;
 	const kids: Expr[] =
-		e.k === 'bin'
-			? [e.a, e.b]
-			: e.k === 'not'
-				? [e.a]
-				: e.k === 'field'
-					? [e.of]
-					: e.k === 'method'
-						? [e.of, ...e.args]
-						: e.k === 'str'
-							? e.parts.filter((p): p is Expr => typeof p !== 'string')
-							: e.k === 'call'
-								? [...e.args, ...Object.values(e.kw)]
-								: e.k === 'list'
-									? e.items
-									: [];
+		e.k === 'ifx'
+			? [e.cond, e.then, ...(e.else ? [e.else] : [])]
+			: e.k === 'bin'
+				? [e.a, e.b]
+				: e.k === 'not'
+					? [e.a]
+					: e.k === 'field'
+						? [e.of]
+						: e.k === 'method'
+							? [e.of, ...e.args]
+							: e.k === 'str'
+								? e.parts.filter((p): p is Expr => typeof p !== 'string')
+								: e.k === 'call'
+									? [...e.args, ...Object.values(e.kw)]
+									: e.k === 'list'
+										? e.items
+										: [];
 	for (const k of kids) {
 		const f = findAsk(k);
 		if (f) return f;
