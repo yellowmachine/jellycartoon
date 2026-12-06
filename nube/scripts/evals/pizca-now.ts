@@ -198,7 +198,11 @@ const CASES = [
 	{
 		name: 'proton luis',
 		said: '¿qué juegos de la lista de deseos de Luis funcionan en la Steam Deck?'
-	}
+	},
+	// Block 1 (#711): sums, order and how many.
+	{ name: 'cuánto', said: '¿cuánto me costarían todos mis deseos de Steam?' },
+	{ name: 'baratos', said: '¿cuáles son mis 2 deseos más baratos?' },
+	{ name: 'próxima', said: '¿cuántos días faltan para la cita del dentista?' }
 ];
 
 for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.includes(o))))

@@ -64,6 +64,18 @@ export function lex(text: string): Tok[] {
 	let line = 1;
 	let start = 0;
 	const at = () => ({ line, col: i - start + 1 });
+	// `x-1` is a subtraction; `-1` after an operator or a bracket, a number.
+	const afterValue = () => {
+		const t = out.at(-1);
+		return (
+			!!t &&
+			(t.t === 'number' ||
+				t.t === 'string' ||
+				(t.t === 'ident' &&
+					!['and', 'or', 'not', 'then', 'return', 'if', 'elsif', 'else', 'do'].includes(t.v)) ||
+				(t.t === 'punct' && (t.v === ')' || t.v === ']')))
+		);
+	};
 	while (i < text.length) {
 		const c = text[i]!;
 		if (c === '\n') {
@@ -105,7 +117,7 @@ export function lex(text: string): Tok[] {
 			if (i >= text.length) throw new PizcaError(pos.line, pos.col, 'unterminated string');
 			i++;
 			out.push({ t: 'string', v: s, ...pos, ...(c === '"' ? { dq: true } : {}) });
-		} else if (/[0-9]/.test(c) || (c === '-' && /[0-9]/.test(text[i + 1] ?? ''))) {
+		} else if (/[0-9]/.test(c) || (c === '-' && /[0-9]/.test(text[i + 1] ?? '') && !afterValue())) {
 			const pos = at();
 			const m = /^-?[0-9]+(\.[0-9]+)?/.exec(text.slice(i))!;
 			i += m[0].length;
@@ -128,7 +140,7 @@ export function lex(text: string): Tok[] {
 		} else if ('=!<>'.includes(c) && text[i + 1] === '=') {
 			out.push({ t: 'punct', v: `${c}=`, ...at() });
 			i += 2;
-		} else if ('()[]{},=<>;.|'.includes(c)) {
+		} else if ('()[]{},=<>;.|+-*/'.includes(c)) {
 			out.push({ t: 'punct', v: c, ...at() });
 			i++;
 		} else {

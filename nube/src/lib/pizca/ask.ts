@@ -22,7 +22,9 @@ export async function askPizca<T = Read>(
 	system: string,
 	said: string,
 	retries = 2,
-	read: (code: string) => T = readRule as unknown as (code: string) => T
+	read: (code: string) => T = readRule as unknown as (code: string) => T,
+	/** Each try the check refused, why (#711): what the AI wrote that Pizca does not have. */
+	refused: (why: string) => void = () => {}
 ): Promise<{ read: T; attempts: number } | { problem: string; why: string; attempts: number }> {
 	const messages: Message[] = [
 		{ role: 'system', content: system },
@@ -36,6 +38,7 @@ export async function askPizca<T = Read>(
 		} catch (e) {
 			if (!(e instanceof PizcaError)) throw e;
 			last = e.message;
+			refused(e.message);
 			messages.push(
 				{ role: 'assistant', content: text },
 				{

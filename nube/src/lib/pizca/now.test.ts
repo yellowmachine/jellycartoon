@@ -592,7 +592,7 @@ test('as Ruby (#711): the last line is the answer, `return` or not; `if` gives a
 		'Hay algo'
 	);
 	// Without `else`, nil: no answer.
-	expect((await got('  if citas.empty? then "Nada" end'))!.v).toBeNull();
+	expect((await got('  if citas.empty? then "Nada" end'))?.v ?? null).toBeNull();
 	// Chosen by what may not go to the AI: the answer may not either, though its texts are fixed.
 	const chosen = await got('  if citas.first.repeats then "Sí" else "No" end');
 	expect(chosen!.v).toBe('Sí');
@@ -610,4 +610,106 @@ test('as Ruby (#711): the last line is the answer, `return` or not; `if` gives a
 	expect(why('  x = if true then "a" else 3 end\n  x')).toContain(
 		'the branches of an `if` give different things'
 	);
+});
+
+test('block 1 (#711): arithmetic, sum/min/max, sort_by, first(n), round; days ± days', async () => {
+	const { SEILIDE_MANIFEST } = await import('#lib/pizca-seilide.ts');
+	const wishes = [
+		{ record: 'wish', id: '1', fields: { title: 'Hades', price: 24.5, bought: false } },
+		{ record: 'wish', id: '2', fields: { title: 'Celeste', price: 4.99, bought: false } },
+		{ record: 'wish', id: '3', fields: { title: 'Balatro', price: 9.75, bought: false } },
+		{ record: 'wish', id: '4', fields: { title: 'Sin precio', price: null, bought: false } }
+	];
+	const host: Host = {
+		read: async (c) =>
+			c === 'wishes'
+				? wishes
+				: [{ record: 'event', id: 'e', fields: { title: 'Dentista', day: '2026-12-30' } }],
+		askMany: async () => []
+	};
+	const got = async (body: string) => {
+		const o = readOrder(
+			`now do\n  w = wishes().select { |x| x.price != nil }\n  c = events(days: 30).first\n${body}\nend`
+		);
+		checkOrder(o, SEILIDE_MANIFEST);
+		return (await runOrder(o, SEILIDE_MANIFEST, host)).value!.v;
+	};
+	expect(await got('  w.sum { |x| x.price }.round(2)')).toBe(39.24);
+	expect(await got('  (w.sum { |x| x.price } / w.count).round(1)')).toBe(13.1);
+	expect(await got('  w.map { |x| x.price }.max')).toBe(24.5);
+	expect(await got('  w.min_by { |x| x.price }.title')).toBe('Celeste');
+	expect(await got('  w.sort_by { |x| x.price }.reverse.first(2).map { |x| x.title }')).toEqual([
+		'Hades',
+		'Balatro'
+	]);
+	expect(await got('  w.map { |x| x.title }.sort.last')).toBe('Hades');
+	expect(await got('  2+3*4-1')).toBe(13);
+	expect(await got('  c.day + 3')).toBe('2027-01-02');
+	expect(await got('  (c.day + 3) - c.day')).toBe(3);
+	expect(await got('  c.day - 30')).toBe('2026-11-30');
+	// A price not known: the sum is not known either.
+	expect(
+		(
+			await runOrder(
+				readOrder('now do\n  wishes().sum { |x| x.price }\nend'),
+				SEILIDE_MANIFEST,
+				host
+			)
+		).value!.v
+	).toBeNull();
+	const why = (body: string) => {
+		try {
+			checkOrder(readOrder(`now do\n  w = wishes()\n${body}\nend`), SEILIDE_MANIFEST);
+		} catch (e) {
+			return (e as Error).message;
+		}
+		return null;
+	};
+	expect(why('  w.sum')).toContain('`sum { |x| x.price }`');
+	expect(why('  w.max')).toContain('`max_by { |x| x.price }`');
+	expect(why('  w.count - "a"')).toContain('cannot `-`');
+	expect(why('  w.sort_by { |x| x.bought }')).toContain('orders by a number');
+});
+
+test('as Ruby (#711): a last `if` whose branches do something and end with the answer; names inside an `if` value', async () => {
+	const { SEILIDE_MANIFEST } = await import('#lib/pizca-seilide.ts');
+	const host: Host = {
+		read: async () => [
+			{
+				record: 'event',
+				id: '1',
+				fields: { title: 'Dentista', time: '10:00', when: 'el martes 8' }
+			}
+		],
+		askMany: async () => []
+	};
+	const run = async (body: string) => {
+		const o = readOrder(`now do\n${body}\nend`);
+		checkOrder(o, SEILIDE_MANIFEST);
+		return runOrder(o, SEILIDE_MANIFEST, host);
+	};
+	const done = await run(`  cita = events(words: ["dentista"]).first
+  if cita == nil
+    "No encuentro ninguna cita del dentista."
+  elsif cita.time == nil
+    "Es de todo el día."
+  else
+    remind(cita, value: :hour_before)
+    "Aviso una hora antes de «#{cita.title}» (#{cita.when})."
+  end`);
+	expect(done.effects.map((e) => e.effect)).toEqual(['remind']);
+	expect(done.value!.v).toBe('Aviso una hora antes de «Dentista» (el martes 8).');
+	const named = await run(`  citas = events(words: ["dentista"])
+  respuesta = if citas.empty?
+    "No hay."
+  else
+    c = citas.first
+    "Es #{c.when}."
+  end
+  respuesta`);
+	expect(named.value!.v).toBe('Es el martes 8.');
+	// Inside an `if` that gives a value, nothing is done.
+	expect(() =>
+		readOrder('now do\n  x = if true\n    notify("a")\n    "b"\n  else\n    "c"\n  end\n  x\nend')
+	).toThrow('only names and its value');
 });

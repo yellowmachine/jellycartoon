@@ -395,7 +395,10 @@ export async function planOrder(
 		),
 		said,
 		2,
-		readCheckedOrder(manifest)
+		readCheckedOrder(manifest),
+		// What the AI reaches for that Pizca lacks (#711): to grow it by what is missed most.
+		// Only the reason, without where («`sum` is not known»), to count them alike.
+		(why) => console.info('[pizca] rechazada', { why: why.replace(/^line \d+, column \d+: /, '') })
 	);
 	if ('problem' in got) {
 		console.warn('[orden] Pizca sin leer', { said, why: got.why });
