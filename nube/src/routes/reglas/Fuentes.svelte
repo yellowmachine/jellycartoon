@@ -51,6 +51,7 @@
 					<p class="mt-1">
 						<span class="font-mono text-amber-300">{s.def.name}</span>: {s.def.about}
 					</p>
+					<p class="mt-1 font-mono break-all text-zinc-400">{s.def.url}</p>
 					<p class="mt-1">
 						Lee: {Object.entries(s.def.fields)
 							.map(([f, d]) => `${f} (${typeSaid(d.type)})`)

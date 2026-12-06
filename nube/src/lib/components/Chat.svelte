@@ -55,6 +55,8 @@
 	let question = $state('');
 	/** What was just sent, shown while the AI answers. */
 	let pending = $state<string | null>(null);
+	/** What it is doing while it answers (chat-progress.ts). */
+	let doing = $state<string | null>(null);
 	let problem = $state<string | null>(null);
 	let confirmClear = $state(false);
 	let bottom: HTMLElement | undefined = $state();
@@ -350,7 +352,8 @@
 					</div>
 				</li>
 				<li class="flex items-center gap-2 text-sm text-zinc-500">
-					<Caracol modo="reptar" class="w-10 text-emerald-500" /> Pensando…
+					<Caracol modo="reptar" class="w-10 text-emerald-500" />
+					{doing ?? 'Pensando…'}
 				</li>
 			{/if}
 		</ol>
@@ -370,10 +373,18 @@
 				const said = String(formData.get('question') ?? '').trim();
 				if (!said || pending) return cancel();
 				pending = said;
+				// What it is doing meanwhile (#711), live: «Leyendo Deseos…», «Consultando ProtonDB…».
+				const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+				formData.set('progress', id);
+				doing = null;
+				const live = new EventSource(`/api/preguntar/progreso?id=${id}`);
+				live.onmessage = (e) => (doing = (JSON.parse(e.data) as { line: string }).line);
 				problem = null;
 				question = '';
 				// Not update(): from another page it would take there (Kit 3).
 				return async ({ result }) => {
+					live.close();
+					doing = null;
 					pending = null;
 					now = Date.now();
 					if (result.type === 'success' && Array.isArray(result.data?.messages)) {

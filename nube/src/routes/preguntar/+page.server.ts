@@ -17,6 +17,7 @@ import {
 	saveRecipeFromCard
 } from '#lib/server/chat.ts';
 import { kitchenOf, toBuy } from '#lib/server/fridge.ts';
+import { endProgress, progressOf } from '#lib/server/chat-progress.ts';
 import { sectionOfPath } from '#lib/nav.ts';
 
 /**
@@ -43,6 +44,8 @@ export const actions: Actions = {
 		const path = String(form.get('path') ?? '').slice(0, 300);
 		const section = sectionOfPath(path.split('?')[0]!);
 		const user = locals.user!;
+		// What it is doing meanwhile, to its page (/api/preguntar/progreso).
+		const progressId = String(form.get('progress') ?? '') || null;
 		try {
 			const k = await kitchenOf(user.id);
 			const messages = await askChat(
@@ -50,12 +53,15 @@ export const actions: Actions = {
 				{ id: user.id, name: user.name },
 				question,
 				section && section.path !== '/preguntar' ? section.label : null,
-				path
+				path,
+				progressOf(user.id, progressId)
 			);
 			return { messages };
 		} catch (err) {
 			if (err instanceof ChatError) return fail(503, { question, message: err.message });
 			throw err;
+		} finally {
+			endProgress(user.id, progressId);
 		}
 	},
 	/** The ticked items of a shopping card, onto the family's list. */

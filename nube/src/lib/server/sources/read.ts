@@ -45,7 +45,13 @@ export async function readSource(
 			kept.set(url, { at: Date.now(), results: [] });
 			return [];
 		}
-		throw new SourceError(error instanceof Error ? error.message : String(error));
+		const why = error instanceof Error ? error.message : String(error);
+		// Said so it can be fixed: a summary's address, not the whole page (Steam's reviews, #711).
+		throw new SourceError(
+			why === 'La página es demasiado grande'
+				? `La respuesta pasa de ${MAX_BYTES / 1024} KB: hace falta una dirección que dé solo el resumen`
+				: why
+		);
 	}
 	let json: unknown;
 	try {

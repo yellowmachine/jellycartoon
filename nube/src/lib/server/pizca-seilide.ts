@@ -13,6 +13,7 @@ import { readSource } from '#lib/server/sources/read.ts';
 import { listSources } from '#lib/server/sources/store.ts';
 import type { SourceDef } from '#lib/pizca/source.ts';
 import type { Manifest } from '#lib/pizca/manifest.ts';
+import type { Progress } from '#lib/server/chat-progress.ts';
 import { listWishes } from '#lib/server/wishes.ts';
 import { steamApp } from '#lib/wishes.ts';
 import type { OrderProposal } from '#lib/server/inbox-store.ts';
@@ -149,7 +150,8 @@ function hostOf(
 	userId: string | null,
 	sources: SourceDef[],
 	m: Manifest,
-	reads: Reads = new Map()
+	reads: Reads = new Map(),
+	progress: Progress = () => {}
 ): Host {
 	/**
 	 * A source that fails gives none and the order goes on, but it is said (to the AI, in «Miré»
@@ -157,6 +159,10 @@ function hostOf(
 	 */
 	const counted = async (collection: string, got: () => Promise<Rec[]>, outside = false) => {
 		const was = reads.get(collection) ?? { times: 0, results: 0 };
+		if (outside) {
+			const d = sources.find((x) => x.name === collection);
+			progress(`Consultando ${d?.label ?? collection} (${was.times + 1})…`);
+		}
 		try {
 			const results = await got();
 			reads.set(collection, {
@@ -182,6 +188,9 @@ function hostOf(
 		},
 		askMany: async (questions, as, choices) => {
 			if (!apiKey) throw new Error('sin la clave de OpenRouter de la familia');
+			progress(
+				`Preguntando a la IA por ${questions.length === 1 ? 'una cosa' : `${questions.length} cosas`}…`
+			);
 			const got = await inBackground(() =>
 				completeJson<{ answers: (boolean | number | string)[] }>({
 					apiKey,
@@ -301,7 +310,9 @@ export async function planOrder(
 	k: Kitchen,
 	userId: string | null,
 	who: string | null,
-	said: string
+	said: string,
+	/** What it is doing, to whoever waits (Preguntar's progress, chat-progress.ts). */
+	progress: Progress = () => {}
 ): Promise<PlannedOrder | OrderProblem> {
 	const [apiKey, settings, people, familySources] = await Promise.all([
 		openRouterKey(k),
@@ -313,6 +324,7 @@ export async function planOrder(
 	const sources = familySources.map((x) => x.def);
 	const manifest = withSources(SEILIDE_MANIFEST, sources);
 	let code = '';
+	progress('Escribiendo la orden en Pizca…');
 	const got = await askPizca(
 		async (messages) =>
 			(code = await completeText({
@@ -346,7 +358,11 @@ export async function planOrder(
 	let plan;
 	const reads: Reads = new Map();
 	try {
-		plan = await runOrder(order, manifest, hostOf(k, apiKey, userId, sources, manifest, reads));
+		plan = await runOrder(
+			order,
+			manifest,
+			hostOf(k, apiKey, userId, sources, manifest, reads, progress)
+		);
 	} catch (error) {
 		if (error instanceof RunError) {
 			if (error.kind === 'refused')

@@ -69,6 +69,7 @@ import {
 } from '#lib/pizca/source.ts';
 import { readSource, SourceError } from '#lib/server/sources/read.ts';
 import { addSource, listSources } from '#lib/server/sources/store.ts';
+import type { Progress } from '#lib/server/chat-progress.ts';
 import {
 	changeLine,
 	planLine,
@@ -457,11 +458,12 @@ async function proposeOrder(
 	k: Kitchen,
 	userId: string,
 	name: string | null,
-	args: Record<string, unknown>
+	args: Record<string, unknown>,
+	progress?: Progress
 ): Promise<{ result: string; card?: ChatCard; used?: string[]; code?: string }> {
 	const said = typeof args.text === 'string' ? args.text.trim().slice(0, 500) : '';
 	if (!said) return { result: 'Falta qué hacer.' };
-	const planned = await planOrder(k, userId, name, said);
+	const planned = await planOrder(k, userId, name, said, progress);
 	if ('problem' in planned)
 		return { result: `No se puede: ${planned.problem}`, used: planned.read, code: planned.code };
 	const used = planned.read;
@@ -502,7 +504,7 @@ async function proposeOrder(
 /** A site to read one by one in orders (#711): only suggested, as a card to try and add. */
 const SUGGEST_SOURCE = fn(
 	'suggest_source',
-	'Propone a la familia una fuente de fuera para las órdenes: una API pública, sin clave, que contesta JSON, con una dirección con huecos {así} para lo que se pregunta. No la añade: enseña una tarjeta para probarla y añadirla. Solo una que conozcas bien, con la forma de su respuesta.',
+	'Propone a la familia una fuente de fuera para las órdenes: una API pública, sin clave, que contesta JSON, con una dirección con huecos {así} para lo que se pregunta. No la añade: enseña una tarjeta para probarla y añadirla. Solo una que conozcas bien, con la forma de su respuesta. La respuesta no puede pasar de 256 KB: usa la dirección del resumen, o la que deja pedir menos resultados o sin textos largos (por ejemplo, las opiniones de Steam: appreviews/{app}?json=1&language=all&num_per_page=0, que da solo query_summary).',
 	{
 		name: {
 			type: 'string',
@@ -678,7 +680,8 @@ async function runTool(
 	/** Who asks, by name: to understand an errand (#557). */
 	name: string | null = null,
 	/** The page beside the panel, for what builds on it (Energía → Simulación). */
-	path: string | null = null
+	path: string | null = null,
+	progress?: Progress
 ): Promise<{ result: string; card?: ChatCard; used?: string[]; code?: string }> {
 	const args = parseArgs(call);
 	// The sections' reads (#504): what the person may see of them.
@@ -778,7 +781,7 @@ async function runTool(
 		case 'propose_wish':
 			return proposeWish(k, userId, args);
 		case 'propose_order':
-			return proposeOrder(k, userId, name, args);
+			return proposeOrder(k, userId, name, args, progress);
 		case 'suggest_source':
 			return suggestSource(k, args);
 		case 'read_recipe': {
@@ -798,6 +801,34 @@ async function runTool(
 export class ChatError extends Error {}
 
 /** The AI and its tools, round after round, until it answers: what it said and the cards it made. */
+/** Each section as said in a sentence: «Leyendo la Agenda…». */
+const WITH_ARTICLE: Record<string, string> = {
+	Agenda: 'la Agenda',
+	Gastos: 'los Gastos',
+	Notas: 'las Notas',
+	Memoria: 'la Memoria',
+	Reglas: 'las Reglas',
+	Encargos: 'los Encargos',
+	Viajes: 'los Viajes',
+	'El tiempo': 'el tiempo',
+	Enchufes: 'los Enchufes',
+	Temperatura: 'la temperatura',
+	'Previsión de energía': 'la previsión de energía',
+	'Gasto en IA': 'el gasto en IA',
+	Deseos: 'los Deseos',
+	Recetario: 'el Recetario'
+};
+
+/** What a tool is doing, said while it waits: «Leyendo los Deseos…». */
+function doingSaid(tool: string) {
+	if (USED[tool]) return `Leyendo ${WITH_ARTICLE[USED[tool]] ?? USED[tool]}…`;
+	if (tool === WEB_TOOL) return 'Buscando en internet…';
+	if (tool === 'propose_order') return 'Preparando la orden…';
+	if (tool === 'suggest_source') return 'Escribiendo una fuente…';
+	if (tool === 'make_report') return 'Haciendo el informe…';
+	return 'Preparando una tarjeta…';
+}
+
 /**
  * A card into the answer's; the same search again (the AI retries one that found nothing) is one
  * card: the one with what was found.
@@ -850,8 +881,11 @@ async function rounds(
 		path?: string | null;
 		/** A search on the internet, if it may (only if the tool is offered). */
 		search?: (query: string) => Promise<{ text: string; sources: WebSource[] }>;
+		/** What it is doing, to whoever waits (chat-progress.ts). */
+		progress?: Progress;
 	}
 ) {
+	const progress = o.progress ?? (() => {});
 	const cards: ChatCard[] = [];
 	const used = new Set<string>();
 	const codes: string[] = [];
@@ -883,6 +917,7 @@ async function rounds(
 	const offered = new Set(o.tools.map((t) => t.function.name));
 	try {
 		for (let round = 0; round < MAX_ROUNDS; round++) {
+			progress(round ? 'Pensando con lo que ha visto…' : 'Pensando…');
 			const answer = await chatWithTools({
 				apiKey: o.apiKey,
 				label: o.label,
@@ -896,11 +931,12 @@ async function rounds(
 			if (!answer.toolCalls.length) break;
 			messages.push({ role: 'assistant', content: answer.content, tool_calls: answer.toolCalls });
 			for (const call of answer.toolCalls) {
+				progress(doingSaid(call.function.name));
 				const ran: { result: string; card?: ChatCard; used?: string[]; code?: string } =
 					offered.has(call.function.name)
 						? call.function.name === WEB_TOOL
 							? await searched(call)
-							: await runTool(k, userId, call, o.name ?? null, o.path ?? null)
+							: await runTool(k, userId, call, o.name ?? null, o.path ?? null, progress)
 						: { result: `No hay ninguna herramienta «${call.function.name}».` };
 				if (ran.card) addCard(cards, ran.card);
 				const label = USED[call.function.name];
@@ -1091,7 +1127,9 @@ export async function askChat(
 	/** The section's name, when asked from the panel beside it (#504). */
 	section: string | null = null,
 	/** The page beside the panel (its path and query), to tell what is open on it (chat-opened.ts). */
-	path: string | null = null
+	path: string | null = null,
+	/** What it is doing, to the page waiting (chat-progress.ts). */
+	progress?: Progress
 ): Promise<ChatMessage[]> {
 	const said = question.trim().slice(0, MAX_CHAT_QUESTION);
 	if (!said) throw new ChatError('Escribe algo');
@@ -1137,6 +1175,7 @@ export async function askChat(
 		label: 'Preguntar',
 		name: who.name,
 		path: section ? path : null,
+		progress,
 		model: settings.conversationModel,
 		search: (query) => searchWebForChat(apiKey, settings, query),
 		tools: [
