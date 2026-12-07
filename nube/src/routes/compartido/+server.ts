@@ -6,8 +6,9 @@ import { orsFor } from '#lib/server/road/ors.ts';
 import { ownPath } from '#lib/own-link.ts';
 
 /**
- * Where «Compartir → Nube» lands (the manifest's share_target): a place from a map goes to
- * Carretera, with its route at once (jellycartoon's, #78); another link, to the question of what to
+ * Where «Compartir → Nube» lands (the manifest's share_target): a place from a map goes to the
+ * question of going there now (Carretera, jellycartoon's #78) or keeping it in Viajes → Sitios
+ * (/compartido/sitio); another link, to the question of what to
  * do with it (/compartido/enlace: a wish, #586, or a recipe); a link of Seilide itself (an invitation to link families, #464), to
  * its page; a file, through the service worker, to Gastos. From Android the
  * shared address comes inside `text`, not in `url`.
@@ -24,34 +25,41 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	const own = shared ? ownPath(shared, url.origin) : null;
 	// Not `/compartido` itself, which would come back here.
 	if (own && !own.startsWith('/compartido')) redirect(303, own);
-	if (isMapShare(text)) redirect(303, await toRoad(text, locals.user!.id));
+	if (isMapShare(text)) redirect(303, await toPlace(text, locals.user!.id));
 	if (!shared) redirect(303, '/');
 	// Another link: what to do with it, a product's or a recipe's (#586).
 	redirect(303, `/compartido/enlace?${new URLSearchParams({ url: shared, texto: text })}`);
 };
 
 /**
- * A place shared from a map: its route; with only its name and address (Google's phone app),
- * searched as written, then the address alone; not found, in Carretera's box to search by hand.
+ * A place shared from a map, to choose what to do with it: where it is; with only its name and
+ * address (Google's phone app), searched as written, then the address alone; not found, its name
+ * to search by hand.
  */
-async function toRoad(text: string, userId: string) {
+async function toPlace(text: string, userId: string) {
 	const place = await sharedPlace(text);
 	const name = place?.name ?? 'Sitio compartido';
-	if (place?.at) return destination(place.at, name);
 	const search = place?.search;
+	const address = search?.split(',').slice(1).join(',').trim() || null;
+	const found = (at: [number, number]) =>
+		chooser({
+			nombre: name,
+			destino: `${at[0]},${at[1]}`,
+			...(address ? { direccion: address } : {})
+		});
+	if (place?.at) return found(place.at);
 	if (search) {
 		const { searchPlaces } = orsFor(await kitchenOf(userId));
-		const address = search.split(',').slice(1).join(',').trim();
-		for (const q of [search, address].filter(Boolean)) {
-			const [found] = await searchPlaces(q, null).catch(() => []);
-			if (found) return destination(found.at, name);
+		for (const q of [search, address].filter(Boolean) as string[]) {
+			const [hit] = await searchPlaces(q, null).catch(() => []);
+			if (hit) return found(hit.at);
 		}
 	}
-	return `/carretera?${new URLSearchParams({ buscar: place?.name ?? search ?? text })}`;
+	return chooser({ nombre: name, buscar: place?.name ?? search ?? text });
 }
 
-const destination = ([lon, lat]: [number, number], name: string) =>
-	`/carretera?${new URLSearchParams({ destino: `${lon},${lat}`, nombre: name })}`;
+const chooser = (params: Record<string, string>) =>
+	`/compartido/sitio?${new URLSearchParams(params)}`;
 
 /**
  * The share_target is a POST, for files; the service worker takes it. Without one yet (the app
