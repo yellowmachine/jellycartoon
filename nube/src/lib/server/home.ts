@@ -2,6 +2,7 @@ import { addDays, dayEvents, localDay, type Occurrence } from 'comun/agenda.ts';
 import { ringsToday } from 'comun/alarms.ts';
 import {
 	placeName,
+	type Place,
 	weatherGlance,
 	weatherWeek,
 	type WeatherGlance,
@@ -51,8 +52,12 @@ const weeks = new Map<string, { at: number; week: Promise<WeatherWeek | null> }>
  * The next 7 days hour by hour where the family lives (/tiempo), kept as the home page's; `place`
  * null without «Dónde vivís», `week` null if Open-Meteo fails.
  */
-export async function weekWeather(k: Kitchen) {
-	const place = await familyPlace(k);
+export async function weekWeather(
+	k: Kitchen,
+	/** Another place than home (/tiempo, for a trip): its point and name. */
+	elsewhere: { lat: number; lon: number; name: string } | null = null
+) {
+	const place = elsewhere ?? (await familyPlace(k));
 	if (!place) return { place: null, week: null };
 	const key = `${place.lat.toFixed(2)},${place.lon.toFixed(2)}`;
 	let kept = weeks.get(key);
@@ -65,7 +70,10 @@ export async function weekWeather(k: Kitchen) {
 		kept = { at: Date.now(), week };
 		weeks.set(key, kept);
 	}
-	return { place: place.name || placeName(place), week: await kept.week };
+	return {
+		place: elsewhere ? elsewhere.name : place.name || placeName(place as Place),
+		week: await kept.week
+	};
 }
 
 export async function homeOf(k: Kitchen, userId: string, admin: boolean) {

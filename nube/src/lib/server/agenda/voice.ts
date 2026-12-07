@@ -30,7 +30,14 @@ import {
 	stopAlarm,
 	unskipAlarm
 } from '#lib/server/alarms/alarms.ts';
-import { addEvent, dayForVoice, personByName, personOf } from './agenda.ts';
+import {
+	addEvent,
+	addEventNote,
+	dayForVoice,
+	endedToAsk,
+	personByName,
+	personOf
+} from './agenda.ts';
 
 /**
  * What the house's voice does with the agenda and the alarms (jellycartoon's command.ts, #200 and
@@ -89,6 +96,46 @@ export async function agendaByVoice(k: Kitchen, args: Args, kid: string | null) 
 	);
 	const found = lines.filter(Boolean);
 	return found.length ? found.join('\n') : 'Nada apuntado esos días.';
+}
+
+/**
+ * «Ya he vuelto» (#734): today's that are over and not asked about yet, each with its number for
+ * `note_on_event`. From a satellite (`satellite`), everyone's; else, of who speaks.
+ */
+export async function daySoFarByVoice(k: Kitchen, satellite: boolean) {
+	const me = satellite || !k.userId ? null : await personOf(k, k.userId);
+	const ended = await endedToAsk(k, me ? Number(me) : null);
+	if (!ended.length) return 'Nada de la agenda de hoy por lo que preguntar: saluda y ya.';
+	const lines = ended.map((e) => {
+		const when = e.startTime
+			? e.endTime
+				? `${e.startTime}–${e.endTime}`
+				: `a las ${e.startTime}`
+			: e.endTime
+				? `hasta las ${e.endTime}`
+				: '';
+		return `[${e.eventId}] ${e.title}${when ? `, ${when}` : ''}${e.who ? ` (${e.who})` : ''}`;
+	});
+	const people = new Set(ended.map((e) => e.who).filter(Boolean));
+	const who = satellite
+		? people.size > 1
+			? ' No sabes quién ha vuelto y son de varias personas: pregunta primero quién es.'
+			: people.size === 1
+				? ` Pregunta con su nombre (${[...people][0]}): si no es, lo dirá.`
+				: ''
+		: '';
+	return `Hoy ya ha pasado (no se te volverá a dar):\n${lines.join('\n')}\nPregunta qué tal por lo que más importe, en una frase.${who}`;
+}
+
+/** «Sí, apunta que me ha mandado análisis» (#734), in that event's notes. */
+export async function noteOnEventByVoice(k: Kitchen, args: Args) {
+	const id = Number(args.event);
+	const text = typeof args.text === 'string' ? args.text.trim() : '';
+	if (!Number.isInteger(id) || !text) return 'Falta el número de la cita o lo que se apunta.';
+	const done = await addEventNote(k, id, text);
+	if (!done) return 'No está esa cita en la agenda.';
+	if (done.full) return `Las notas de «${done.title}» están llenas: no se ha apuntado.`;
+	return `Apuntado en las notas de «${done.title}», en la agenda: «${text}».`;
 }
 
 /**

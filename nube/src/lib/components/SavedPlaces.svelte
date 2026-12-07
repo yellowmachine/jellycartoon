@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { replaceState } from '$app/navigation';
 	import PlacesMap from '#lib/components/PlacesMap.svelte';
 	import PointFinder from '#lib/components/PointFinder.svelte';
 	import { distanceText, type LngLat } from 'comun/road.ts';
@@ -19,7 +21,8 @@
 		places,
 		routes,
 		map,
-		problems
+		problems,
+		start = null
 	}: {
 		places: SavedPlace[];
 		routes: SavedRoute[];
@@ -27,12 +30,14 @@
 		map: boolean;
 		/** Why the last one was not kept, from the server. */
 		problems: { place?: string; route?: string } | null;
+		/** A place shared from a map, to keep (/compartido/sitio): the form open with it. */
+		start?: { name: string; at: LngLat | null; address: string | null } | null;
 	} = $props();
 
 	type PlaceDraft = { id: number | null; name: string; at: LngLat | null; address: string | null };
 	type RouteDraft = { id: number | null; name: string; stops: RouteStop[]; line: LngLat[] | null };
 
-	let place = $state<PlaceDraft | null>(null);
+	let place = $state<PlaceDraft | null>(untrack(() => (start ? { id: null, ...start } : null)));
 	let route = $state<RouteDraft | null>(null);
 	let busy = $state(false);
 	/** Asked twice, without a dialog: «Borrar» and then «Sí, borrar». */
@@ -61,6 +66,8 @@
 			if (result.type === 'success') {
 				place = null;
 				route = null;
+				// Kept: out of the address, so a reload does not open it again.
+				if (location.search.includes('sitio=nuevo')) replaceState(location.pathname, {});
 			}
 			await update({ reset: false });
 		};
@@ -101,7 +108,7 @@
 					]
 				: places.map((p) => ({ at: p.at, label: p.name }))
 	);
-	let focus = $state<LngLat | null>(null);
+	let focus = $state<LngLat | null>(untrack(() => start?.at ?? null));
 
 	function picked(at: LngLat) {
 		if (place) {
@@ -113,7 +120,7 @@
 	let chosenPlace = $state('');
 </script>
 
-<section class="mb-10">
+<section class="mb-10 scroll-mt-20" id="sitios">
 	<div class="mb-3 flex flex-wrap items-center gap-3">
 		<h2 class="mr-auto text-xl font-semibold">Mis sitios y rutas</h2>
 		<button

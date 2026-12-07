@@ -20,7 +20,9 @@ import {
 	daysBetween,
 	dayEvents,
 	fromRrule,
+	isOver,
 	localDay,
+	MAX_NOTES,
 	localTime,
 	toRrule,
 	type AgendaEvent,
@@ -194,6 +196,7 @@ const cols = {
 	doneDays: calendarEvent.doneDays,
 	remind: calendarEvent.remind,
 	remindedDay: calendarEvent.remindedDay,
+	askedDay: calendarEvent.askedDay,
 	userId: calendarEvent.userId,
 	createdAt: calendarEvent.createdAt
 };
@@ -568,6 +571,98 @@ export async function dayForVoice(k: Kitchen, day: string, personId: number | nu
 		const time = o.day === day && o.startTime ? `${o.startTime} ` : '';
 		return `${time}${o.title}${who ? ` (${who})` : ''}`;
 	});
+}
+
+/** Minutes of `HH:MM`. */
+const minutesOf = (time: string) => {
+	const [h, m] = time.split(':').map(Number);
+	return h! * 60 + m!;
+};
+
+/** How far back coming home asks (#734): what ended before then is let be. */
+export const ASK_BACK_HOURS = 8;
+
+export interface EndedToAsk {
+	eventId: number;
+	title: string;
+	startTime: string | null;
+	endTime: string | null;
+	/** For whom, as said: «Lucía y Pablo»; empty, no one said. */
+	who: string;
+}
+
+/**
+ * Coming home (#734, `day_so_far`): today's that are over (isOver: at their end, or an hour after
+ * they start), ended in the last ASK_BACK_HOURS and never yesterday, and not asked about yet; taken
+ * as asked as they are given, once, whatever the answer. With `personId`, theirs and those for no
+ * one in particular; from a satellite (null), everyone's.
+ */
+export async function endedToAsk(k: Kitchen, personId: number | null, now = new Date()) {
+	const day = localDay(now);
+	const at = localTime(now);
+	const since = minutesOf(at) - ASK_BACK_HOURS * 60;
+	const [{ occurrences }, people] = await Promise.all([
+		agendaBetween(k, day, day),
+		agendaPeople(k)
+	]);
+	const ended = dayEvents(occurrences, day).filter((o) => {
+		if (!isOver(o, day, at)) return false;
+		const end = o.endTime ? minutesOf(o.endTime) : minutesOf(o.startTime!) + 60;
+		if (end < since) return false;
+		return !personId || !o.people.length || o.people.includes(String(personId));
+	});
+	if (!ended.length) return [];
+	// Claimed first: asked once, though two orders come at the same time.
+	const claimed = await k.run((tx) =>
+		tx
+			.update(calendarEvent)
+			.set({ askedDay: day })
+			.where(
+				and(
+					inArray(
+						calendarEvent.id,
+						ended.map((o) => o.eventId)
+					),
+					or(isNull(calendarEvent.askedDay), lt(calendarEvent.askedDay, day))
+				)
+			)
+			.returning({ id: calendarEvent.id })
+	);
+	const ids = new Set(claimed.map((c) => c.id));
+	return ended
+		.filter((o) => ids.has(o.eventId))
+		.map((o): EndedToAsk => ({
+			eventId: o.eventId,
+			title: o.title,
+			startTime: o.day === day ? o.startTime : null,
+			endTime: o.endTime,
+			who: names(people, o.people)
+		}));
+}
+
+/**
+ * «Apúntalo» after telling how it went (#734): `text` added to the event's notes, with the day if
+ * it repeats. Its title; null if it is not there or its notes would be too long.
+ */
+export async function addEventNote(k: Kitchen, id: number, text: string, now = new Date()) {
+	const done = await k.run(async (tx) => {
+		const [row] = await tx
+			.select({
+				title: calendarEvent.title,
+				notes: calendarEvent.notes,
+				repeat: calendarEvent.repeat
+			})
+			.from(calendarEvent)
+			.where(eq(calendarEvent.id, id));
+		if (!row) return null;
+		const line = row.repeat ? `${dayName(localDay(now), true)}: ${text}` : text;
+		const notes = row.notes ? `${row.notes}\n${line}` : line;
+		if (notes.length > MAX_NOTES) return { title: row.title, full: true };
+		await tx.update(calendarEvent).set({ notes }).where(eq(calendarEvent.id, id));
+		return { title: row.title, full: false };
+	});
+	if (done && !done.full) changed(k.familyId);
+	return done;
 }
 
 const fold = (s: string) =>

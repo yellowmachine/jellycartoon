@@ -4,6 +4,8 @@
 	import PlannedTrips from '#lib/components/PlannedTrips.svelte';
 	import RouteMaps from '#lib/components/RouteMaps.svelte';
 	import SavedPlaces from '#lib/components/SavedPlaces.svelte';
+	import { page } from '$app/state';
+	import { placeDraftOf } from '#lib/shared-place.ts';
 	import SendLocation from '#lib/components/SendLocation.svelte';
 	import { section } from '#lib/styles.ts';
 	import ViajesTabs from '#lib/components/ViajesTabs.svelte';
@@ -60,7 +62,13 @@
 	problems={form && ('trip' in form || 'leg' in form) ? form : null}
 />
 
-<SavedPlaces places={data.places} routes={data.routes} map={data.map} problems={form ?? null} />
+<SavedPlaces
+	places={data.places}
+	routes={data.routes}
+	map={data.map}
+	problems={form ?? null}
+	start={placeDraftOf(page.url.searchParams)}
+/>
 
 {#if data.routeMaps.map}
 	<RouteMaps

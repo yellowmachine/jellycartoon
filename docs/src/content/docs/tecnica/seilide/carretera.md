@@ -71,8 +71,10 @@ pone cada familia en Ajustes → Familia → «Rutas (openrouteservice)», y no 
 gratuito permite unas 2.000 rutas y 1.000 búsquedas al día.
 
 Lo que no encuentra, desde Google Maps: con la app instalada (Chrome → «Instalar» o «Añadir a
-pantalla de inicio»), en Google Maps el sitio → Compartir → Seilide abre el modo carretera con
-la ruta a ese sitio (desde JellyCartoon, también: lo manda aquí). Su enlace corto se sigue en el servidor (solo hacia direcciones de Google); si
+pantalla de inicio»), en Google Maps el sitio → Compartir → Seilide pregunta qué hacer con él
+(`/compartido/sitio`): **Ir ahora**, el modo carretera con la ruta a ese sitio, o **Guardar en
+Sitios**, Viajes → Mis sitios con el nombre y el punto puestos (`?sitio=nuevo`). La última elegida
+en ese aparato sale la primera y resaltada (desde JellyCartoon, también: lo manda aquí). Su enlace corto se sigue en el servidor (solo hacia direcciones de Google); si
 no trae coordenadas, como pasa al compartir desde la app de Google Maps, se busca su nombre y su
 dirección. Lo que no es de un mapa, compartido igual, va a Recetas, en Seilide.
 
