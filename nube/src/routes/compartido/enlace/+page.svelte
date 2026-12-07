@@ -16,6 +16,7 @@
 	import { page } from '$app/state';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { looksLikeLightOffer } from '#lib/shared-link.ts';
+	import { countryName, flagOf } from '#lib/tracking.ts';
 	import { field, primary, secondary, select } from '#lib/styles.ts';
 	import Espera from '#lib/components/Espera.svelte';
 	import type { WishAnalysis } from '#lib/server/wish-analysis.ts';
@@ -136,6 +137,8 @@
 
 	/** When it comes: by hand, or read by the AI from the page's text. */
 	let expected = $state('');
+	/** Where it comes from, read by the AI with the day (an ISO code); else by the number, on saving. */
+	let origin = $state<string | null>(null);
 	let readingDay = $state(false);
 	let dayRead = $state<string | null>(null);
 	const readDay: SubmitFunction = () => {
@@ -151,10 +154,13 @@
 				return;
 			}
 			const day = result.data?.delivery as string | null;
+			const from = (result.data?.country as string | null) ?? null;
 			if (day) expected = day;
+			if (from) origin = from;
+			const where = from ? ` Se envía desde ${countryName(from)} ${flagOf(from)}.` : '';
 			dayRead = day
-				? 'Leída por la IA: compruébala antes de guardar.'
-				: 'La página no dice cuándo llega.';
+				? `Leída por la IA: compruébala antes de guardar.${where}`
+				: `La página no dice cuándo llega.${where}`;
 		};
 	};
 
@@ -422,6 +428,7 @@
 				<label class="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
 					Llega el
 					<input type="date" name="llega" bind:value={expected} class="{field} py-1 text-sm" />
+					{#if origin}<input type="hidden" name="origen" value={origin} />{/if}
 					<span class="text-xs">(si lo dice)</span>
 				</label>
 				<div>

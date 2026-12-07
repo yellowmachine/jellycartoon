@@ -14,7 +14,7 @@ import { readTariffOfferText } from '#lib/server/expenses/receipt.ts';
 import { offerFieldsFromAnswer } from '#lib/server/energy/offer-parse.ts';
 import { OPEN_COOKIE } from '#lib/server/energy/simulation-view.ts';
 import { addOffer } from '#lib/simulation-offers.ts';
-import { carrierOf, trackingFrom } from '#lib/tracking.ts';
+import { carrierOf, countryCode, originOfTracking, trackingFrom } from '#lib/tracking.ts';
 import {
 	addDirectPurchase,
 	addWish,
@@ -169,7 +169,7 @@ export const actions: Actions = {
 			return fail(400, { message: 'No ha llegado el texto de la página' });
 		const read = await readDeliveryDay(await kitchenOf(userId), text, today());
 		if ('problem' in read) return fail(503, { message: read.problem });
-		return { delivery: read.day };
+		return { delivery: read.day, country: read.country };
 	},
 	/** «Suscribirme» (#633): followed in Radio → Podcasts; already, the same. */
 	podcast: async ({ request, locals }) => {
@@ -213,6 +213,8 @@ export const actions: Actions = {
 		const which = String(form.get('compra') ?? '');
 		const day = String(form.get('llega') ?? '');
 		const expected = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+		// Where it comes from: read by the AI from the page, else by a postal number.
+		const origin = countryCode(form.get('origen')) ?? originOfTracking(url);
 		if (which === 'otra') {
 			const title = String(form.get('titulo') ?? '').trim();
 			if (!title)
@@ -221,7 +223,8 @@ export const actions: Actions = {
 				title,
 				shop: String(form.get('tienda') ?? ''),
 				tracking: url,
-				expected
+				expected,
+				origin
 			});
 			if (!id) return fail(403, { message: 'No tienes lista de deseos en la familia' });
 			redirect(303, '/deseos#en-camino');
@@ -229,8 +232,8 @@ export const actions: Actions = {
 		const id = Number(which);
 		if (!Number.isInteger(id) || id <= 0) return fail(400, { message: 'Elige de qué compra es' });
 		const done = expected
-			? await setWishDelivery(k, userId, id, { url, expected })
-			: await setWishTracking(k, userId, id, url);
+			? await setWishDelivery(k, userId, id, { url, expected, origin })
+			: await setWishTracking(k, userId, id, url, origin);
 		if (!done) return fail(404, { message: 'Esa compra ya no está' });
 		redirect(303, '/deseos#en-camino');
 	},

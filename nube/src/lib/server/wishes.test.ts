@@ -692,6 +692,16 @@ describe('its tracking', () => {
 		expect(await setWishTracking(pepe, 'pepe', id!, correos)).toBe(true);
 		// Preguntar knows it is coming; Ana is told nothing of it.
 		expect(await describeWishes(pepe, 'pepe')).toContain('en camino, seguimiento de Correos');
+		// Where it comes from: kept on changing its day, gone with its tracking.
+		expect(
+			await setWishDelivery(pepe, 'pepe', id!, { url: correos, expected: day, origin: 'CN' })
+		).toBe(true);
+		expect(await setWishDelivery(pepe, 'pepe', id!, { url: correos, expected: day })).toBe(true);
+		expect((await seen(pepe, 'pepe'))[0]!.bought?.origin).toBe('CN');
+		expect(await describeWishes(pepe, 'pepe')).toContain('enviado desde China');
+		expect(await setWishTracking(pepe, 'pepe', id!, correos)).toBe(true);
+		expect((await seen(pepe, 'pepe'))[0]!.bought?.origin).toBeNull();
+		expect(await setWishDelivery(pepe, 'pepe', id!, { url: correos, expected: null })).toBe(true);
 		expect(await describeWishes(ana, 'ana')).not.toContain('en camino');
 		expect((await seen(pepe, 'pepe'))[0]!.bought).toMatchObject({
 			tracking: { url: correos, carrier: 'Correos' },

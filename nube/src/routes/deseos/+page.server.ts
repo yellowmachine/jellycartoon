@@ -1,4 +1,4 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { isCategory, isDay, MAX_CENTS, parseEuros, type ExpenseInput } from 'comun/expenses.ts';
 import { lookingSame } from '#lib/server/expenses/duplicates.ts';
@@ -14,16 +14,14 @@ import {
 	togetherLines
 } from '#lib/wishes.ts';
 import { isKidAccount } from '#lib/server/kids.ts';
-import { trackingFrom } from '#lib/tracking.ts';
+import { originOfTracking, trackingFrom } from '#lib/tracking.ts';
 import { addDays } from 'comun/agenda.ts';
 import {
 	addWish,
 	boughtDayOf,
-	boughtMonths,
 	buyableWish,
 	buyWish,
 	deleteWish,
-	expenseTotals,
 	giveWish,
 	linkOf,
 	listWishes,
@@ -37,44 +35,29 @@ import {
 	updateWish
 } from '#lib/server/wishes.ts';
 
-/** «2026» or «2026-10». */
-const isPeriod = (v: string | null): v is string => !!v && /^\d{4}(-(0[1-9]|1[0-2]))?$/.test(v);
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
-};
-
 /**
- * Lista de deseos (#586): `?persona=`, one person's; `?tienda=`, one shop's. Of the bought (#631),
- * `?comprados=` a year or a month (this year, by default) or `?buscar=` words in any year; `?ya=`
- * one bought, its month.
+ * Lista de deseos (#586): `?persona=`, one person's; `?tienda=`, one shop's; `?ya=`, one shown. What
+ * is still to buy, and «En camino»; the bought ones are in Comprados (/deseos/comprados), where the
+ * old addresses of them (`?comprados=`, `?buscar=`, `?ya=` of a bought one) take.
  */
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const userId = locals.user!.id;
 	const kid = await isKidAccount(userId);
 	const k = await kitchenOf(userId);
-	const search = (url.searchParams.get('buscar') ?? '').trim().slice(0, 100) || null;
-	const asked = url.searchParams.get('comprados');
 	const ya = Number(url.searchParams.get('ya'));
-	const yaDay =
-		!search && !asked && Number.isInteger(ya) && ya > 0
-			? await boughtDayOf(k, userId, kid, ya)
-			: null;
-	const period = isPeriod(asked) ? asked : yaDay ? yaDay.slice(0, 7) : today().slice(0, 4);
-	const [from, to] = search
-		? [null, null]
-		: period.length === 4
-			? [`${period}-01-01`, `${period}-12-31`]
-			: [`${period}-01`, monthEnd(period)];
-	const [{ people, wishes: all }, months, recent] = await Promise.all([
-		listWishes(k, userId, kid, { from, to, text: search }),
-		boughtMonths(k, userId, kid),
-		// «En camino»: bought lately with a tracking, not come yet, whatever period is shown.
-		listWishes(k, userId, kid, { from: addDays(today(), -TRACKING_DAYS), to: null, text: null })
-	]);
-	// «Otra compra» once it has come: out of the bought ones, but for a search.
-	const wishes = search ? all : all.filter((w) => !(w.direct && w.bought?.received));
-	const coming = recent.wishes
+	if (
+		url.searchParams.has('comprados') ||
+		url.searchParams.has('buscar') ||
+		(Number.isInteger(ya) && ya > 0 && (await boughtDayOf(k, userId, kid, ya)))
+	)
+		redirect(307, `/deseos/comprados${url.search}`);
+	// Still to buy, and those bought lately: «En camino».
+	const { people, wishes: all } = await listWishes(k, userId, kid, {
+		from: addDays(today(), -TRACKING_DAYS),
+		to: null,
+		text: null
+	});
+	const coming = all
 		.filter((w) => (w.bought?.tracking || w.bought?.expected) && !w.bought.received)
 		// The soonest to come first; with no day, after them, the newest bought first.
 		.sort(
@@ -82,19 +65,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				(a.bought?.expected ?? '9').localeCompare(b.bought?.expected ?? '9') ||
 				(b.bought?.on ?? '').localeCompare(a.bought?.on ?? '')
 		);
-	// What was spent: not for a child, who has no Dinero.
-	const totals = kid
-		? {}
-		: await expenseTotals(k, [
-				...new Set(wishes.flatMap((w) => (w.bought?.expenseId ? [w.bought.expenseId] : [])))
-			]);
 	return {
 		kid,
 		people,
-		wishes,
+		wishes: all.filter((w) => !w.bought),
 		coming,
-		today: today(),
-		bought: { period: search ? null : period, search, months, totals }
+		/** Whether any was bought lately: «Nada por comprar aquí». */
+		boughtLately: all.some((w) => w.bought),
+		today: today()
 	};
 };
 
@@ -440,7 +418,11 @@ export const actions: Actions = {
 			return fail(400, { message: 'Eso no es un enlace de seguimiento ni un número de envío' });
 		const day = off ? null : text(form, 'llega')?.trim() || null;
 		if (day && !isDay(day)) return fail(400, { message: 'Esa fecha no se entiende' });
-		if (!(await setWishDelivery(await kitchenOf(userId), userId, id, { url, expected: day })))
+		// Where it comes from: by a postal number; else as it was (read by the AI from its page).
+		const origin = url ? (originOfTracking(url) ?? undefined) : null;
+		if (
+			!(await setWishDelivery(await kitchenOf(userId), userId, id, { url, expected: day, origin }))
+		)
 			return fail(404, { message: 'Ese deseo ya no está' });
 	},
 	/** «Ha llegado», or (`no`) not yet. */
