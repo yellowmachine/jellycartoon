@@ -122,6 +122,10 @@ export function lex(text: string): Tok[] {
 			const m = /^-?[0-9]+(\.[0-9]+)?/.exec(text.slice(i))!;
 			i += m[0].length;
 			out.push({ t: 'number', v: Number(m[0]), ...pos });
+		} else if (/^Date\.today(?![a-z0-9_?])/.test(text.slice(i, i + 11))) {
+			// Ruby's `Date.today`: the same as `today` (the only capital Pizca reads).
+			out.push({ t: 'ident', v: 'today', ...at() });
+			i += 10;
 		} else if (/[a-z_]/.test(c)) {
 			const pos = at();
 			// `empty?`, as Ruby names what asks yes or no.

@@ -50,7 +50,9 @@ const TAKEN = new Set([
 	'remind',
 	'now',
 	'rule',
-	'expand'
+	'expand',
+	'return',
+	'today'
 ]);
 const NAME = /^[a-z][a-z0-9_]{1,30}$/;
 const HOLE = /\{([a-z][a-z0-9_]{0,30})\}/g;

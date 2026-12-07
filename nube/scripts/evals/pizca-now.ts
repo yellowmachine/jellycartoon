@@ -144,6 +144,7 @@ const host: Host = {
 				(!whom.length || (e.fields.people as string[]).some((p) => whom.includes(plain(p))))
 		);
 	},
+	today: () => today,
 	askMany: async (qs, as, choices) => {
 		const item =
 			as === 'yes_no'
@@ -202,7 +203,11 @@ const CASES = [
 	// Block 1 (#711): sums, order and how many.
 	{ name: 'cuánto', said: '¿cuánto me costarían todos mis deseos de Steam?' },
 	{ name: 'baratos', said: '¿cuáles son mis 2 deseos más baratos?' },
-	{ name: 'próxima', said: '¿cuántos días faltan para la cita del dentista?' }
+	{ name: 'próxima', said: '¿cuántos días faltan para la cita del dentista?' },
+	// Block 2 (#711): filters, include? and today.
+	{ name: 'cuántas de Luis', said: '¿cuántas citas tiene Luis este mes?' },
+	{ name: 'todas con hora', said: '¿todas las citas de esta semana tienen hora?' },
+	{ name: 'sin médicos', said: '¿qué citas de este mes no son de médicos?' }
 ];
 
 for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.includes(o))))

@@ -207,6 +207,7 @@ function hostOf(
 		if (signal?.aborted) throw new Error('la pregunta se paró');
 	};
 	return {
+		today: () => localDay(),
 		read: (collection, args) => {
 			stopped();
 			if (collection === 'events') return counted(collection, () => readEvents(k, args));
