@@ -18,7 +18,24 @@ import { withRetries } from 'comun/road/retry.ts';
  * gives its own key (`config`): the house's Ajustes, or each family's in the cloud (#253).
  */
 
-export const DEFAULT_ORS_URL = 'https://api.openrouteservice.org';
+/**
+ * openrouteservice's own, at HeiGIT's since api.openrouteservice.org was switched off (it answers
+ * 410 to everything): each service under its name and version (heigitPath).
+ */
+export const DEFAULT_ORS_URL = 'https://api.heigit.org';
+
+/**
+ * Where each of its services is at HeiGIT's
+ * (https://ask.openrouteservice.org/t/deprecating-api-openrouteservice-org-in-favour-of-api-heigit-org/7912):
+ * routes at /openrouteservice/v2, places at /pelias/v1, points of interest at /openpoiservice/v0. A
+ * self-hosted one keeps openrouteservice's own paths (/v2/…).
+ */
+export function heigitPath(path: string) {
+	if (path.startsWith('/v2/')) return `/openrouteservice${path}`;
+	if (path.startsWith('/geocode/')) return `/pelias/v1/${path.slice('/geocode/'.length)}`;
+	if (path.startsWith('/pois')) return `/openpoiservice/v0${path}`;
+	return path;
+}
 
 export interface OrsConfig {
 	apiKey: string | null;
@@ -46,7 +63,7 @@ export function createOrs(config: () => Promise<OrsConfig>, log: OrsLog) {
 		if (!apiKey && url === DEFAULT_ORS_URL)
 			throw new OrsError('Falta la clave de openrouteservice: ponla en Ajustes.');
 		const ask = () =>
-			fetch(`${url}${path}`, {
+			fetch(`${url}${url === DEFAULT_ORS_URL ? heigitPath(path) : path}`, {
 				...init,
 				headers: {
 					...(apiKey ? { Authorization: apiKey } : {}),

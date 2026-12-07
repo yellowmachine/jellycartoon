@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { placesFromOrs, routeFromOrs, spokenSpanish, townsFromOrs } from './ors-parse.ts';
+import { DEFAULT_ORS_URL, heigitPath } from './ors.ts';
 
 test('placesFromOrs: the same address twice (two of its sources), once', () => {
 	const doorway = (lon: number) => ({
@@ -203,4 +204,15 @@ test('routeFromOrs: with a stop on the way, no arriving nor setting off at it', 
 		[1, 2],
 		[10, 3]
 	]);
+});
+
+test("openrouteservice's paths at HeiGIT's (api.openrouteservice.org answers 410)", () => {
+	expect(DEFAULT_ORS_URL).toBe('https://api.heigit.org');
+	expect(heigitPath('/v2/directions/driving-car/geojson')).toBe(
+		'/openrouteservice/v2/directions/driving-car/geojson'
+	);
+	expect(heigitPath('/geocode/search?text=x')).toBe('/pelias/v1/search?text=x');
+	expect(heigitPath('/geocode/reverse?point.lon=1')).toBe('/pelias/v1/reverse?point.lon=1');
+	expect(heigitPath('/geocode/autocomplete?text=x')).toBe('/pelias/v1/autocomplete?text=x');
+	expect(heigitPath('/pois')).toBe('/openpoiservice/v0/pois');
 });
