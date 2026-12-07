@@ -6,10 +6,10 @@
 	import { page } from '$app/state';
 	import ConfirmForm from 'comun/components/ConfirmForm.svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
-	import { euros, MONTH_NAMES, monthOf } from 'comun/expenses.ts';
-	import { wishesOf } from '#lib/summary.ts';
 	import Juntos from './Juntos.svelte';
 	import Comprado from './Comprado.svelte';
+	import Seguimiento from './Seguimiento.svelte';
+	import DeseosTabs from './DeseosTabs.svelte';
 	import { field, primary, secondary, select } from '#lib/styles.ts';
 	import {
 		amountField,
@@ -59,82 +59,17 @@
 		})).filter((s) => s.list.length)
 	);
 	const titled = $derived(sections.some((s) => s.priority !== 'pronto'));
-	const bought = $derived(
-		filtered
-			.filter((w) => w.bought)
-			.sort((a, b) => (b.bought?.on ?? '').localeCompare(a.bought?.on ?? ''))
-	);
 	/** Just said «Comprado»: told so, with its expense in Dinero if put in. */
 	let justBought = $state<{ expense: number | null; month: string } | null>(null);
-	/** The bought one whose tracking is being pasted. */
-	let pasting = $state<number | null>(null);
 
-	/** This page with what is chosen now, but for what changes; the bought ones' period too (#631). */
-	const link = (change: {
-		persona?: string | null;
-		tienda?: string | null;
-		comprados?: string | null;
-		buscar?: string | null;
-	}) => {
-		const chosen = {
-			persona: chosenPerson,
-			tienda: chosenShop,
-			comprados: page.url.searchParams.get('comprados'),
-			buscar: page.url.searchParams.get('buscar'),
-			...change
-		};
+	/** This page with what is chosen now, but for what changes. */
+	const link = (change: { persona?: string | null; tienda?: string | null }) => {
+		const chosen = { persona: chosenPerson, tienda: chosenShop, ...change };
 		const params = new URLSearchParams();
 		for (const [key, value] of Object.entries(chosen)) if (value) params.set(key, value);
 		const query = `${params}`;
 		return query ? `?${query}` : page.url.pathname;
 	};
-
-	/** The bought ones (#631): of a year or a month, or found by words in any. */
-	const period = $derived(data.bought.period);
-	const year = $derived(period?.slice(0, 4) ?? data.today.slice(0, 4));
-	const years = $derived(
-		[
-			...new Set([data.today.slice(0, 4), ...data.bought.months.map((m) => m.month.slice(0, 4))])
-		].sort()
-	);
-	const olderYear = $derived(years.filter((y) => y < year).at(-1) ?? null);
-	const newerYear = $derived(years.find((y) => y > year) ?? null);
-	const yearMonths = $derived(data.bought.months.filter((m) => m.month.startsWith(year)));
-	const monthName = (month: string) => MONTH_NAMES[Number(month.slice(5, 7)) - 1]!.toLowerCase();
-	const periodText = $derived(
-		!period ? '' : period.length === 4 ? `en ${period}` : `en ${monthName(period)} de ${year}`
-	);
-	/** Each expense in Dinero once, as the Resumen: several bought together are one. */
-	const spent = $derived(
-		data.kid
-			? null
-			: wishesOf(
-					bought.flatMap((w) =>
-						w.bought
-							? [
-									{
-										id: w.id,
-										title: w.title,
-										person: '',
-										shop: w.shop,
-										on: w.bought.on,
-										priceCents: w.priceCents,
-										shippingCents: w.shippingCents,
-										extraCents: w.extraCents,
-										currency: w.currency,
-										expenseId: w.bought.expenseId
-									}
-								]
-							: []
-					),
-					new Map(Object.entries(data.bought.totals).map(([id, t]) => [Number(id), t]))
-				)
-	);
-	const boughtOpen = $derived(
-		page.url.searchParams.has('comprados') ||
-			page.url.searchParams.has('buscar') ||
-			bought.some((w) => w.id === shownAlready)
-	);
 
 	const chip = (on: boolean) =>
 		`rounded-full px-3 py-1 text-sm ${on ? 'bg-amber-500 font-medium text-zinc-950' : 'bg-zinc-800 hover:bg-zinc-700'}`;
@@ -250,90 +185,23 @@
 	/** And what that did to its price, in words; shared, from the address. */
 	let change = $state<string | null>(null);
 	const sharedChange = $derived(readPriceChange(page.url.searchParams.get('precio')));
+	/**
+	 * «Más adelante», open or folded as they left it: moving one out of it (to «Lo primero») does not
+	 * fold it while they look at it. Opened by itself when there is nothing else, or the one looked for
+	 * is in it.
+	 */
+	let laterOpen = $state(false);
+	$effect(() => {
+		const later = sections.find((x) => x.priority === 'mas_adelante');
+		if (later && (sections.length === 1 || later.list.some((w) => w.id === shownAlready)))
+			laterOpen = true;
+	});
 	const shownAlready = $derived(already ?? (Number(page.url.searchParams.get('ya')) || null));
 	$effect(() => {
 		if (shownAlready)
 			document.getElementById(`deseo-${shownAlready}`)?.scrollIntoView({ block: 'center' });
 	});
 </script>
-
-<!-- A bought one's tracking (lib/tracking.ts): «Ver el envío», and for who bought it, pasting one
-	and «Ha llegado». -->
-{#snippet tracking(w: PageProps['data']['wishes'][number])}
-	{#if w.bought}
-		{@const b = w.bought}
-		{#if b.tracking}
-			<a
-				href={b.tracking.url}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="text-amber-400 hover:underline">🚚 Ver el envío · {b.tracking.carrier}</a
-			>
-		{/if}
-		{#if b.mine && !b.received}
-			{#if pasting === w.id}
-				<form
-					method="post"
-					action="?/tracking"
-					class="flex w-full flex-wrap gap-2"
-					use:enhance={() =>
-						async ({ result, update }) => {
-							await update();
-							if (result.type === 'success') pasting = null;
-						}}
-				>
-					<input type="hidden" name="id" value={w.id} />
-					<!-- svelte-ignore a11y_autofocus -->
-					<input
-						name="seguimiento"
-						autofocus
-						value={b.tracking?.url ?? ''}
-						placeholder="Pega el enlace o el número del correo (si lo hay)"
-						aria-label="Seguimiento del envío"
-						class="{field} min-w-0 flex-1 py-1 text-sm"
-					/>
-					<!-- Sometimes all the shop says: the day it comes. -->
-					<label class="flex items-center gap-2 text-sm text-zinc-400">
-						Llega el
-						<input
-							type="date"
-							name="llega"
-							value={b.expected ?? ''}
-							min={b.on}
-							class="{field} py-1 text-sm"
-						/>
-					</label>
-					<button class={primary}>Guardar</button>
-					{#if b.tracking || b.expected}
-						<!-- Out of «En camino» without saying it came: a wrong one, an order cancelled. -->
-						<button name="quitar" value="1" class={secondary}>Quitar el seguimiento</button>
-					{/if}
-					<button type="button" class={secondary} onclick={() => (pasting = null)}>Cancelar</button>
-				</form>
-			{:else}
-				<button type="button" class="text-zinc-400 hover:underline" onclick={() => (pasting = w.id)}
-					>{b.tracking || b.expected ? 'Cambiar' : '🚚 Seguimiento o fecha'}</button
-				>
-			{/if}
-		{/if}
-		{#if b.expected && !b.received}
-			<span class="text-zinc-300">llega {seenOn(`${b.expected}T12:00:00`)}</span>
-		{/if}
-		{#if b.mine && (b.tracking || b.expected) && !b.received}
-			<form method="post" action="?/received" use:enhance>
-				<input type="hidden" name="id" value={w.id} />
-				<button class="text-emerald-400 hover:underline">Ha llegado</button>
-			</form>
-		{:else if b.received}
-			<span class="text-zinc-400">llegó {seenOn(`${b.received}T12:00:00`)}</span>
-		{/if}
-	{/if}
-{/snippet}
-
-{#snippet keep()}
-	{#if chosenPerson}<input type="hidden" name="persona" value={chosenPerson} />{/if}
-	{#if chosenShop}<input type="hidden" name="tienda" value={chosenShop} />{/if}
-{/snippet}
 
 {#snippet act(what: string, label: string, list: PageProps['data']['wishes'])}
 	<form method="post" action="?/bulk" use:enhance={bulk}>
@@ -568,6 +436,7 @@
 <h1 class="mb-1 flex items-center gap-2 text-2xl font-bold">
 	<SectionIcon name="deseos" class="h-7 w-7" />Deseos<GuideLink page="deseos" label="los deseos" />
 </h1>
+<DeseosTabs />
 <p class="mb-6 text-sm text-zinc-400">
 	{#if data.kid}
 		Lo que te gustaría. Comparte el enlace de una tienda o pégalo aquí.
@@ -642,19 +511,46 @@
 	<section class="mb-6 rounded-lg border border-zinc-800 p-3" aria-labelledby="en-camino">
 		<h2 id="en-camino" class="mb-2 font-semibold">🚚 En camino</h2>
 		<ul class="divide-y divide-zinc-800">
-			{#each data.coming as w (w.id)}
+			{#each data.coming as parcel (parcel[0]!.id)}
+				{@const w = parcel[0]!}
 				{#if w.bought}
 					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
 						<div class="min-w-40 flex-1">
-							<p class="line-clamp-2">{w.title}</p>
-							<p class="text-zinc-400">
-								{w.shop ? `${w.shop} · ` : ''}{nameOf(w.personId)} · comprado {seenOn(
-									`${w.bought.on}T12:00:00`
-								)}
-							</p>
+							{#if parcel.length > 1}
+								<!-- One parcel, several bought: each named, the tracking once. -->
+								<p class="text-zinc-400">
+									{parcel.length} cosas en el mismo envío{w.shop ? ` · ${w.shop}` : ''} · comprado
+									{seenOn(`${w.bought.on}T12:00:00`)}
+								</p>
+								<ul class="mt-1 flex flex-col gap-1">
+									{#each parcel as item (item.id)}
+										<li class="flex flex-wrap items-baseline gap-x-3">
+											<span class="line-clamp-2">{item.title}</span>
+											<span class="text-zinc-400">{nameOf(item.personId)}</span>
+											{#if item.direct && item.bought?.mine}
+												<ConfirmForm
+													action="?/delete"
+													fields={{ id: item.id }}
+													label="Borrar"
+													question="¿Borrar esta compra?"
+													yes="Sí, borrar"
+													class="text-zinc-400 hover:underline"
+												/>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							{:else}
+								<p class="line-clamp-2">{w.title}</p>
+								<p class="text-zinc-400">
+									{w.shop ? `${w.shop} · ` : ''}{nameOf(w.personId)} · comprado {seenOn(
+										`${w.bought.on}T12:00:00`
+									)}
+								</p>
+							{/if}
 						</div>
-						{@render tracking(w)}
-						{#if w.direct && w.bought.mine}
+						<Seguimiento {w} ids={parcel.filter((x) => x.bought?.mine).map((x) => x.id)} />
+						{#if parcel.length === 1 && w.direct && w.bought.mine}
 							<!-- «Otra compra» was never wished: gone altogether. -->
 							<ConfirmForm
 								action="?/delete"
@@ -728,7 +624,7 @@
 
 {#if !shown.length}
 	<p class="mt-6 text-zinc-400">
-		{#if bought.length}
+		{#if data.boughtLately}
 			Nada por comprar aquí.
 		{:else if chosenShop}
 			Nada de {chosenShop} aquí.
@@ -746,11 +642,8 @@
 			{@render all(s.list)}
 			{@render cards(s.list)}
 		{:else if s.priority === 'mas_adelante'}
-			<!-- Folded, unless there is nothing else, or the one looked for is in it. -->
-			<details
-				class="mt-8"
-				open={sections.length === 1 || s.list.some((w) => w.id === shownAlready)}
-			>
+			<!-- Folded, unless there is nothing else, or the one looked for is in it; then as left. -->
+			<details class="mt-8" bind:open={laterOpen}>
 				<summary class="cursor-pointer font-semibold">
 					{WISH_PRIORITY_LABELS[s.priority]}
 					<span class="text-sm font-normal text-zinc-400">{summary(s.list)}</span>
@@ -873,136 +766,6 @@
 			</form>
 		{/if}
 	</div>
-{/if}
-
-{#if bought.length || data.bought.months.length || data.bought.search}
-	<!-- Choosing a year, a month or words stays here, at the end of the page. -->
-	<details class="mt-8" open={boughtOpen} data-sveltekit-noscroll>
-		<summary class="cursor-pointer font-semibold">
-			Comprados <span class="text-zinc-400">{period ? periodText : 'buscando'}</span>
-		</summary>
-		<div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
-			{#if !data.bought.search}
-				<span class="flex items-center gap-1">
-					{#if olderYear}<a
-							href={link({ comprados: olderYear })}
-							class="rounded-md border border-zinc-700 px-2 py-1 hover:bg-zinc-800"
-							aria-label="Año anterior, {olderYear}">‹</a
-						>{/if}
-					<span class="px-1 font-medium tabular-nums">{year}</span>
-					{#if newerYear}<a
-							href={link({ comprados: newerYear })}
-							class="rounded-md border border-zinc-700 px-2 py-1 hover:bg-zinc-800"
-							aria-label="Año siguiente, {newerYear}">›</a
-						>{/if}
-				</span>
-				<form method="get">
-					{@render keep()}
-					<select
-						name="comprados"
-						aria-label="Mes"
-						class={select}
-						value={period}
-						onchange={(e) => e.currentTarget.form?.requestSubmit()}
-					>
-						<option value={year}>Todo el año</option>
-						{#each yearMonths as m (m.month)}
-							<option value={m.month}>{monthName(m.month)} ({m.count})</option>
-						{/each}
-					</select>
-				</form>
-			{/if}
-			<form method="get" class="flex min-w-48 flex-1 gap-2" role="search">
-				{@render keep()}
-				<input
-					type="search"
-					name="buscar"
-					value={data.bought.search ?? ''}
-					placeholder="Buscar en todos los años…"
-					aria-label="Buscar en los comprados: título o tienda"
-					class="{field} min-w-0 flex-1"
-				/>
-				<button class={secondary}>Buscar</button>
-			</form>
-			{#if data.bought.search}
-				<a href={link({ buscar: null })} class="text-amber-400 hover:underline"
-					>Quitar la búsqueda</a
-				>
-			{/if}
-		</div>
-		<p class="mt-2 text-sm text-zinc-400" role="status">
-			{bought.length === 1 ? '1 comprado' : `${bought.length} comprados`}{spent
-				? ` · ${euros(spent.total)}${spent.unknown ? ` (${spent.unknown} sin precio, no cuentan)` : ''}`
-				: ''}{data.bought.search ? ` con «${data.bought.search}»` : ''}
-		</p>
-		{#if !bought.length}
-			<p class="mt-2 text-sm text-zinc-400">
-				{data.bought.search ? 'Nada comprado con esas palabras.' : `Nada comprado ${periodText}.`}
-			</p>
-		{/if}
-		<ul class="mt-3 divide-y divide-zinc-800 rounded-lg border border-zinc-800">
-			{#each bought as w (w.id)}
-				{#if w.bought}
-					<li id="deseo-{w.id}" class="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 text-sm">
-						<div class="min-w-40 flex-1">
-							{#if w.url}
-								<a
-									href={w.url}
-									target="_blank"
-									rel="noopener noreferrer"
-									class="line-clamp-2 hover:underline">{w.title}</a
-								>
-							{:else}
-								<p class="line-clamp-2">{w.title}</p>
-							{/if}
-							<p class="text-zinc-400">
-								{w.shop ? `${w.shop} · ` : ''}{nameOf(w.personId)} · {w.direct
-									? 'otra compra'
-									: 'comprado'}
-								{seenOn(`${w.bought.on}T12:00:00`)}
-								{w.bought.mine ? 'por ti' : `por ${w.bought.name}`}
-							</p>
-						</div>
-						{@render tracking(w)}
-						{#if w.bought.expenseId && !data.kid}
-							<a
-								href="/gastos?mes={monthOf(w.bought.on)}&gasto={w.bought.expenseId}"
-								class="text-amber-400 hover:underline">Ver el gasto</a
-							>
-						{/if}
-						{#if w.bought.mine && !w.direct}
-							<form
-								method="post"
-								action="?/unbuy"
-								use:enhance={() => {
-									justBought = null;
-									return async ({ update }) => update();
-								}}
-							>
-								<input type="hidden" name="id" value={w.id} />
-								<button
-									class="text-zinc-400 hover:underline"
-									title={w.bought.expenseId
-										? 'Vuelve a la lista; el gasto sigue en Dinero'
-										: 'Vuelve a la lista'}>Deshacer</button
-								>
-							</form>
-						{/if}
-						{#if data.people.some((p) => p.id === w.personId && p.writes)}
-							<ConfirmForm
-								action="?/delete"
-								fields={{ id: w.id }}
-								label="Quitar"
-								question="¿Quitar de la lista?"
-								yes="Sí, quitar"
-								class="text-zinc-400 hover:underline"
-							/>
-						{/if}
-					</li>
-				{/if}
-			{/each}
-		</ul>
-	</details>
 {/if}
 
 {#if writable.length}

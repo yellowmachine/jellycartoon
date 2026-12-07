@@ -16,6 +16,7 @@
 	import { page } from '$app/state';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { looksLikeLightOffer } from '#lib/shared-link.ts';
+	import { countryName, flagOf } from '#lib/tracking.ts';
 	import { field, primary, secondary, select } from '#lib/styles.ts';
 	import Espera from '#lib/components/Espera.svelte';
 	import type { WishAnalysis } from '#lib/server/wish-analysis.ts';
@@ -136,6 +137,8 @@
 
 	/** When it comes: by hand, or read by the AI from the page's text. */
 	let expected = $state('');
+	/** Where it comes from, read by the AI with the day (an ISO code); else by the number, on saving. */
+	let origin = $state<string | null>(null);
 	let readingDay = $state(false);
 	let dayRead = $state<string | null>(null);
 	const readDay: SubmitFunction = () => {
@@ -151,21 +154,27 @@
 				return;
 			}
 			const day = result.data?.delivery as string | null;
+			const from = (result.data?.country as string | null) ?? null;
 			if (day) expected = day;
+			if (from) origin = from;
+			const where = from ? ` Se envía desde ${countryName(from)} ${flagOf(from)}.` : '';
 			dayRead = day
-				? 'Leída por la IA: compruébala antes de guardar.'
-				: 'La página no dice cuándo llega.';
+				? `Leída por la IA: compruébala antes de guardar.${where}`
+				: `La página no dice cuándo llega.${where}`;
 		};
 	};
 
-	/** «¿De qué compra es?»: one of theirs bought lately, or «Otra compra». */
 	/** The same page with 12 more of their purchases. */
 	const moreBought = $derived.by(() => {
 		const next = new URL(page.url.href);
 		next.searchParams.set('compras', String((data.tracking?.untracked.length ?? 0) + 12));
 		return next.pathname + next.search;
 	});
-	let purchase = $state(untrack(() => String(data.tracking?.untracked[0]?.id ?? 'otra')));
+	/**
+	 * «¿De qué compra es?»: one or more of theirs bought lately (an order of several, in one parcel),
+	 * and/or «Otra compra».
+	 */
+	let purchases = $state(untrack(() => [String(data.tracking?.untracked[0]?.id ?? 'otra')]));
 </script>
 
 <svelte:head><title>Enlace compartido</title></svelte:head>
@@ -370,14 +379,16 @@
 						: ''}
 				</h2>
 				<fieldset class="flex flex-col gap-2">
-					<legend class="mb-1 text-sm text-zinc-400">¿De qué compra es?</legend>
+					<legend class="mb-1 text-sm text-zinc-400">
+						¿De qué compra es? <span class="text-xs">(varias, si llegan juntas)</span>
+					</legend>
 					{#each t.untracked as w (w.id)}
 						<label class="flex items-start gap-2 text-sm">
 							<input
-								type="radio"
+								type="checkbox"
 								name="compra"
 								value={String(w.id)}
-								bind:group={purchase}
+								bind:group={purchases}
 								class="mt-1"
 							/>
 							<span
@@ -396,10 +407,10 @@
 						>
 					{/if}
 					<label class="flex items-start gap-2 text-sm">
-						<input type="radio" name="compra" value="otra" bind:group={purchase} class="mt-1" />
+						<input type="checkbox" name="compra" value="otra" bind:group={purchases} class="mt-1" />
 						<span>Otra compra, que no estaba en Deseos</span>
 					</label>
-					{#if purchase === 'otra'}
+					{#if purchases.includes('otra')}
 						<div class="ml-6 flex flex-wrap gap-2">
 							<input
 								name="titulo"
@@ -422,6 +433,7 @@
 				<label class="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
 					Llega el
 					<input type="date" name="llega" bind:value={expected} class="{field} py-1 text-sm" />
+					{#if origin}<input type="hidden" name="origen" value={origin} />{/if}
 					<span class="text-xs">(si lo dice)</span>
 				</label>
 				<div>

@@ -14,7 +14,7 @@ import { readTariffOfferText } from '#lib/server/expenses/receipt.ts';
 import { offerFieldsFromAnswer } from '#lib/server/energy/offer-parse.ts';
 import { OPEN_COOKIE } from '#lib/server/energy/simulation-view.ts';
 import { addOffer } from '#lib/simulation-offers.ts';
-import { carrierOf, trackingFrom } from '#lib/tracking.ts';
+import { carrierOf, countryCode, originOfTracking, trackingFrom } from '#lib/tracking.ts';
 import {
 	addDirectPurchase,
 	addWish,
@@ -169,7 +169,7 @@ export const actions: Actions = {
 			return fail(400, { message: 'No ha llegado el texto de la página' });
 		const read = await readDeliveryDay(await kitchenOf(userId), text, today());
 		if ('problem' in read) return fail(503, { message: read.problem });
-		return { delivery: read.day };
+		return { delivery: read.day, country: read.country };
 	},
 	/** «Suscribirme» (#633): followed in Radio → Podcasts; already, the same. */
 	podcast: async ({ request, locals }) => {
@@ -210,28 +210,34 @@ export const actions: Actions = {
 		const url = trackingFrom(String(form.get('url') ?? ''));
 		if (!url) return fail(400, { message: 'Falta el enlace' });
 		const k = await kitchenOf(userId);
-		const which = String(form.get('compra') ?? '');
+		// Several, one parcel: the same tracking, day and country on each.
+		const which = form.getAll('compra').map(String);
+		const ids = [...new Set(which.map(Number))].filter((n) => Number.isInteger(n) && n > 0);
+		if (!ids.length && !which.includes('otra'))
+			return fail(400, { message: 'Elige de qué compra es' });
 		const day = String(form.get('llega') ?? '');
 		const expected = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
-		if (which === 'otra') {
-			const title = String(form.get('titulo') ?? '').trim();
-			if (!title)
-				return fail(400, { message: 'Dile un nombre a la compra: «Cargador del portátil»' });
+		// Where it comes from: read by the AI from the page, else by a postal number.
+		const origin = countryCode(form.get('origen')) ?? originOfTracking(url);
+		const title = String(form.get('titulo') ?? '').trim();
+		if (which.includes('otra') && !title)
+			return fail(400, { message: 'Dile un nombre a la compra: «Cargador del portátil»' });
+		for (const id of ids) {
+			const done = expected
+				? await setWishDelivery(k, userId, id, { url, expected, origin })
+				: await setWishTracking(k, userId, id, url, origin);
+			if (!done) return fail(404, { message: 'Alguna de esas compras ya no está' });
+		}
+		if (which.includes('otra')) {
 			const id = await addDirectPurchase(k, userId, {
 				title,
 				shop: String(form.get('tienda') ?? ''),
 				tracking: url,
-				expected
+				expected,
+				origin
 			});
 			if (!id) return fail(403, { message: 'No tienes lista de deseos en la familia' });
-			redirect(303, '/deseos#en-camino');
 		}
-		const id = Number(which);
-		if (!Number.isInteger(id) || id <= 0) return fail(400, { message: 'Elige de qué compra es' });
-		const done = expected
-			? await setWishDelivery(k, userId, id, { url, expected })
-			: await setWishTracking(k, userId, id, url);
-		if (!done) return fail(404, { message: 'Esa compra ya no está' });
 		redirect(303, '/deseos#en-camino');
 	},
 	wish: async ({ request, locals }) => {

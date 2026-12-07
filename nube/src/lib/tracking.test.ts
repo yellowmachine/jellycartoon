@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { carrierOf, trackingFrom, trackingLabel } from './tracking.ts';
+import {
+	carrierOf,
+	countryName,
+	flagOf,
+	originOfTracking,
+	trackingFrom,
+	trackingLabel
+} from './tracking.ts';
 
 test('carriers known by their page; Amazon only by its tracking pages', () => {
 	expect(carrierOf('https://www.correos.es/es/es/herramientas/localizador/envios')).toBe('Correos');
@@ -35,4 +42,19 @@ test('pasted: the link in the e-mail’s text, or a number made its carrier’s 
 	expect(trackingFrom('hola')).toBeNull();
 	expect(trackingFrom('')).toBeNull();
 	expect(trackingFrom('javascript:alert(1)')).toBeNull();
+});
+
+test('where it was sent from: a postal number’s last letters, pasted or in its page’s address', () => {
+	expect(originOfTracking('LX123456789CN')).toBe('CN');
+	expect(originOfTracking(trackingFrom('lx 123 456 789 de'))).toBe('DE');
+	expect(originOfTracking('https://t.17track.net/es#nums=RB987654321SG')).toBe('SG');
+	// A courier's number says nothing; nor letters that are no country.
+	expect(originOfTracking('1Z999AA10123456784')).toBeNull();
+	expect(
+		originOfTracking('https://mydhl.express.dhl/us/en/tracking.html#/results?id=6346166794')
+	).toBeNull();
+	expect(originOfTracking('LX123456789QQ')).toBeNull();
+	expect(originOfTracking(null)).toBeNull();
+	expect(countryName('DE')).toBe('Alemania');
+	expect(flagOf('de')).toBe('🇩🇪');
 });

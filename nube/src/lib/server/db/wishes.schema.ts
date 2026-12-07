@@ -89,6 +89,11 @@ export const wish = pgTable(
 		 * shop's e-mail or brought by the bookmark. Seen by whoever sees it bought.
 		 */
 		trackingUrl: text('tracking_url'),
+		/**
+		 * Where it was sent from (an ISO code, «DE»): by a postal number's last letters, or read by the
+		 * AI from the carrier's page. A wait, or customs.
+		 */
+		originCountry: text('origin_country'),
 		/** When the shop says it comes, written by hand: sometimes all there is, with no tracking. */
 		expectedOn: date('expected_on'),
 		/** «Ha llegado»: the day; then no longer «En camino». */

@@ -18,7 +18,7 @@ import { likeOf, plain, plainText } from '#lib/server/expenses/plain.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import type { Tool } from '#lib/server/openrouter.ts';
 import { FetchError, fetchPublic } from '#lib/server/public-fetch.ts';
-import { trackingLabel } from '#lib/tracking.ts';
+import { countryName, trackingLabel } from '#lib/tracking.ts';
 import { addDays } from 'comun/agenda.ts';
 import { today } from '#lib/server/fridge.ts';
 import { clean, findOfType, readPage } from '#lib/server/recipes/schema-org.ts';
@@ -364,6 +364,8 @@ export interface WishView {
 		tracking: { url: string; carrier: string } | null;
 		/** When the shop said it comes. */
 		expected: string | null;
+		/** Where it was sent from: an ISO code, «DE». */
+		origin: string | null;
 		received: string | null;
 	} | null;
 	/** «Otra compra»: never wished, only bought to follow it; no product's page. */
@@ -486,6 +488,7 @@ export async function listWishes(
 								? { url: w.trackingUrl, carrier: trackingLabel(w.trackingUrl) }
 								: null,
 							expected: w.expectedOn,
+							origin: w.originCountry,
 							received: w.receivedOn
 						},
 			direct: w.direct,
@@ -884,7 +887,8 @@ export async function setWishDelivery(
 	k: Kitchen,
 	userId: string,
 	id: number,
-	delivery: { url: string | null; expected: string | null }
+	/** `origin`: where it comes from; left out, as it was (the same page, its day changed). */
+	delivery: { url: string | null; expected: string | null; origin?: string | null }
 ) {
 	const [done] = await k.run((tx) =>
 		tx
@@ -892,6 +896,7 @@ export async function setWishDelivery(
 			.set({
 				trackingUrl: delivery.url,
 				expectedOn: delivery.expected,
+				...(delivery.origin !== undefined ? { originCountry: delivery.origin } : {}),
 				...(delivery.url || delivery.expected ? { receivedOn: null } : {})
 			})
 			.where(and(eq(wish.id, id), eq(wish.boughtBy, userId), isNotNull(wish.boughtOn)))
@@ -902,11 +907,17 @@ export async function setWishDelivery(
 }
 
 /** Its tracking only, kept with the day it is expected (from the bookmark or a share). */
-export async function setWishTracking(k: Kitchen, userId: string, id: number, url: string) {
+export async function setWishTracking(
+	k: Kitchen,
+	userId: string,
+	id: number,
+	url: string,
+	origin: string | null = null
+) {
 	const [done] = await k.run((tx) =>
 		tx
 			.update(wish)
-			.set({ trackingUrl: url, receivedOn: null })
+			.set({ trackingUrl: url, originCountry: origin, receivedOn: null })
 			.where(and(eq(wish.id, id), eq(wish.boughtBy, userId), isNotNull(wish.boughtOn)))
 			.returning({ id: wish.id })
 	);
@@ -967,7 +978,13 @@ export async function untrackedBought(k: Kitchen, userId: string, shown = UNTRAC
 export async function addDirectPurchase(
 	k: Kitchen,
 	userId: string,
-	bought: { title: string; shop: string; tracking: string; expected?: string | null }
+	bought: {
+		title: string;
+		shop: string;
+		tracking: string;
+		expected?: string | null;
+		origin?: string | null;
+	}
 ) {
 	const mine = await personOf(k, userId);
 	if (!mine) return null;
@@ -987,6 +1004,7 @@ export async function addDirectPurchase(
 				boughtBy: userId,
 				trackingUrl: bought.tracking,
 				expectedOn: bought.expected ?? null,
+				originCountry: bought.origin ?? null,
 				direct: true
 			})
 			.returning({ id: wish.id })
@@ -1000,7 +1018,14 @@ export async function unbuyWish(k: Kitchen, userId: string, id: number) {
 	const [done] = await k.run((tx) =>
 		tx
 			.update(wish)
-			.set({ boughtOn: null, boughtBy: null, expenseId: null, trackingUrl: null, receivedOn: null })
+			.set({
+				boughtOn: null,
+				boughtBy: null,
+				expenseId: null,
+				trackingUrl: null,
+				originCountry: null,
+				receivedOn: null
+			})
 			// «Otra compra» was never wished: not into the list (it is removed instead).
 			.where(and(eq(wish.id, id), eq(wish.boughtBy, userId), eq(wish.direct, false)))
 			.returning({ id: wish.id })
@@ -1061,7 +1086,7 @@ export async function describeWishes(
 					: b.received
 						? `, ya llegó el ${b.received}`
 						: b.tracking || b.expected
-							? `, en camino${b.expected ? `, llega el ${b.expected}` : ''}${b.tracking ? `, seguimiento de ${b.tracking.carrier}` : ''}`
+							? `, en camino${b.expected ? `, llega el ${b.expected}` : ''}${b.tracking ? `, seguimiento de ${b.tracking.carrier}` : ''}${b.origin ? `, enviado desde ${countryName(b.origin)}` : ''}`
 							: ', sin seguimiento ni fecha de entrega apuntados';
 				const bought = b
 					? `; ${w.direct ? 'compra que no estaba en la lista, ' : ''}comprado el ${b.on} por ${b.mine ? 'quien pregunta' : b.name}${coming}`

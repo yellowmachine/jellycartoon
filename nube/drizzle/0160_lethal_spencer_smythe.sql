@@ -1,0 +1,1 @@
+ALTER TABLE "wish" ADD COLUMN "origin_country" text;

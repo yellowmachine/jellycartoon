@@ -84,3 +84,45 @@ export function trackingFrom(text: string | null | undefined) {
 	const number = said.replace(/[\s-]/g, '').toUpperCase();
 	return /^[0-9A-Z]{8,40}$/.test(number) && /\d/.test(number) ? numberPage(number) : null;
 }
+
+/** Countries said in Spanish: «DE» → «Alemania». */
+const REGIONS = new Intl.DisplayNames(['es'], { type: 'region', fallback: 'code' });
+
+/** An ISO country code we can name (two letters, a real one); null for anything else. */
+export function countryCode(value: unknown) {
+	const code = typeof value === 'string' ? value.trim().toUpperCase() : '';
+	if (!/^[A-Z]{2}$/.test(code)) return null;
+	try {
+		return REGIONS.of(code) !== code ? code : null;
+	} catch {
+		return null;
+	}
+}
+
+/** «Alemania». */
+export const countryName = (code: string) => REGIONS.of(code) ?? code;
+
+/** Its flag: «🇩🇪». */
+export const flagOf = (code: string) =>
+	String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+
+/**
+ * Where it was sent from, by its number alone: an international postal one (the UPU's S10,
+ * `LX123456789CN`) ends in its country of origin. Found in a pasted number or in a tracking page's
+ * address (17TRACK's, Correos's). Couriers (UPS, DHL, SEUR…) say nothing of it in theirs: null.
+ */
+export function originOfTracking(text: string | null | undefined) {
+	let said = text ?? '';
+	try {
+		said = decodeURIComponent(said);
+	} catch {
+		// As it is.
+	}
+	for (const m of said
+		.toUpperCase()
+		.matchAll(/(?:^|[^A-Z0-9])[A-Z]{2}\d{9}([A-Z]{2})(?![A-Z0-9])/g)) {
+		const code = countryCode(m[1]);
+		if (code) return code;
+	}
+	return null;
+}
