@@ -88,6 +88,11 @@ export const calendarEvent = pgTable(
 		remind: calendarRemind('remind'),
 		/** The day of the last repetition told, so it is told once. */
 		remindedDay: date('reminded_day'),
+		/**
+		 * The day of the last repetition asked about on coming home (#734, `day_so_far`): «¿qué tal
+		 * el médico?» once, whatever the answer.
+		 */
+		askedDay: date('asked_day'),
 		/** Who wrote it down; null if their account is gone, or the house's voice. */
 		userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at').notNull().defaultNow()

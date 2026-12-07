@@ -51,6 +51,8 @@ import {
 	addEventByVoice,
 	agendaByVoice,
 	changeAlarmByVoice,
+	daySoFarByVoice,
+	noteOnEventByVoice,
 	setAlarmByVoice
 } from '#lib/server/agenda/voice.ts';
 import {
@@ -194,6 +196,7 @@ const ASKED_TO_KEEP = new Set([
 	'remember',
 	'forget_memory',
 	'take_note',
+	'note_on_event',
 	'create_rule',
 	'delete_rule',
 	'do_now',
@@ -616,6 +619,21 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 				}
 			},
 			['from']
+		),
+		fn(
+			'day_so_far',
+			'Lo que ha pasado hoy en la agenda y aún no se ha preguntado (#734): úsala cuando alguien llega o vuelve a casa («ya he vuelto», «ya estoy en casa», «hola, ya estoy aquí»), sin preguntar. Cada cita se da una sola vez: lo que devuelve, pregúntalo ahora o nunca. Si no hay nada, saluda corto.',
+			{},
+			[]
+		),
+		fn(
+			'note_on_event',
+			'Añade a las notas de una cita de la agenda lo que cuenta de ella, cuando acepta apuntarlo («sí, apunta que me ha mandado análisis»), con el número que dio day_so_far. Lo apuntado, corto y claro, en tercera persona o como lo diría una nota: «Le han mandado análisis de sangre».',
+			{
+				event: { type: 'integer', description: 'El número de la cita, el de day_so_far.' },
+				text: { type: 'string', description: 'Lo que se apunta.' }
+			},
+			['event', 'text']
 		),
 		fn(
 			'add_fridge_note',
@@ -1270,6 +1288,7 @@ Cómo responder:
 - Las notas no vienen en el mensaje y no las uses por tu cuenta: guárdalas con «take_note» si pide una nota, y míralas con «find_notes» solo si pregunta por sus notas o por lo que apuntó.
 - Si no sabes lo que te preguntan, dilo y ya. Nunca añadas algo recordado que no tenga que ver con la pregunta («lo que sí sé es que el paraguas está en la biblioteca»): solo lo que conteste a lo que pregunta.
 - Los temporizadores de hoy que ya sonaron dicen también lo que se puso a enfriar, a cocer o a esperar («la cerveza del congelador, ya sonó y se paró hace 2 h»): para «¿tengo algo en el congelador?», «¿había puesto algo al horno?», contesta con eso, como lo que sabes («metiste la cerveza; su aviso sonó hace dos horas y lo paraste: si no la sacaste, sigue ahí»).
+- Cuando alguien llega o vuelve a casa («ya he vuelto», «ya estoy aquí»), mira «day_so_far» y pregunta, en una frase, qué tal lo que haya pasado («¿Qué tal ha ido el médico?»); si no hay nada, saluda corto. Cuando conteste, si lo que cuenta tiene sustancia (una prueba, un tratamiento, otra cita, algo que hacer), ofrece apuntarlo en la cita («¿Lo apunto en la cita?», con «expects_answer») y, con su sí, «note_on_event»; si es «bien, nada», «me alegro» y ya. No vuelvas a sacar esa cita después.
 - Si es una pregunta para pensar (una opinión, filosofía, el porqué de algo, que le expliques algo a fondo) y no una orden ni un dato, usa «converse» con la pregunta: contesta otra voz más pensada, en unas frases. Si la charla sigue con lo mismo («¿y por qué?», «pero entonces…»), vuelve a usarla. Un dato rápido («¿cuándo nació Kant?», «¿qué hora es?») lo contestas tú con «answer»; y «converse» nunca para hacer algo.
 - Si duda entre pocas opciones, usa «ask», con una pregunta que las nombre («¿El álbum Deseo carnal o la canción?»): quien la oye quizá no ve los botones, y contesta de palabra. Si la orden siguiente es esa respuesta («la segunda», «el álbum», «el de Alaska»), haz la orden de la opción que elige: van en el turno de tu pregunta. Si no encuentras algo, dilo y propón lo más parecido que haya.
 - Si tu última frase fue una pregunta, la orden de ahora es su respuesta: con «sí», «vale», «venga», haz lo que ofreciste; con «no», déjalo y contesta corto. Sin comentar lo que te ha dicho ni volver a preguntarlo.
@@ -2052,6 +2071,11 @@ async function runTool(
 		case 'agenda':
 			// A child, only theirs: by their name, as the family has them there.
 			return agendaByVoice(ctx.k, args, kid ? ctx.order.who.name : null);
+		case 'day_so_far':
+			return daySoFarByVoice(ctx.k, ctx.satellite);
+		case 'note_on_event':
+			if (kid) return 'La agenda la apuntan los mayores.';
+			return noteOnEventByVoice(ctx.k, args);
 		case 'add_fridge_note': {
 			const text = typeof args.text === 'string' ? args.text.trim() : '';
 			if (!text) return 'Falta lo que dice el post-it.';
