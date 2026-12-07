@@ -13,13 +13,16 @@ test('Viajes opened to keep a shared place: name, point and address', () => {
 	expect(placeDraftOf(q('nombre=Bar'))).toBeNull();
 	expect(
 		placeDraftOf(q('sitio=nuevo&nombre=Bar La Plaza&destino=-2.07,37.65&direccion=Vélez-Rubio'))
-	).toEqual({ name: 'Bar La Plaza', at: [-2.07, 37.65], address: 'Vélez-Rubio' });
-	// Not found: the name only, to search there; a wrong point, none.
-	expect(placeDraftOf(q('sitio=nuevo&nombre=Bar&direccion=Calle'))).toEqual({
-		name: 'Bar',
-		at: null,
-		address: null
-	});
+	).toEqual({ name: 'Bar La Plaza', at: [-2.07, 37.65], address: 'Vélez-Rubio', search: null });
+	// Not found: what to search there; a wrong point, none.
+	expect(placeDraftOf(q('sitio=nuevo&nombre=Bar&direccion=Calle&buscar=Bar, Calle Mayor'))).toEqual(
+		{
+			name: 'Bar',
+			at: null,
+			address: null,
+			search: 'Bar, Calle Mayor'
+		}
+	);
 	expect(placeDraftOf(q('sitio=nuevo&nombre=Bar&destino=500,10'))!.at).toBeNull();
 	expect(placeDraftOf(q('sitio=nuevo&nombre=Bar&destino=abc'))!.at).toBeNull();
 	expect(placeDraftOf(q(`sitio=nuevo&nombre=${'x'.repeat(90)}`))!.name).toHaveLength(60);

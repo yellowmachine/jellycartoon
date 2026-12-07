@@ -91,10 +91,17 @@ async function follow(link: string): Promise<string | null> {
 	return null;
 }
 
-/** «/maps/place/Casa+Pepe,+Calle+Mayor,+5,+Toledo/…»: «Casa Pepe, Calle Mayor, 5, Toledo». */
+/**
+ * «/maps/place/Casa+Pepe,+Calle+Mayor,+5,+Toledo/…», or «?q=Casa+Pepe,+Calle+Mayor…» (where the
+ * phone app's short links often go, with an `ftid` that only Google reads): «Casa Pepe, Calle
+ * Mayor, 5, Toledo».
+ */
 function googlePlaceName(link: string): string | null {
-	const piece = new URL(link).pathname.match(/\/maps\/place\/([^/]+)/)?.[1];
-	if (!piece) return null;
-	const name = decodeURIComponent(piece.replace(/\+/g, ' ')).trim();
+	const url = new URL(link);
+	const piece = url.pathname.match(/\/maps\/place\/([^/]+)/)?.[1];
+	const said = piece
+		? decodeURIComponent(piece.replace(/\+/g, ' '))
+		: (url.searchParams.get('q') ?? url.searchParams.get('query') ?? '');
+	const name = said.replace(/\s+/g, ' ').trim();
 	return name && !parseCoordinates(name) ? name : null;
 }

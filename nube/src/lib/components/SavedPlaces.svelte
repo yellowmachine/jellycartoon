@@ -31,13 +31,26 @@
 		/** Why the last one was not kept, from the server. */
 		problems: { place?: string; route?: string } | null;
 		/** A place shared from a map, to keep (/compartido/sitio): the form open with it. */
-		start?: { name: string; at: LngLat | null; address: string | null } | null;
+		start?: {
+			name: string;
+			at: LngLat | null;
+			address: string | null;
+			search: string | null;
+		} | null;
 	} = $props();
 
 	type PlaceDraft = { id: number | null; name: string; at: LngLat | null; address: string | null };
 	type RouteDraft = { id: number | null; name: string; stops: RouteStop[]; line: LngLat[] | null };
 
-	let place = $state<PlaceDraft | null>(untrack(() => (start ? { id: null, ...start } : null)));
+	let place = $state<PlaceDraft | null>(
+		untrack(() =>
+			start ? { id: null, name: start.name, at: start.at, address: start.address } : null
+		)
+	);
+	/** Shared without its point: searched at once in the form's finder, to choose the right one. */
+	const startSearch = untrack(() =>
+		start && !start.at ? start.search || start.name || null : null
+	);
 	let route = $state<RouteDraft | null>(null);
 	let busy = $state(false);
 	/** Asked twice, without a dialog: «Borrar» and then «Sí, borrar». */
@@ -165,6 +178,7 @@
 					<div class="flex flex-col gap-1 text-sm">
 						Dónde
 						<PointFinder
+							query={place.id === null && !place.at ? startSearch : null}
 							onfound={(p) => {
 								place!.at = p.at;
 								place!.address = p.address;

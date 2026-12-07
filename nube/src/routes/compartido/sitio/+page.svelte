@@ -31,7 +31,8 @@
 			sitio: 'nuevo',
 			nombre: name,
 			...(at ? { destino: at } : {}),
-			...(address ? { direccion: address } : {})
+			...(address ? { direccion: address } : {}),
+			...(!at && asked ? { buscar: asked } : {})
 		})}#sitios`
 	);
 	const choose = (choice: PlaceChoice) => localStorage.setItem(LAST_CHOICE_KEY, choice);
@@ -70,7 +71,7 @@
 				<p class="text-sm text-zinc-400">
 					{at
 						? 'Abre Viajes → Mis sitios con el nombre y el punto puestos: solo falta «Guardar».'
-						: 'Abre Viajes → Mis sitios con el nombre: búscalo allí y guárdalo.'}
+						: 'Abre Viajes → Mis sitios buscándolo: elige el bueno y guárdalo.'}
 				</p>
 				<a href={keep} class="self-start {button('sitios')}" onclick={() => choose('sitios')}
 					>Guardar en Sitios</a

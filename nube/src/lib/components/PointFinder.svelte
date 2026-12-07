@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount, untrack } from 'svelte';
 	import { parseCoordinates } from 'comun/coordinates.ts';
 	import type { LngLat, Place } from 'comun/road.ts';
 
@@ -9,11 +10,16 @@
 	 */
 	let {
 		onfound,
-		placeholder = 'Busca un sitio, o pega coordenadas o un enlace del mapa'
-	}: { onfound: (point: { at: LngLat; address: string | null }) => void; placeholder?: string } =
-		$props();
+		placeholder = 'Busca un sitio, o pega coordenadas o un enlace del mapa',
+		query = null
+	}: {
+		onfound: (point: { at: LngLat; address: string | null }) => void;
+		placeholder?: string;
+		/** Searched as soon as it is shown (a place shared from a map without its point). */
+		query?: string | null;
+	} = $props();
 
-	let text = $state('');
+	let text = $state(untrack(() => query ?? ''));
 	let places = $state<Place[] | null>(null);
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
@@ -38,6 +44,10 @@
 		if (!res?.ok) return void (problem = body?.message ?? 'Sin conexión');
 		places = body;
 	}
+
+	onMount(() => {
+		if (text) void find();
+	});
 
 	function choose(place: Place) {
 		onfound({ at: place.at, address: place.label });
