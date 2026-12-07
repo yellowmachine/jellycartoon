@@ -28,6 +28,8 @@ export interface Host {
 		as: AskAs,
 		choices: string[]
 	): Promise<(boolean | number | string | null)[]>;
+	/** The family's day (`YYYY-MM-DD`), for `today`; without it, the day in UTC. */
+	today?(): string;
 }
 
 export interface PlannedEffect {
@@ -163,7 +165,14 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						const { v, o: from } = await value(p, ctx);
 						o |= from | (isRec(v) ? FROM.family : 0);
 						// As Ruby: nil is put in as nothing.
-						s += v === null ? '' : Array.isArray(v) ? v.join(', ') : isRec(v) ? v.id : String(v);
+						s +=
+							v === null
+								? ''
+								: Array.isArray(v)
+									? v.map(asText).join(', ')
+									: isRec(v)
+										? v.id
+										: asText(v);
 					}
 				}
 				return T0(s, o);
@@ -176,6 +185,8 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				);
 			}
 			case 'var':
+				// The day the order runs: written in the order, as a literal is.
+				if (e.name === 'today') return T0(host.today?.() ?? new Date().toISOString().slice(0, 10));
 				return lookup(e.name, ctx);
 			case 'field':
 			case 'method': {
@@ -377,6 +388,10 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		const joined = (list: T[]) => list.reduce((o, x) => o | x.o, of.o);
 		switch (e.name) {
 			case 'count':
+				if (e.k === 'method' && e.block) {
+					const got = await eachValue(e, of, ctx);
+					return T0(got.filter((x) => x.v === true).length, joined(got));
+				}
 				return T0(of.v.length, of.o);
 			case 'first':
 			case 'last': {
@@ -443,7 +458,13 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				return T0(of.v.length > 0, of.o);
 			case 'join': {
 				const sep = e.k === 'method' && e.args[0] ? await value(e.args[0], ctx) : T0(', ');
-				return T0(of.v.filter((x) => x !== null).join(String(sep.v)), of.o | sep.o);
+				return T0(
+					of.v
+						.filter((x) => x !== null)
+						.map(asText)
+						.join(String(sep.v)),
+					of.o | sep.o
+				);
 			}
 			case 'map':
 			case 'collect': {
@@ -453,14 +474,39 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 					joined(got)
 				);
 			}
-			case 'select': {
+			case 'select':
+			case 'reject': {
 				// Which stay: decided by what each answer comes from.
 				const keep = await eachValue(e as Expr & { k: 'method' }, of, ctx);
-				// Not known for one: left out, and said so where the plan is offered.
+				// Not known for one: left out (of both), and said so where the plan is offered.
+				const stays = e.name === 'select';
 				return T0(
-					of.v.filter((_, i) => keep[i]!.v === true),
+					of.v.filter((_, i) => keep[i]!.v === stays),
 					joined(keep)
 				);
+			}
+			case 'find': {
+				const got = await eachValue(e as Expr & { k: 'method' }, of, ctx);
+				const i = got.findIndex((x) => x.v === true);
+				// Which one: chosen by the answers up to it (the rest were not looked at, as Ruby).
+				return T0(i < 0 ? null : of.v[i]!, joined(i < 0 ? got : got.slice(0, i + 1)));
+			}
+			case 'all?':
+			case 'none?': {
+				const got = await eachValue(e as Expr & { k: 'method' }, of, ctx);
+				// One that decides it (a no for `all?`, a yes for `none?`); else one not known: nil.
+				const decides = e.name === 'none?';
+				if (got.some((x) => x.v === decides)) return T0(false, joined(got));
+				return T0(got.some((x) => x.v === null) ? null : true, joined(got));
+			}
+			case 'include?': {
+				const w = await value((e as Expr & { k: 'method' }).args[0]!, ctx);
+				if (w.v === null) return T0(null, of.o | w.o);
+				const same = (x: Val) =>
+					typeof x === 'string' && typeof w.v === 'string'
+						? x.toLowerCase() === w.v.toLowerCase()
+						: x === w.v;
+				return T0(of.v.some(same), of.o | w.o);
 			}
 		}
 		throw new RunError('unknown', `a list has no \`${e.name}\``);
@@ -659,6 +705,11 @@ function compare(x: Val, y: Val): number {
 				? 1
 				: 0
 		: a.localeCompare(b, 'es');
+}
+
+/** A value put in a text: a number as Spanish writes it (`60,47`), the rest as it is. */
+function asText(v: Val): string {
+	return typeof v === 'number' ? String(v).replace('.', ',') : String(v);
 }
 
 /** A day (YYYY-MM-DD) and so many days after (or before, negative). */

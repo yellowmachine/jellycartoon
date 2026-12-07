@@ -70,6 +70,11 @@ const LIST_METHODS = new Set([
 	'map',
 	'collect',
 	'select',
+	'reject',
+	'find',
+	'all?',
+	'none?',
+	'include?',
 	'each',
 	'sum',
 	'min',
@@ -84,7 +89,12 @@ const BLOCK_VALUE = new Set([
 	'map',
 	'collect',
 	'select',
+	'reject',
+	'find',
+	'count',
 	'any?',
+	'all?',
+	'none?',
 	'sum',
 	'min_by',
 	'max_by',
@@ -110,6 +120,7 @@ const WORDS = new Set([
 	'false',
 	'nil',
 	'it',
+	'today',
 	'for',
 	'in',
 	'begin',
@@ -510,7 +521,8 @@ class NowParser {
 				this.i++;
 				return { k: 'lit', v: null, at };
 			}
-			if (WORDS.has(t.v) && t.v !== 'ask' && t.v !== 'it') this.fail(`unexpected \`${t.v}\``);
+			if (WORDS.has(t.v) && t.v !== 'ask' && t.v !== 'it' && t.v !== 'today')
+				this.fail(`unexpected \`${t.v}\``);
 			this.i++;
 			if (this.is('punct', '(')) return { k: 'call', name: t.v, ...this.callArgs(), at };
 			return { k: 'var', name: t.v, at };
@@ -665,6 +677,7 @@ export function checkOrder(order: Order, m: Manifest) {
 				};
 			}
 			case 'var': {
+				if (e.name === 'today') return { t: { k: 'day' }, nullable: false };
 				const v = lookup(e.name);
 				if (!v)
 					fail(
@@ -829,7 +842,30 @@ export function checkOrder(order: Order, m: Manifest) {
 		const args = e.k === 'method' ? e.args : [];
 		switch (e.name) {
 			case 'count':
+				// `count { |c| … }`: how many the block says yes for.
+				if (e.k === 'method' && e.block)
+					fits(blockValue(e, item), { k: 'bool' }, true, e.at, '`count`’s block');
+				else if (args.length) fail(e.at, '`count` takes a block: `count { |x| … }`');
 				return { t: { k: 'number' }, nullable: false };
+			case 'all?':
+			case 'none?':
+				if (e.k !== 'method' || !e.block)
+					fail(e.at, `\`${e.name}\` takes a block: \`${e.name} { |x| … }\``);
+				fits(blockValue(e, item), { k: 'bool' }, true, e.at, `\`${e.name}\`’s block`);
+				// One not known and none to decide it: not known.
+				return { t: { k: 'bool' }, nullable: true };
+			case 'find':
+				fits(blockValue(e, item), { k: 'bool' }, true, e.at, '`find`’s block');
+				return { t: item.t, nullable: true };
+			case 'include?': {
+				if (args.length !== 1 || (e.k === 'method' && e.block))
+					fail(e.at, '`include?` takes what to look for: `include?("Luis")`');
+				if (item.t.k === 'record')
+					fail(e.at, '`include?` looks for a value: `any? { |x| x.title == "…" }`');
+				const w = expr(args[0]!, inBlock);
+				fits(w, item.t, true, args[0]!.at, '`include?`’s value');
+				return { t: { k: 'bool' }, nullable: w.nullable };
+			}
 			case 'first':
 			case 'last':
 				// `first(3)`: a list of the first three; without it, the first one (or nil).
@@ -902,8 +938,9 @@ export function checkOrder(order: Order, m: Manifest) {
 				const v = blockValue(e, item);
 				return { t: v.t.k === 'text' ? { k: 'texts' } : { k: 'list', of: v.t }, nullable: false };
 			}
-			case 'select': {
-				fits(blockValue(e, item), { k: 'bool' }, true, e.at, '`select`’s block');
+			case 'select':
+			case 'reject': {
+				fits(blockValue(e, item), { k: 'bool' }, true, e.at, `\`${e.name}\`’s block`);
 				return of;
 			}
 			case 'each':

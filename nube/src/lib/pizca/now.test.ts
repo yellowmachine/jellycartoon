@@ -671,6 +671,66 @@ test('block 1 (#711): arithmetic, sum/min/max, sort_by, first(n), round; days ±
 	expect(why('  w.sort_by { |x| x.bought }')).toContain('orders by a number');
 });
 
+test('block 2 (#711): reject, find, count/all?/none? with a block, include? in lists, today, numbers as Spanish writes them', async () => {
+	const { SEILIDE_MANIFEST } = await import('#lib/pizca-seilide.ts');
+	const e = (id: string, title: string, day: string, time: string | null, people: string[]) => ({
+		record: 'event',
+		id,
+		fields: { title, day, time, people }
+	});
+	const host: Host = {
+		read: async () => [
+			e('1', 'Dentista', '2026-12-10', '10:00', ['Ana']),
+			e('2', 'Pediatra', '2026-12-12', null, ['Luis']),
+			e('3', 'Fútbol', '2026-12-14', '18:00', ['Luis', 'María'])
+		],
+		askMany: async () => [],
+		today: () => '2026-12-07'
+	};
+	const run = async (body: string) => {
+		const o = readOrder(`now do\n  c = events(days: 30)\n${body}\nend`);
+		checkOrder(o, SEILIDE_MANIFEST);
+		return (await runOrder(o, SEILIDE_MANIFEST, host)).value!.v;
+	};
+	expect(await run('  c.reject { |x| x.time == nil }.map { |x| x.title }')).toEqual([
+		'Dentista',
+		'Fútbol'
+	]);
+	expect(await run('  c.find { |x| x.people.include?("luis") }.title')).toBe('Pediatra');
+	expect(await run('  c.find { |x| x.title == "Nada" } == nil')).toBe(true);
+	expect(await run('  c.count { |x| x.people.include?("Luis") }')).toBe(2);
+	expect(await run('  c.all? { |x| x.time != nil }')).toBe(false);
+	expect(await run('  c.none? { |x| x.title == "Nada" }')).toBe(true);
+	expect(await run('  c.map { |x| x.title }.include?("Fútbol")')).toBe(true);
+	expect(await run('  today')).toBe('2026-12-07');
+	expect(await run('  Date.today + 1')).toBe('2026-12-08');
+	expect(await run('  c.first.day - today')).toBe(3);
+	expect(await run('  "Faltan #{c.first.day - today} días"')).toBe('Faltan 3 días');
+	expect(await run('  "Cuesta #{60.47} €; #{[1.5, 2].join(" y ")}"')).toBe(
+		'Cuesta 60,47 €; 1,5 y 2'
+	);
+	// A block that is not known for one, and none to decide it: not known.
+	const unsure: Host = {
+		...host,
+		read: async () => [e('1', 'A', '2026-12-10', null, []), e('2', 'B', '2026-12-10', '9:00', [])]
+	};
+	const o = readOrder('now do\n  events().all? { |x| x.time > "08:00" }\nend');
+	checkOrder(o, SEILIDE_MANIFEST);
+	expect((await runOrder(o, SEILIDE_MANIFEST, unsure)).value!.v).toBeNull();
+	const why = (body: string) => {
+		try {
+			checkOrder(readOrder(`now do\n  c = events()\n${body}\nend`), SEILIDE_MANIFEST);
+		} catch (err) {
+			return (err as Error).message;
+		}
+		return null;
+	};
+	expect(why('  c.all?')).toContain('takes a block');
+	expect(why('  c.include?("x")')).toContain('looks for a value');
+	expect(why('  c.map { |x| x.title }.include?(3)')).toContain('`include?`’s value');
+	expect(why('  today = 3\n  today')).toContain('cannot name');
+});
+
 test('as Ruby (#711): a last `if` whose branches do something and end with the answer; names inside an `if` value', async () => {
 	const { SEILIDE_MANIFEST } = await import('#lib/pizca-seilide.ts');
 	const host: Host = {
