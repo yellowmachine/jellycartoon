@@ -57,6 +57,8 @@ import {
 	proposePlugSkip
 } from '#lib/server/plugs/pause-card.ts';
 import { pauseLine, PROPOSE_PLUG_PAUSE, PROPOSE_PLUG_SKIP, skipLine } from '#lib/plug-pause.ts';
+import { PROPOSE_TRIP, tripLine } from '#lib/trip-card.ts';
+import { makeTripFromCard, proposeTrip } from '#lib/server/trips/trip-card.ts';
 import { addWishFromCard, PROPOSE_WISH, proposeWish, wishLine } from '#lib/server/wishes.ts';
 import { applyEffects, ORDER_MS, planOrder } from '#lib/server/pizca-seilide.ts';
 import { effectSaid, orderLine, type OrderCard } from '#lib/order-said.ts';
@@ -360,6 +362,7 @@ Cómo escribir:
   - Lo que quiere dejar programado para un día y una hora («mañana a las 9 pon el termo una hora si…, y a las 3 avísame para poner la lavadora»), con «propose_plan», todo en una sola tarjeta: los avisos sin más, en «avisos»; lo que enciende o apaga un enchufe o lleva condición, en «encargos», cada uno en su frase con su día y su hora. Si no está claro el día o la hora, pregunta antes en una frase. Para que un enchufe no se encienda solo un rato («que no se encienda el termo esta tarde»), «propose_plug_skip», no un encargo. Para ver lo programado, «read_errands»; para cambiar el día o la hora de uno o cancelarlo, «propose_errand_change» con su número, en una tarjeta que la persona confirma.
   - Lo que se hace sobre varias citas de la Agenda a la vez, según cuáles sean («pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de la semana que viene»), con «propose_order»: enseña una tarjeta con lo que haría y la persona lo hace con un toque.
   - Si para lo que pide haría falta consultar un sitio de fuera uno por uno (cómo va cada juego en Linux, el precio de cada cosa…) y no está entre sus fuentes (abajo), puedes proponer uno con «suggest_source»: solo una API pública que contesta JSON sin clave ni registro, y que conozcas bien. La persona la prueba y la añade con un toque; después ya vale para «propose_order». Di que la pruebe antes, porque la escribes de memoria.
+  - Un viaje que quiere crear («crea un viaje el miércoles a las 9 a la ITV de Vélez-Rubio»), con «propose_trip»: la tarjeta lleva el sitio que encuentra en el mapa; dile cuál ha encontrado, por si no es ese. Sin el día o la hora de salida, pregunta antes en una frase.
   - Una receta para hacer, con «propose_recipe», entera; no la escribas también en el texto. Ajústala a lo que ha dicho (su molde, su horno, cuántos son). Si está en el recetario (abajo), léela con «read_recipe» antes de hablar de ella.
 - Para enseñar algo que se ve mejor que con palabras: una gráfica de gastos («show_spending_chart») o la propia página de la sección ya filtrada («open_page»), que se abre en grande al lado del chat. Solo cuando ayuda; no las dos para lo mismo.
 - Los datos de la familia (agenda, gastos, notas, lo que recuerda la voz, reglas, viajes) no vienen en este mensaje: léelos con sus herramientas antes de contestar, y cruza varias si la pregunta lo pide. Las cifras y las fechas, solo las que te den las herramientas; si no hay datos, dilo. Di de qué días o meses hablas.
@@ -372,6 +375,7 @@ ${
 }
 - El texto acompaña a las tarjetas: por qué esas cosas, un consejo, qué viene después. Breve.
 - Lo que conviene «para más adelante» (no ahora), en el texto, en pocas líneas: no en la tarjeta de compra.
+- Si para lo que pide no tienes herramienta ni tarjeta, dilo claro a la primera, en una frase, y di cómo hacerlo en la app. Abrir una página («open_page») no es hacerlo: no digas que lo has dejado listo. Nunca digas que preguntaste, dijiste o hiciste algo antes si no está en lo hablado.
 - Nada se guarda sin que la persona lo toque, salvo los informes que pide («make_report» los guarda): no digas que has añadido o guardado nada más. Si después aparece en lo hablado que lo añadió o guardó, ya está hecho.
 ${context.style ? `- El carácter de la casa, solo en el tono, sin nombrarlo: «${context.style}». Nunca lo escribas como etiqueta ni encabezado («Con buen humor: …»): que se note en cómo lo dices.\n` : ''}
 Ahora es ${today} (${localDay()}).
@@ -409,6 +413,7 @@ function cardLine(card: ChatCard) {
 	if (card.kind === 'encargos') return planLine(card);
 	if (card.kind === 'cambio-encargo') return changeLine(card);
 	if (card.kind === 'pausa-enchufe') return pauseLine(card);
+	if (card.kind === 'viaje') return tripLine(card);
 	if (card.kind === 'saltar-horario') return skipLine(card);
 	if (card.kind === 'busqueda')
 		return `[Buscado en internet: «${card.query}». Fuentes: ${card.sources.map((s) => s.title).join('; ') || 'ninguna'}]`;
@@ -822,6 +827,8 @@ async function runTool(
 			return proposeErrandChange(k, userId, args);
 		case 'propose_plug_pause':
 			return proposePlugPause(k, args);
+		case 'propose_trip':
+			return proposeTrip(k, args);
 		case 'propose_plug_skip':
 			return proposePlugSkip(k, args);
 		case 'propose_wish':
@@ -1333,6 +1340,7 @@ export async function askChat(
 				PROPOSE_ERRAND_CHANGE,
 				PROPOSE_PLUG_PAUSE,
 				PROPOSE_PLUG_SKIP,
+				PROPOSE_TRIP,
 				PROPOSE_WISH,
 				PROPOSE_ORDER,
 				SUGGEST_SOURCE,
@@ -1505,6 +1513,22 @@ export async function applyPauseFromCard(
 	const found = await cardOf(k, userId, messageId, index);
 	if (found?.card.kind !== 'pausa-enchufe') return null;
 	const done = await applyPlugPause(k, found.card);
+	if ('problem' in done) return done;
+	found.cards[index] = done.card;
+	await saveCards(k, userId, messageId, found.cards);
+	return done;
+}
+
+/** «Crear viaje» on a trip card: made once. The card, or why not; null if no card. */
+export async function makeTripFromChat(
+	k: Kitchen,
+	userId: string,
+	messageId: number,
+	index: number
+) {
+	const found = await cardOf(k, userId, messageId, index);
+	if (found?.card.kind !== 'viaje') return null;
+	const done = await makeTripFromCard(k, found.card);
 	if ('problem' in done) return done;
 	found.cards[index] = done.card;
 	await saveCards(k, userId, messageId, found.cards);

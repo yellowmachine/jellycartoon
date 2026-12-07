@@ -150,8 +150,9 @@
 		ruta del trabajo».
 	</p>
 
-	<div class="grid gap-6 lg:grid-cols-2">
-		<div class="flex flex-col gap-6">
+	<!-- grid-cols-1 (minmax(0, 1fr)): a long line (a route's stops, the places' list) does not widen it past the phone's screen. -->
+	<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+		<div class="flex min-w-0 flex-col gap-6">
 			{#if place}
 				<form
 					method="post"
@@ -426,7 +427,7 @@
 		</div>
 
 		{#if map}
-			<div class="lg:sticky lg:top-4 lg:self-start">
+			<div class="min-w-0 lg:sticky lg:top-4 lg:self-start">
 				<PlacesMap
 					{marks}
 					line={route?.line ?? null}

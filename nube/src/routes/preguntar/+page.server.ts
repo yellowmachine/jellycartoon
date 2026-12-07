@@ -9,6 +9,7 @@ import {
 	applyChangeFromCard,
 	applyPauseFromCard,
 	applySkipFromCard,
+	makeTripFromChat,
 	applyOrderFromCard,
 	addSourceFromCard,
 	trySourceFromCard,
@@ -135,6 +136,18 @@ export const actions: Actions = {
 		if (done === null) return fail(404, { message: 'Esa tarjeta ya no está' });
 		if ('problem' in done) return fail(400, { message: done.problem });
 		return { pause: done.card };
+	},
+	/** A trip card: the trip made in Viajes, with its way by car. */
+	trip: async ({ request, locals }) => {
+		const form = await request.formData();
+		const message = numberOf(form, 'message');
+		const card = numberOf(form, 'card');
+		if (message === null || card === null) return fail(400, { message: 'Falta la tarjeta' });
+		const k = await kitchenOf(locals.user!.id);
+		const done = await makeTripFromChat(k, locals.user!.id, message, card);
+		if (done === null) return fail(404, { message: 'Esa tarjeta ya no está' });
+		if ('problem' in done) return fail(400, { message: done.problem });
+		return { trip: done.card };
 	},
 	/** A skip card (#557): a plug's schedules skipped for a while, or back. */
 	skip: async ({ request, locals }) => {

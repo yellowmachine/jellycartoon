@@ -193,6 +193,19 @@ try {
 			insert into saved_place (family_id, user_id, name, lon, lat, address)
 			values (${family}, ${userId}, ${name}, ${lon}, ${lat}, ${address})`;
 
+	// Carretera: a route kept with its stops, long names as people write them.
+	await sql`
+		insert into saved_route (family_id, user_id, name, stops, line, distance, duration)
+		values (${family}, ${userId}, 'A casa de la abuela por la autovía', ${sql.json([
+			{ name: 'Casa', at: [-3.7038, 40.4168] },
+			{ name: 'Gasolinera Repsol Autovía de Toledo km 34', at: [-3.83, 40.15] },
+			{ name: 'Casa de la abuela', at: [-4.0273, 39.8628] }
+		])}, ${sql.json([
+			[-3.7038, 40.4168],
+			[-3.83, 40.15],
+			[-4.0273, 39.8628]
+		])}, 74100, 4080)`;
+
 	// Nevera: post-its for everyone, and the shopping list with a couple already bought.
 	for (const [text, until] of [
 		['Llamar al fontanero', null],
