@@ -57,7 +57,8 @@ export async function readDeliveryDay(
 			prompt: text,
 			name: 'delivery',
 			schema: SCHEMA,
-			maxTokens: 100,
+			// Room enough: cut short, OpenRouter's answer is an error («se cortó por larga»).
+			maxTokens: 400,
 			timeoutMs: 45_000
 		});
 		return { day: dayFromAnswer(answer, today) };

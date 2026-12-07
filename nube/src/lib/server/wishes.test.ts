@@ -681,21 +681,30 @@ describe('its tracking', () => {
 		const [{ id }] = await seen(pepe, 'pepe');
 		await giveWish(pepe, 'pepe', false, id!, true);
 		await buyWish(pepe, 'pepe', false, id!, day);
-		expect(await untrackedBought(pepe, 'pepe')).toMatchObject([{ id, title: 'Reloj' }]);
-		expect(await untrackedBought(ana, 'ana')).toEqual([]);
+		expect(await untrackedBought(pepe, 'pepe')).toMatchObject({
+			items: [{ id, title: 'Reloj' }],
+			more: false
+		});
+		// One at a time: «Ver más compras».
+		expect((await untrackedBought(pepe, 'pepe', 0)).items).toHaveLength(1);
+		expect(await untrackedBought(ana, 'ana')).toEqual({ items: [], more: false });
 		expect(await setWishTracking(ana, 'ana', id!, correos)).toBe(false);
 		expect(await setWishTracking(pepe, 'pepe', id!, correos)).toBe(true);
+		// Preguntar knows it is coming; Ana is told nothing of it.
+		expect(await describeWishes(pepe, 'pepe')).toContain('en camino, seguimiento de Correos');
+		expect(await describeWishes(ana, 'ana')).not.toContain('en camino');
 		expect((await seen(pepe, 'pepe'))[0]!.bought).toMatchObject({
 			tracking: { url: correos, carrier: 'Correos' },
 			received: null
 		});
 		// Ana must not learn it is coming.
 		expect((await seen(ana, 'ana'))[0]!.bought).toBeNull();
-		expect(await untrackedBought(pepe, 'pepe')).toEqual([]);
+		expect(await untrackedBought(pepe, 'pepe')).toEqual({ items: [], more: false });
 		// «Ha llegado», by who bought it.
 		expect(await receivedWish(ana, 'ana', id!, day)).toBe(false);
 		expect(await receivedWish(pepe, 'pepe', id!, day)).toBe(true);
 		expect((await seen(pepe, 'pepe'))[0]!.bought?.received).toBe(day);
+		expect(await describeWishes(pepe, 'pepe')).toContain(`ya llegó el ${day}`);
 		// Undone: back in the list, without its tracking.
 		expect(await unbuyWish(pepe, 'pepe', id!)).toBe(true);
 		await buyWish(pepe, 'pepe', false, id!, day);

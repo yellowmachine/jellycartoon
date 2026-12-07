@@ -3,6 +3,8 @@ import type { ChatMessage } from '#lib/chat.ts';
 export interface ChatData {
 	messages: ChatMessage[];
 	toBuy: string[];
+	/** The models, as said under the box: «Haiku 5.5», going up to «Sonnet 5.5». */
+	models?: { start: string; up: string | null };
 }
 
 /** The chat as its page loads it, for the panel and the phone's sheet. */

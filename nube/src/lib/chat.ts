@@ -113,6 +113,19 @@ export interface UsedCard {
 	code?: string[];
 	/** What the answer cost in the AI, in dollars (OpenRouter's), all its calls together. */
 	cost?: number;
+	/** The model that answered (its last call): «anthropic/claude-haiku-5.5». */
+	model?: string;
+	/** It went up to a more able model on its way (by itself, or as asked by the quick one). */
+	raised?: boolean;
+	/** Answered by the quick model with a more able one there: «Pensar más» asks it again with it. */
+	more?: boolean;
+}
+
+/** A model's id as said under the box and the answer: «Haiku 5.5», «Sonnet 5.5», else its name. */
+export function modelLabel(id: string) {
+	const name = id.split('/').pop() ?? id;
+	const m = /^claude-(haiku|sonnet|opus|fable)-(.+)$/.exec(name);
+	return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}` : name;
 }
 
 export interface ChatMessage {

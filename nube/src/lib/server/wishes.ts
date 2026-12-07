@@ -870,7 +870,11 @@ export async function setWishExpense(k: Kitchen, userId: string, id: number, exp
 /** Bought wishes followed this long, at most: an order comes in days, not months. */
 export const TRACKING_DAYS = 90;
 /** Offered to take a tracking, at most: the newest bought. */
-const UNTRACKED_SHOWN = 12;
+export const UNTRACKED_SHOWN = 12;
+/** «Ver más compras» shows this many at most. */
+export const UNTRACKED_MAX = 120;
+/** How far back «¿De qué compra es?» looks: a slow order from abroad, a late e-mail. */
+const UNTRACKED_DAYS = 365;
 
 /**
  * Its tracking page (lib/tracking.ts) and the day it is expected (either may be null: none), by who
@@ -927,7 +931,8 @@ export async function receivedWish(k: Kitchen, userId: string, id: number, on: s
  * What a tracking pasted or brought may be of: what they bought lately, with none yet and not come,
  * the newest first.
  */
-export async function untrackedBought(k: Kitchen, userId: string) {
+export async function untrackedBought(k: Kitchen, userId: string, shown = UNTRACKED_SHOWN) {
+	const limit = Math.min(Math.max(shown, 1), UNTRACKED_MAX);
 	const rows = await k.run((tx) =>
 		tx
 			.select({ id: wish.id, title: wish.title, shop: wish.shop, url: wish.url, on: wish.boughtOn })
@@ -937,18 +942,22 @@ export async function untrackedBought(k: Kitchen, userId: string) {
 					eq(wish.boughtBy, userId),
 					isNull(wish.trackingUrl),
 					isNull(wish.receivedOn),
-					gte(wish.boughtOn, addDays(today(), -TRACKING_DAYS))
+					gte(wish.boughtOn, addDays(today(), -UNTRACKED_DAYS))
 				)
 			)
 			.orderBy(desc(wish.boughtOn), desc(wish.id))
-			.limit(UNTRACKED_SHOWN)
+			// One more than shown: whether there are more, without counting them.
+			.limit(limit + 1)
 	);
-	return rows.map((r) => ({
-		id: r.id,
-		title: r.title,
-		shop: (r.shop.includes('.') && knownShop(r.url)) || r.shop,
-		on: r.on!
-	}));
+	return {
+		items: rows.slice(0, limit).map((r) => ({
+			id: r.id,
+			title: r.title,
+			shop: (r.shop.includes('.') && knownShop(r.url)) || r.shop,
+			on: r.on!
+		})),
+		more: rows.length > limit
+	};
 }
 
 /**
@@ -1028,28 +1037,42 @@ export async function describeWishes(
 	if (!found.length) return 'No hay ningún deseo así en la lista.';
 	const nameOf = new Map(people.map((p) => [p.id, p.me ? `${p.name} (quien pregunta)` : p.name]));
 	const order = (w: WishView) => WISH_PRIORITIES.indexOf(w.priority);
-	return found
-		.sort((a, b) => Number(Boolean(a.bought)) - Number(Boolean(b.bought)) || order(a) - order(b))
-		.slice(0, SAID_WISHES)
-		.map((w) => {
-			const seen = seenOn(w.priceAt);
-			const price = costText(w);
-			const priced = price ? `, ${price}${seen ? ` visto ${seen}` : ''}` : ', sin precio';
-			const gift = w.gift
-				? w.gift.mine
-					? '; lo regala quien pregunta'
-					: `; lo regala ${w.gift.name}`
-				: '';
-			const when = w.bought ? '' : `; para: «${WISH_PRIORITY_LABELS[w.priority]}»`;
-			const bought = w.bought
-				? `; comprado el ${w.bought.on} por ${w.bought.mine ? 'quien pregunta' : w.bought.name}`
-				: '';
-			// Which game it is in Steam (two «Resident Evil 4»: by their number, #711).
-			const app = steamApp(w.url);
-			const steam = app ? `; Steam app ${app}` : '';
-			return `${nameOf.get(w.personId)}: «${w.title}» (${w.shop}${priced})${w.note ? `, nota: ${w.note}` : ''}${steam}${when}${gift}${bought}`;
-		})
-		.join('\n');
+	const group = (w: WishView) =>
+		!w.bought ? 0 : !w.bought.received && (w.bought.tracking || w.bought.expected) ? 1 : 2;
+	return (
+		found
+			// Not bought first; of the bought, what is on its way (cut to SAID_WISHES, it stays in).
+			.sort((a, b) => group(a) - group(b) || order(a) - order(b))
+			.slice(0, SAID_WISHES)
+			.map((w) => {
+				const seen = seenOn(w.priceAt);
+				const price = costText(w);
+				const priced = price ? `, ${price}${seen ? ` visto ${seen}` : ''}` : ', sin precio';
+				const gift = w.gift
+					? w.gift.mine
+						? '; lo regala quien pregunta'
+						: `; lo regala ${w.gift.name}`
+					: '';
+				const when = w.bought ? '' : `; para: «${WISH_PRIORITY_LABELS[w.priority]}»`;
+				const b = w.bought;
+				// Its way (Deseos → «En camino»): with a tracking or a day, until it has come.
+				const coming = !b
+					? ''
+					: b.received
+						? `, ya llegó el ${b.received}`
+						: b.tracking || b.expected
+							? `, en camino${b.expected ? `, llega el ${b.expected}` : ''}${b.tracking ? `, seguimiento de ${b.tracking.carrier}` : ''}`
+							: ', sin seguimiento ni fecha de entrega apuntados';
+				const bought = b
+					? `; ${w.direct ? 'compra que no estaba en la lista, ' : ''}comprado el ${b.on} por ${b.mine ? 'quien pregunta' : b.name}${coming}`
+					: '';
+				// Which game it is in Steam (two «Resident Evil 4»: by their number, #711).
+				const app = steamApp(w.url);
+				const steam = app ? `; Steam app ${app}` : '';
+				return `${nameOf.get(w.personId)}: «${w.title}» (${w.shop}${priced})${w.note ? `, nota: ${w.note}` : ''}${steam}${when}${gift}${bought}`;
+			})
+			.join('\n')
+	);
 }
 
 /** The name of a person of the family, for what Preguntar is told is open. */

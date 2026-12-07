@@ -14,7 +14,8 @@ const CARRIERS: [RegExp, string][] = [
 	[/(^|\.)mrw\.(es|com)$/, 'MRW'],
 	[/(^|\.)(gls-spain\.es|gls-group\.(com|eu)|gls-es\.com)$/, 'GLS'],
 	[/(^|\.)ups\.com$/, 'UPS'],
-	[/(^|\.)dhl\.(com|es|de)$/, 'DHL'],
+	// Its own top-level domain too: mydhl.express.dhl.
+	[/(^|\.)dhl(\.(com|es|de))?$/, 'DHL'],
 	[/(^|\.)nacex\.(es|com)$/, 'Nacex'],
 	[/(^|\.)cttexpress\.com$/, 'CTT Express'],
 	[/(^|\.)ctt\.(pt|es)$/, 'CTT'],

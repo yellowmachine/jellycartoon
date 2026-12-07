@@ -432,11 +432,13 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const id = idOf(form);
 		if (!id) return fail(400, { message: 'Falta cuál' });
-		const pasted = text(form, 'seguimiento')?.trim() ?? '';
+		// «Quitar el seguimiento»: neither, whatever the fields say.
+		const off = Boolean(form.get('quitar'));
+		const pasted = off ? '' : (text(form, 'seguimiento')?.trim() ?? '');
 		const url = pasted ? trackingFrom(pasted) : null;
 		if (pasted && !url)
 			return fail(400, { message: 'Eso no es un enlace de seguimiento ni un número de envío' });
-		const day = text(form, 'llega')?.trim() || null;
+		const day = off ? null : text(form, 'llega')?.trim() || null;
 		if (day && !isDay(day)) return fail(400, { message: 'Esa fecha no se entiende' });
 		if (!(await setWishDelivery(await kitchenOf(userId), userId, id, { url, expected: day })))
 			return fail(404, { message: 'Ese deseo ya no está' });

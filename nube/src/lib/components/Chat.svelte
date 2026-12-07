@@ -18,7 +18,7 @@
 	import FuenteCard from '#lib/components/FuenteCard.svelte';
 	import PizcaCode from '#lib/components/PizcaCode.svelte';
 	import ShoppingCard from '#lib/components/ShoppingCard.svelte';
-	import { firstRead, MAX_CHAT_QUESTION, type ChatMessage } from '#lib/chat.ts';
+	import { firstRead, MAX_CHAT_QUESTION, modelLabel, type ChatMessage } from '#lib/chat.ts';
 
 	/**
 	 * «Preguntar» (#470): a chat with the family's AI, each person their own. Its answers bring cards
@@ -36,7 +36,8 @@
 		path = null,
 		compact = false,
 		over,
-		heading
+		heading,
+		models
 	}: {
 		messages: ChatMessage[];
 		toBuy: string[];
@@ -47,6 +48,8 @@
 		over?: () => void;
 		/** Before «Empezar de nuevo»: the page's title, or the panel's buttons. */
 		heading?: Snippet;
+		/** Who answers, said small under the box: «Haiku 5.5 · sube a Sonnet 5.5 si hace falta». */
+		models?: { start: string; up: string | null };
 	} = $props();
 
 	// Its own copies, changed by what the actions answer.
@@ -119,12 +122,15 @@
 	 * Asked for them, as if written (#711): once a source is added from its card, the question it
 	 * was for goes on by itself, said in the chat. Not while another is being answered.
 	 */
-	async function goOn(text: string) {
+	async function goOn(text: string, deeper = false) {
 		if (pending || !input?.form) return;
 		question = text;
+		more = deeper;
 		await tick();
 		input.form.requestSubmit();
 	}
+	/** «Pensar más»: the next question goes with the more able model. */
+	let more = $state(false);
 
 	const toBottom = async () => {
 		await tick();
@@ -380,14 +386,25 @@
 										ondone={(done) => setCard(m.id, i, () => done)}
 									/>
 								{:else if card.kind === 'consultas'}
-									{#if card.items.length || card.cost}
+									{#if card.items.length || card.cost || card.model}
 										<p class="mt-1 text-xs text-zinc-500">
 											{[
 												card.items.length ? `Miré: ${card.items.join(' · ')}` : '',
+												card.model ? `${card.raised ? 'con ' : ''}${modelLabel(card.model)}` : '',
 												card.cost ? dollars(card.cost) : ''
 											]
 												.filter(Boolean)
 												.join(' · ')}
+											{#if card.more && m.id === messages.at(-1)?.id && !pending}
+												·
+												<button
+													type="button"
+													class="text-amber-400/80 hover:underline"
+													title="Lo pregunta otra vez a un modelo más capaz"
+													onclick={() => goOn('Piénsalo mejor, con más cuidado.', true)}
+													>Pensar más</button
+												>
+											{/if}
 										</p>
 									{/if}
 									{#each card.code ?? [] as code, n (n)}<PizcaCode {code} />{/each}
@@ -467,6 +484,7 @@
 				const said = String(formData.get('question') ?? '').trim();
 				if (!said || pending) return cancel();
 				pending = said;
+				more = false;
 				// What it is doing meanwhile (#711), live: «Leyendo Deseos…», «Consultando ProtonDB…».
 				const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 				formData.set('progress', id);
@@ -513,6 +531,7 @@
 			}}
 		>
 			{#if path}<input type="hidden" name="path" value={path} />{/if}
+			{#if more}<input type="hidden" name="mas" value="1" />{/if}
 			<textarea
 				bind:this={input}
 				bind:value={question}
@@ -543,6 +562,12 @@
 				>
 			{/if}
 		</form>
+		{#if models}
+			<!-- Who answers, discreetly: the quick one, and the one it goes up to. -->
+			<p class="-mt-2 pb-2 text-xs text-zinc-600">
+				{models.start}{models.up ? ` · sube a ${models.up} si hace falta` : ''}
+			</p>
+		{/if}
 	{/if}
 	<div bind:this={bottom}></div>
 </div>

@@ -304,6 +304,10 @@
 						/>
 					</label>
 					<button class={primary}>Guardar</button>
+					{#if b.tracking || b.expected}
+						<!-- Out of «En camino» without saying it came: a wrong one, an order cancelled. -->
+						<button name="quitar" value="1" class={secondary}>Quitar el seguimiento</button>
+					{/if}
 					<button type="button" class={secondary} onclick={() => (pasting = null)}>Cancelar</button>
 				</form>
 			{:else}
@@ -650,6 +654,17 @@
 							</p>
 						</div>
 						{@render tracking(w)}
+						{#if w.direct && w.bought.mine}
+							<!-- «Otra compra» was never wished: gone altogether. -->
+							<ConfirmForm
+								action="?/delete"
+								fields={{ id: w.id }}
+								label="Borrar"
+								question="¿Borrar esta compra?"
+								yes="Sí, borrar"
+								class="text-zinc-400 hover:underline"
+							/>
+						{/if}
 					</li>
 				{/if}
 			{/each}
