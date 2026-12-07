@@ -259,14 +259,17 @@ export async function sendDueDoses(k: Kitchen) {
 	const people = await names(k);
 	for (const { personId, time, meds: these } of groups.values()) {
 		const who = people.get(Number(personId)) ?? '';
-		const query = new URLSearchParams({ dia: day, hora: time });
-		for (const m of these) query.append('id', String(m.id));
+		const query = doseQuery(
+			day,
+			time,
+			these.map((m) => m.id)
+		);
 		await tell(k.familyId, await toldFor(k, Number(personId)), {
 			kind: 'medicacion',
 			title: `💊 ${who ? `${who}, ` : ''}${time}`,
 			body: these.map((m) => doseText({ name: m.name, dose: doseAt(m, time) })).join(' · '),
 			tag: `toma-${personId}-${day}-${time}`,
-			url: `/agenda/medicacion?persona=${personId}`,
+			url: doseLink(personId, query),
 			ttl: LATE_MINUTES * 60,
 			sticky: true,
 			actions: [
@@ -281,6 +284,40 @@ export async function sendDueDoses(k: Kitchen) {
 			personId
 		});
 	}
+}
+
+/** Which doses: one day, one time, these medicines (the API's and the page's query). */
+const doseQuery = (day: string, time: string, ids: number[]) => {
+	const query = new URLSearchParams({ dia: day, hora: time });
+	for (const id of ids) query.append('id', String(id));
+	return query;
+};
+
+/**
+ * A dose's notice touched (not its «Tomar»): Medicación, which marks that dose as it opens, with
+ * «Deshacer» (the page does it, not its load: neither a prefetch nor the history mark anything).
+ */
+const doseLink = (personId: string | number, query: URLSearchParams) =>
+	`/agenda/medicacion?persona=${personId}&${query}`;
+
+/**
+ * A rule's notice of a dose still not marked (rule-check.ts's `toma:<person>:<HH:MM>:<day>`):
+ * Medicación marking it as it opens, if all it goes to are told that person's doses (them, or their
+ * child's adults); another told of it (a daughter told of her father's) only sees it there, as
+ * looking is not taking. Null if `key` is not a dose's.
+ */
+export async function doseRuleLink(k: Kitchen, key: string, to: string[]) {
+	const m = /^toma:(\d+):(\d{2}:\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(key);
+	if (!m) return null;
+	const [, personId, time, day] = m as unknown as [string, string, string, string];
+	const told = await toldFor(k, Number(personId));
+	if (!to.every((id) => told.includes(id))) return `/agenda/medicacion?persona=${personId}`;
+	const ids = dosesOn(await listMedication(k, Number(personId)), day)
+		.filter((d) => d.time === time)
+		.map((d) => d.medication.id);
+	return ids.length
+		? doseLink(personId, doseQuery(day, time, ids))
+		: `/agenda/medicacion?persona=${personId}`;
 }
 
 /** Each person's name, by id. */

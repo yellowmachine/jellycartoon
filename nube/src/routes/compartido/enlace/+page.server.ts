@@ -3,6 +3,8 @@ import type { Actions, PageServerLoad } from './$types';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import { analyzeWish } from '#lib/server/wish-analysis.ts';
+import { readDeliveryDay } from '#lib/server/delivery-analysis.ts';
+import { today } from '#lib/server/fridge.ts';
 import { isKidAccount } from '#lib/server/kids.ts';
 import { addWebNote } from '#lib/server/notes.ts';
 import { subscribe, userPodcasts } from '#lib/server/podcasts/podcasts.ts';
@@ -12,8 +14,13 @@ import { readTariffOfferText } from '#lib/server/expenses/receipt.ts';
 import { offerFieldsFromAnswer } from '#lib/server/energy/offer-parse.ts';
 import { OPEN_COOKIE } from '#lib/server/energy/simulation-view.ts';
 import { addOffer } from '#lib/simulation-offers.ts';
+import { carrierOf, trackingFrom } from '#lib/tracking.ts';
 import {
+	addDirectPurchase,
 	addWish,
+	setWishDelivery,
+	setWishTracking,
+	untrackedBought,
 	linkOf,
 	listWishes,
 	productFromBrowser,
@@ -59,6 +66,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		? (await userPodcasts(k)).find((p) => p.feedUrl === kinds.podcast!.feedUrl)
 		: undefined;
 	const priced = Boolean(read?.priceCents);
+	// A carrier's page: an order's tracking, for what they bought lately or another purchase.
+	const carrier = carrierOf(link);
+	const untracked = kid ? [] : await untrackedBought(k, userId);
 	return {
 		link,
 		text: url.searchParams.get('texto') ?? read?.title ?? '',
@@ -83,10 +93,15 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			recipe: kinds.recipe,
 			podcast: Boolean(kinds.podcast),
 			canWish: people.some((p) => p.writes),
-			canNote: !kid
+			canNote: !kid,
+			tracking: Boolean(carrier),
+			canTrack: !kid
 		}),
+		/** «¿De qué compra es?»: the carrier, and what they bought lately with no tracking yet. */
+		tracking: kid ? null : { carrier, untracked },
 		/** «Analizar con IA», and a light offer to Simulación: the grown-ups', with the family's key. */
-		canAnalyze: Boolean(read) && !kid && Boolean(await openRouterKey(k)),
+		// From the bookmark (`v`), also on a carrier's page, where it reads no product.
+		canAnalyze: (Boolean(read) || version > 0) && !kid && Boolean(await openRouterKey(k)),
 		/** A light company's (a phone's share brings no text): to read it in Simulación by a screenshot. */
 		lightCompany: !kid && isLightCompany(new URL(link).hostname.replace(/^www\./, '')),
 		/** Mensajes is the grown-ups' (#551). */
@@ -129,6 +144,17 @@ export const actions: Actions = {
 		const added = addOffer(cookies.get(OPEN_COOKIE) ?? '', fields);
 		redirect(303, `/enchufes/simulacion?${added.query}#resultados`);
 	},
+	/** «Leer la fecha con IA»: the day a carrier's page says the order comes, from the bookmark's text. */
+	delivery: async ({ request, locals }) => {
+		const userId = locals.user!.id;
+		if (await isKidAccount(userId)) return fail(403, { message: 'Esto es de los mayores' });
+		const text = (await request.formData()).get('pagina');
+		if (typeof text !== 'string' || !text.trim() || text.length > 2 * MAX_PAGE_TEXT)
+			return fail(400, { message: 'No ha llegado el texto de la página' });
+		const read = await readDeliveryDay(await kitchenOf(userId), text, today());
+		if ('problem' in read) return fail(503, { message: read.problem });
+		return { delivery: read.day };
+	},
 	/** «Suscribirme» (#633): followed in Radio → Podcasts; already, the same. */
 	podcast: async ({ request, locals }) => {
 		const feed = (await request.formData()).get('feed');
@@ -156,6 +182,41 @@ export const actions: Actions = {
 			.slice(0, 300);
 		const { id, read } = await addWebNote(await kitchenOf(userId), userId, { link, title });
 		redirect(303, `/notas?texto&ver=${id}${read ? '' : '&sin'}`);
+	},
+	/**
+	 * «Es el seguimiento de un pedido»: the link, as the tracking of one of theirs bought lately, or of
+	 * «Otra compra» (named, never wished) into their list as bought today. Not for children.
+	 */
+	tracking: async ({ request, locals }) => {
+		const userId = locals.user!.id;
+		if (await isKidAccount(userId)) return fail(403, { message: 'Esto es de los mayores' });
+		const form = await request.formData();
+		const url = trackingFrom(String(form.get('url') ?? ''));
+		if (!url) return fail(400, { message: 'Falta el enlace' });
+		const k = await kitchenOf(userId);
+		const which = String(form.get('compra') ?? '');
+		const day = String(form.get('llega') ?? '');
+		const expected = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+		if (which === 'otra') {
+			const title = String(form.get('titulo') ?? '').trim();
+			if (!title)
+				return fail(400, { message: 'Dile un nombre a la compra: «Cargador del portátil»' });
+			const id = await addDirectPurchase(k, userId, {
+				title,
+				shop: String(form.get('tienda') ?? ''),
+				tracking: url,
+				expected
+			});
+			if (!id) return fail(403, { message: 'No tienes lista de deseos en la familia' });
+			redirect(303, '/deseos#en-camino');
+		}
+		const id = Number(which);
+		if (!Number.isInteger(id) || id <= 0) return fail(400, { message: 'Elige de qué compra es' });
+		const done = expected
+			? await setWishDelivery(k, userId, id, { url, expected })
+			: await setWishTracking(k, userId, id, url);
+		if (!done) return fail(404, { message: 'Esa compra ya no está' });
+		redirect(303, '/deseos#en-camino');
 	},
 	wish: async ({ request, locals }) => {
 		const userId = locals.user!.id;

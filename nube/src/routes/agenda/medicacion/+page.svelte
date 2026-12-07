@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { refreshAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import { dayName, WEEKDAYS } from 'comun/agenda.ts';
 	import {
 		daysText,
@@ -27,6 +28,58 @@
 		document.addEventListener('visibilitychange', back);
 		return () => document.removeEventListener('visibilitychange', back);
 	});
+
+	/**
+	 * Come from a dose's notice (its own or a rule's, medication.ts): that dose marked as it opens,
+	 * done here and not by the load, so that neither a prefetch nor the history mark anything; then
+	 * taken out of the address, with «Deshacer» for a notice touched only to look.
+	 */
+	let fromNotice = $state<{
+		day: string;
+		time: string;
+		/** Those marked here: «Deshacer» unmarks only these. */
+		ids: number[];
+		/** Why not, or that it already was. */
+		said: string | null;
+	} | null>(null);
+
+	// On the page already (the notice's link only changes its address): each time the address has one.
+	$effect(() => {
+		const q = page.url.searchParams;
+		const day = q.get('dia');
+		const time = q.get('hora');
+		const ids = q.getAll('id').map(Number).filter(Number.isInteger);
+		if (!day || !time || !ids.length) return;
+		void markFromNotice(day, time, ids);
+	});
+
+	async function markFromNotice(day: string, time: string, ids: number[]) {
+		// Out of the address first: coming back, reloading or this effect again do not mark it again.
+		const rest = new URLSearchParams(page.url.search);
+		for (const k of ['dia', 'hora', 'id']) rest.delete(k);
+		await goto(`${page.url.pathname}?${rest}`, { replace: true, reset: false });
+		// Today's already marked (by hand, by voice, from another phone): left as they are.
+		const known = data.doses.filter(
+			(d) => day === data.today && d.time === time && ids.includes(d.medicationId)
+		);
+		const todo = ids.filter((id) => !known.some((d) => d.medicationId === id && d.takenAt));
+		let said: string | null = null;
+		if (!todo.length) said = 'Ya estaba marcada.';
+		else {
+			const query = new URLSearchParams({ dia: day, hora: time });
+			for (const id of todo) query.append('id', String(id));
+			const res = await fetch(`/api/medicacion/tomada?${query}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{}'
+			}).catch(() => null);
+			if (!res?.ok)
+				said =
+					res?.status === 404 ? 'Esa toma ya no está.' : 'No se pudo marcar: prueba con «Tomar».';
+		}
+		fromNotice = { day, time, ids: said ? [] : todo, said };
+		if (!said) await refreshAll();
+	}
 
 	const person = (id: string) => data.people.find((p) => p.id === id);
 
@@ -153,6 +206,44 @@
 			</a>
 		{/each}
 	</div>
+
+	{#if fromNotice}
+		{@const n = fromNotice}
+		<div
+			role="status"
+			class="mb-4 flex items-center gap-3 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm"
+		>
+			{#if n.said}
+				<span class="flex-1 text-zinc-300">{n.said}</span>
+			{:else}
+				<span class="flex-1 text-emerald-400"
+					>✓ Marcada la de las {n.time}{n.day !== data.today ? ` del ${dayName(n.day)}` : ''}</span
+				>
+				<form
+					method="post"
+					action="?/mark"
+					use:enhance={() =>
+						async ({ result, update }) => {
+							await update();
+							if (result.type === 'success') fromNotice = null;
+						}}
+				>
+					<input type="hidden" name="day" value={n.day} />
+					<input type="hidden" name="time" value={n.time} />
+					<button
+						name="mark"
+						value={markValue(n.ids, false)}
+						class="{button} text-zinc-300 hover:bg-zinc-800">Deshacer</button
+					>
+				</form>
+			{/if}
+			<button
+				class="text-zinc-500 hover:text-zinc-300"
+				aria-label="Cerrar"
+				onclick={() => (fromNotice = null)}>✕</button
+			>
+		</div>
+	{/if}
 
 	<h2 class="mb-2 font-semibold text-amber-400 first-letter:uppercase">
 		Hoy, {dayName(data.today)}

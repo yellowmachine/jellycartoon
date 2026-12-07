@@ -118,6 +118,7 @@ const KINDS: [RegExp, string][] = [
 	[/^Aprender de/, 'Memoria: aprender'],
 	[/^(Compra de|Tachar de la lista)/, 'Lista de la compra'],
 	[/^Analizar un deseo/, 'Deseos'],
+	[/^Leer la fecha de un envío/, 'Deseos'],
 	[/^Prueba de la clave/, 'Prueba de la clave'],
 	[/^Leer la factura de un ingreso/, 'Facturas'],
 	[/^Leer un ticket/, 'Tickets'],

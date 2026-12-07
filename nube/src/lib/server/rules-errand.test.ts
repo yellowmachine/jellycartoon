@@ -149,6 +149,7 @@ mock.module('#lib/server/memory.ts', () => ({
 	remember: async () => {}
 }));
 mock.module('#lib/server/medication.ts', () => ({
+	doseRuleLink: async () => null,
 	dosesFor: async () => [],
 	listMedication: async () => []
 }));

@@ -18,6 +18,9 @@ import { likeOf, plain, plainText } from '#lib/server/expenses/plain.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import type { Tool } from '#lib/server/openrouter.ts';
 import { FetchError, fetchPublic } from '#lib/server/public-fetch.ts';
+import { trackingLabel } from '#lib/tracking.ts';
+import { addDays } from 'comun/agenda.ts';
+import { today } from '#lib/server/fridge.ts';
 import { clean, findOfType, readPage } from '#lib/server/recipes/schema-org.ts';
 import {
 	cleanLink,
@@ -349,8 +352,22 @@ export interface WishView {
 	priority: WishPriority;
 	/** «Lo regalo yo»: by whom, and whether by the one looking; null for the person it is for. */
 	gift: { mine: boolean; name: string } | null;
-	/** «Comprado»: null also for the person it is for, if another bought it. */
-	bought: { mine: boolean; name: string; on: string; expenseId: number | null } | null;
+	/**
+	 * «Comprado»: null also for the person it is for, if another bought it. With its tracking (the
+	 * carrier's page, and who it is) and the day it came («Ha llegado»).
+	 */
+	bought: {
+		mine: boolean;
+		name: string;
+		on: string;
+		expenseId: number | null;
+		tracking: { url: string; carrier: string } | null;
+		/** When the shop said it comes. */
+		expected: string | null;
+		received: string | null;
+	} | null;
+	/** «Otra compra»: never wished, only bought to follow it; no product's page. */
+	direct: boolean;
 	/** Whether the one looking may say «Comprado». */
 	buys: boolean;
 }
@@ -464,8 +481,14 @@ export async function listWishes(
 							mine: w.boughtBy === userId,
 							name: names.get(w.boughtBy ?? '') ?? 'Alguien',
 							on: w.boughtOn,
-							expenseId: w.expenseId
+							expenseId: w.expenseId,
+							tracking: w.trackingUrl
+								? { url: w.trackingUrl, carrier: trackingLabel(w.trackingUrl) }
+								: null,
+							expected: w.expectedOn,
+							received: w.receivedOn
 						},
+			direct: w.direct,
 			buys: mayBuy(
 				w,
 				userId,
@@ -844,13 +867,133 @@ export async function setWishExpense(k: Kitchen, userId: string, id: number, exp
 	changed(k.familyId);
 }
 
+/** Bought wishes followed this long, at most: an order comes in days, not months. */
+export const TRACKING_DAYS = 90;
+/** Offered to take a tracking, at most: the newest bought. */
+const UNTRACKED_SHOWN = 12;
+
+/**
+ * Its tracking page (lib/tracking.ts) and the day it is expected (either may be null: none), by who
+ * bought it; false if it is not there or not theirs. Given one, not come yet.
+ */
+export async function setWishDelivery(
+	k: Kitchen,
+	userId: string,
+	id: number,
+	delivery: { url: string | null; expected: string | null }
+) {
+	const [done] = await k.run((tx) =>
+		tx
+			.update(wish)
+			.set({
+				trackingUrl: delivery.url,
+				expectedOn: delivery.expected,
+				...(delivery.url || delivery.expected ? { receivedOn: null } : {})
+			})
+			.where(and(eq(wish.id, id), eq(wish.boughtBy, userId), isNotNull(wish.boughtOn)))
+			.returning({ id: wish.id })
+	);
+	if (done) changed(k.familyId);
+	return Boolean(done);
+}
+
+/** Its tracking only, kept with the day it is expected (from the bookmark or a share). */
+export async function setWishTracking(k: Kitchen, userId: string, id: number, url: string) {
+	const [done] = await k.run((tx) =>
+		tx
+			.update(wish)
+			.set({ trackingUrl: url, receivedOn: null })
+			.where(and(eq(wish.id, id), eq(wish.boughtBy, userId), isNotNull(wish.boughtOn)))
+			.returning({ id: wish.id })
+	);
+	if (done) changed(k.familyId);
+	return Boolean(done);
+}
+
+/** «Ha llegado» (`on`), or not yet (null), by who bought it; false if it is not there or not theirs. */
+export async function receivedWish(k: Kitchen, userId: string, id: number, on: string | null) {
+	const [done] = await k.run((tx) =>
+		tx
+			.update(wish)
+			.set({ receivedOn: on })
+			.where(and(eq(wish.id, id), eq(wish.boughtBy, userId), isNotNull(wish.boughtOn)))
+			.returning({ id: wish.id })
+	);
+	if (done) changed(k.familyId);
+	return Boolean(done);
+}
+
+/**
+ * What a tracking pasted or brought may be of: what they bought lately, with none yet and not come,
+ * the newest first.
+ */
+export async function untrackedBought(k: Kitchen, userId: string) {
+	const rows = await k.run((tx) =>
+		tx
+			.select({ id: wish.id, title: wish.title, shop: wish.shop, url: wish.url, on: wish.boughtOn })
+			.from(wish)
+			.where(
+				and(
+					eq(wish.boughtBy, userId),
+					isNull(wish.trackingUrl),
+					isNull(wish.receivedOn),
+					gte(wish.boughtOn, addDays(today(), -TRACKING_DAYS))
+				)
+			)
+			.orderBy(desc(wish.boughtOn), desc(wish.id))
+			.limit(UNTRACKED_SHOWN)
+	);
+	return rows.map((r) => ({
+		id: r.id,
+		title: r.title,
+		shop: (r.shop.includes('.') && knownShop(r.url)) || r.shop,
+		on: r.on!
+	}));
+}
+
+/**
+ * «Otra compra»: an order that was never a wish, into their own list as bought today by them, with
+ * its tracking, only to follow it. Null if they have no list (no person in the family).
+ */
+export async function addDirectPurchase(
+	k: Kitchen,
+	userId: string,
+	bought: { title: string; shop: string; tracking: string; expected?: string | null }
+) {
+	const mine = await personOf(k, userId);
+	if (!mine) return null;
+	const title = bought.title.replace(/\s+/g, ' ').trim().slice(0, MAX_WISH_TITLE);
+	if (!title) return null;
+	const [made] = await k.run((tx) =>
+		tx
+			.insert(wish)
+			.values({
+				familyId: k.familyId,
+				personId: Number(mine),
+				url: '',
+				shop: bought.shop.replace(/\s+/g, ' ').trim().slice(0, 100),
+				title,
+				addedBy: userId,
+				boughtOn: today(),
+				boughtBy: userId,
+				trackingUrl: bought.tracking,
+				expectedOn: bought.expected ?? null,
+				direct: true
+			})
+			.returning({ id: wish.id })
+	);
+	changed(k.familyId);
+	return made!.id;
+}
+
 /** «Deshacer», by who bought it: back in the list. Its expense stays in Dinero. */
 export async function unbuyWish(k: Kitchen, userId: string, id: number) {
 	const [done] = await k.run((tx) =>
 		tx
 			.update(wish)
-			.set({ boughtOn: null, boughtBy: null, expenseId: null })
-			.where(and(eq(wish.id, id), eq(wish.boughtBy, userId)))
+			.set({ boughtOn: null, boughtBy: null, expenseId: null, trackingUrl: null, receivedOn: null })
+			// «Otra compra» was never wished: not into the list (it is removed instead).
+			.where(and(eq(wish.id, id), eq(wish.boughtBy, userId), eq(wish.direct, false)))
 			.returning({ id: wish.id })
 	);
 	if (done) changed(k.familyId);

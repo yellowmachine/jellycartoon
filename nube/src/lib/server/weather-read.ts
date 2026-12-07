@@ -39,25 +39,39 @@ function dayLine(d: DayReading) {
 		.join(', ');
 }
 
-/** The weather of those days, said in lines for the AI; or why not. */
-export async function describeWeather(k: Kitchen, args: Record<string, unknown>) {
+/** The weather of some days somewhere, read: its days (and hours, if few); or why not, in words. */
+export async function weatherOf(
+	k: Kitchen,
+	args: Record<string, unknown>
+): Promise<
+	| { problem: string }
+	| {
+			place: Place;
+			asked: string;
+			days: DayReading[];
+			hours: { at: string; temperature: number }[];
+	  }
+> {
 	const from = args.from_day;
 	const to = args.to_day ?? from;
-	if (!isDay(from) || !isDay(to)) return 'Faltan los días, AAAA-MM-DD.';
+	if (!isDay(from) || !isDay(to)) return { problem: 'Faltan los días, AAAA-MM-DD.' };
 	const [first, last] = from <= to ? [from, to] : [to, from];
 	if (daysBetween(first, last) > WEATHER_DAYS)
-		return `Como mucho ${WEATHER_DAYS} días de una vez: pide el periodo por partes.`;
-	if (first < '2022-01-01') return 'Open-Meteo guarda el tiempo desde 2022.';
+		return { problem: `Como mucho ${WEATHER_DAYS} días de una vez: pide el periodo por partes.` };
+	if (first < '2022-01-01') return { problem: 'Open-Meteo guarda el tiempo desde 2022.' };
 
 	const asked = typeof args.place === 'string' ? args.place.trim().slice(0, 100) : '';
 	let place: Place | null;
 	if (asked) {
 		place = (await findPlacesFor(k, asked, 1).catch(() => []))[0] ?? null;
-		if (!place) return `No encuentro ningún sitio llamado «${asked}».`;
+		if (!place) return { problem: `No encuentro ningún sitio llamado «${asked}».` };
 	} else {
 		place = await familyPlace(k);
 		if (!place)
-			return 'La familia no ha dicho dónde vive (Ajustes → Familia → Dónde vivís): pregunta de qué sitio quiere el tiempo.';
+			return {
+				problem:
+					'La familia no ha dicho dónde vive (Ajustes → Familia → Dónde vivís): pregunta de qué sitio quiere el tiempo.'
+			};
 	}
 
 	const today = localDay();
@@ -68,24 +82,34 @@ export async function describeWeather(k: Kitchen, args: Record<string, unknown>)
 			return null;
 		}
 	);
-	if (!read) return 'No se pudo hablar con Open-Meteo; prueba más tarde.';
+	if (!read) return { problem: 'No se pudo hablar con Open-Meteo; prueba más tarde.' };
 	if (!read.days.length)
-		return first >= today
-			? 'Esos días están demasiado lejos para tener previsión (como mucho, 16 días).'
-			: 'Open-Meteo no tiene el tiempo de esos días.';
+		return {
+			problem:
+				first >= today
+					? 'Esos días están demasiado lejos para tener previsión (como mucho, 16 días).'
+					: 'Open-Meteo no tiene el tiempo de esos días.'
+		};
+	return { place, asked, days: read.days, hours: read.hours };
+}
 
+/** The weather of those days, said in lines for the AI; or why not. */
+export async function describeWeather(k: Kitchen, args: Record<string, unknown>) {
+	const got = await weatherOf(k, args);
+	if ('problem' in got) return got.problem;
+	const { place, asked } = got;
 	const where = asked
 		? placeName(place)
 		: `${placeName(place)}${place.exact ? ', el punto exacto de casa' : ''}`;
-	const past = read.days.filter((d) => !d.forecast);
+	const past = got.days.filter((d) => !d.forecast);
 	const sum = (f: (d: DayReading) => number) => past.reduce((s, d) => s + f(d), 0);
 	const lines = [
-		`El tiempo en ${where}, del ${read.days[0]!.day} al ${read.days.at(-1)!.day}: la estimación de Open-Meteo para ese punto, no un termómetro.`,
-		...read.days.map(dayLine)
+		`El tiempo en ${where}, del ${got.days[0]!.day} al ${got.days.at(-1)!.day}: la estimación de Open-Meteo para ese punto, no un termómetro.`,
+		...got.days.map(dayLine)
 	];
-	if (read.hours.length)
+	if (got.hours.length)
 		lines.push(
-			`Cada ${EVERY_HOURS} horas: ${read.hours.map((h) => `${h.at.replace('T', ' ')} ${n1(h.temperature)} °C`).join('; ')}.`
+			`Cada ${EVERY_HOURS} horas: ${got.hours.map((h) => `${h.at.replace('T', ' ')} ${n1(h.temperature)} °C`).join('; ')}.`
 		);
 	if (past.length > 1)
 		lines.push(

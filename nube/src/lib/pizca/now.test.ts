@@ -259,10 +259,20 @@ const WITH_OUTSIDE: Manifest = {
 			about: 'a game, as another site has it',
 			outside: true,
 			fields: { name: { type: { k: 'text' }, about: 'its name', toAi: true } }
+		},
+		sky: {
+			about: 'a day’s weather somewhere, Seilide’s own',
+			fields: { rain: { type: { k: 'number' }, about: 'mm', toAi: true } }
 		}
 	},
 	collections: {
 		...M.collections,
+		weather: {
+			of: 'sky',
+			about: 'the weather of a town, looked up elsewhere',
+			args: { place: { type: { k: 'text' }, about: 'the town', optional: true, leaves: true } },
+			max: 16
+		},
 		games: {
 			of: 'game',
 			about: 'games of another site',
@@ -431,6 +441,39 @@ test('marked by where it comes from (#711): the family’s data never leaves; wh
 			outsideHost()
 		)
 	).rejects.toThrow('only as `about:`');
+});
+
+test('marked by where it comes from (#711): a collection’s argument that leaves Seilide (a town to look up) carries none of the family’s data', async () => {
+	const host: Host = {
+		read: async (c) =>
+			c === 'weather' ? [{ record: 'sky', id: 's1', fields: { rain: 3 } }] : EVENTS,
+		askMany: async (qs) => qs.map(() => 'Murcia')
+	};
+	await expect(
+		runOrder(
+			outsideOrder('c = events().first\nnotify("#{weather(place: c.title).count}")'),
+			WITH_OUTSIDE,
+			host
+		)
+	).rejects.toThrow('cannot carry the family’s data');
+	await expect(
+		runOrder(
+			outsideOrder(
+				'p = ask("¿Dónde?", as: :choice, choices: ["Murcia", "Alicante"])\nnotify("#{weather(place: p).count}")'
+			),
+			WITH_OUTSIDE,
+			host
+		)
+	).rejects.toThrow('cannot carry the family’s data');
+	// Written in the order, or none: it may; and what it reads is the family’s, not from outside.
+	const plan = await runOrder(
+		outsideOrder(
+			'w = weather(place: "Alicante").first\nh = weather().first\nif w.rain > 0 and h.rain > 0\n  notify("Llueve")\nend'
+		),
+		WITH_OUTSIDE,
+		host
+	);
+	expect(plan.effects[0]).toMatchObject({ effect: 'notify', supervised: false });
 });
 
 test('marked by where it comes from (#711): a public id (`mayLeave`) leaves, even chosen by the family or the AI', async () => {

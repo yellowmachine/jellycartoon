@@ -14,6 +14,8 @@ import {
 	togetherLines
 } from '#lib/wishes.ts';
 import { isKidAccount } from '#lib/server/kids.ts';
+import { trackingFrom } from '#lib/tracking.ts';
+import { addDays } from 'comun/agenda.ts';
 import {
 	addWish,
 	boughtDayOf,
@@ -26,7 +28,10 @@ import {
 	linkOf,
 	listWishes,
 	readProduct,
+	receivedWish,
 	setWishExpense,
+	setWishDelivery,
+	TRACKING_DAYS,
 	setWishPriority,
 	unbuyWish,
 	updateWish
@@ -61,10 +66,22 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		: period.length === 4
 			? [`${period}-01-01`, `${period}-12-31`]
 			: [`${period}-01`, monthEnd(period)];
-	const [{ people, wishes }, months] = await Promise.all([
+	const [{ people, wishes: all }, months, recent] = await Promise.all([
 		listWishes(k, userId, kid, { from, to, text: search }),
-		boughtMonths(k, userId, kid)
+		boughtMonths(k, userId, kid),
+		// «En camino»: bought lately with a tracking, not come yet, whatever period is shown.
+		listWishes(k, userId, kid, { from: addDays(today(), -TRACKING_DAYS), to: null, text: null })
 	]);
+	// «Otra compra» once it has come: out of the bought ones, but for a search.
+	const wishes = search ? all : all.filter((w) => !(w.direct && w.bought?.received));
+	const coming = recent.wishes
+		.filter((w) => (w.bought?.tracking || w.bought?.expected) && !w.bought.received)
+		// The soonest to come first; with no day, after them, the newest bought first.
+		.sort(
+			(a, b) =>
+				(a.bought?.expected ?? '9').localeCompare(b.bought?.expected ?? '9') ||
+				(b.bought?.on ?? '').localeCompare(a.bought?.on ?? '')
+		);
 	// What was spent: not for a child, who has no Dinero.
 	const totals = kid
 		? {}
@@ -75,6 +92,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		kid,
 		people,
 		wishes,
+		coming,
 		today: today(),
 		bought: { period: search ? null : period, search, months, totals }
 	};
@@ -407,6 +425,31 @@ export const actions: Actions = {
 			return fail(409, {
 				message: `Hecho en ${done} de ${ids.length}: los demás han cambiado o ya no están`
 			});
+	},
+	/** Its tracking, pasted (a link or a number), and the day it is expected; empty, none. */
+	tracking: async ({ request, locals }) => {
+		const userId = locals.user!.id;
+		const form = await request.formData();
+		const id = idOf(form);
+		if (!id) return fail(400, { message: 'Falta cuál' });
+		const pasted = text(form, 'seguimiento')?.trim() ?? '';
+		const url = pasted ? trackingFrom(pasted) : null;
+		if (pasted && !url)
+			return fail(400, { message: 'Eso no es un enlace de seguimiento ni un número de envío' });
+		const day = text(form, 'llega')?.trim() || null;
+		if (day && !isDay(day)) return fail(400, { message: 'Esa fecha no se entiende' });
+		if (!(await setWishDelivery(await kitchenOf(userId), userId, id, { url, expected: day })))
+			return fail(404, { message: 'Ese deseo ya no está' });
+	},
+	/** «Ha llegado», or (`no`) not yet. */
+	received: async ({ request, locals }) => {
+		const userId = locals.user!.id;
+		const form = await request.formData();
+		const id = idOf(form);
+		if (!id) return fail(400, { message: 'Falta cuál' });
+		const on = form.get('no') ? null : today();
+		if (!(await receivedWish(await kitchenOf(userId), userId, id, on)))
+			return fail(404, { message: 'Ese deseo ya no está' });
 	},
 	unbuy: async ({ request, locals }) => {
 		const userId = locals.user!.id;

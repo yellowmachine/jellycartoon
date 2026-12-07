@@ -15,6 +15,11 @@ import type { SourceDef } from '#lib/pizca/source.ts';
 import type { Manifest } from '#lib/pizca/manifest.ts';
 import type { Progress } from '#lib/server/chat-progress.ts';
 import { listWishes } from '#lib/server/wishes.ts';
+import { weatherOf } from '#lib/server/weather-read.ts';
+import { searchExpenses } from '#lib/server/expenses/expenses.ts';
+import { expenseSums } from '#lib/server/expenses/analysis.ts';
+import { findNotes } from '#lib/server/notes.ts';
+import { addMonths, EXPENSE_CATEGORIES, isCategory } from 'comun/expenses.ts';
 import { steamApp } from '#lib/wishes.ts';
 import type { OrderProposal } from '#lib/server/inbox-store.ts';
 import { completeJson, completeText } from '#lib/server/openrouter.ts';
@@ -22,8 +27,12 @@ import { voiceSettings } from '#lib/server/voice/settings.ts';
 import { effectSaid } from '#lib/order-said.ts';
 import { askPizca, codeOf } from '#lib/pizca/ask.ts';
 import {
+	EXPENSES_MAX,
 	MAX_DAYS,
+	NOTES_MAX,
 	PIZCA_NOW_SYSTEM,
+	SPENDING_MONTHS,
+	WEATHER_DAYS,
 	REMIND,
 	REMINDER_OF,
 	REMINDERS,
@@ -42,7 +51,8 @@ import {
 } from '#lib/pizca/run.ts';
 
 /**
- * Seilide as Pizca's host (#711, phase 5): what an order may read (the Agenda's events) and do
+ * Seilide as Pizca's host (#711, phase 5): what an order may read (the Agenda's events, the
+ * wishes, the weather, the expenses and their monthly sums, the notes, the family's sources) and do
  * (tell, set events' reminders), its manifest; then an order said by voice understood, evaluated,
  * what may be done alone done, and the rest offered in the Buzón, all at once.
  */
@@ -136,6 +146,138 @@ async function readWishes(
 		}));
 }
 
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isMonth = (v: unknown): v is string =>
+	typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const words = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/** A day argument, if given: as "YYYY-MM-DD", or the order is wrong. */
+const dayArg = (collection: string, name: string, v: unknown) => {
+	if (v === undefined || v === null) return null;
+	if (!isDay(v)) throw new RunError('unknown', `\`${collection}\`’s \`${name}\` must be a day`);
+	return v;
+};
+
+/**
+ * The weather of some days (weather-read.ts, as Preguntar's read_weather), a record a day; why
+ * not, as an error (the order goes on without it, and says so).
+ */
+async function readWeatherDays(k: Kitchen, args: Record<string, unknown>): Promise<Rec[]> {
+	const from = dayArg('weather', 'from', args.from) ?? localDay();
+	const days = Math.max(1, Math.min(WEATHER_DAYS, Math.round(Number(args.days) || 1)));
+	const got = await weatherOf(k, {
+		from_day: from,
+		to_day: addDays(from, days - 1),
+		place: words(args.place) ?? undefined
+	});
+	if ('problem' in got) throw new Error(got.problem);
+	return got.days.map((d) => ({
+		record: 'weather_day',
+		id: `weather:${d.day}`,
+		fields: {
+			day: d.day,
+			min: d.min,
+			max: d.max,
+			mean: d.mean,
+			rain: d.rain,
+			sky: d.sky,
+			forecast: d.forecast
+		}
+	}));
+}
+
+/** «supermercado» is «Supermercado»: the category as Dinero writes it; one that is not, an error. */
+function categoryArg(v: unknown) {
+	const asked = words(v);
+	if (!asked) return null;
+	const found = EXPENSE_CATEGORIES.find((c) => plain(c) === plain(asked));
+	if (!found)
+		throw new RunError(
+			'unknown',
+			`«${asked}» is not a category: ${EXPENSE_CATEGORIES.map((c) => `«${c}»`).join(', ')}`
+		);
+	return found;
+}
+
+/** The family's expenses (Dinero → Búsqueda's search), the newest first. */
+async function readExpenses(k: Kitchen, args: Record<string, unknown>): Promise<Rec[]> {
+	const found = await searchExpenses(
+		k,
+		{
+			text: words(args.words) ?? '',
+			from: dayArg('expenses', 'from', args.from),
+			to: dayArg('expenses', 'to', args.to)
+		},
+		{ limit: EXPENSES_MAX, category: categoryArg(args.category) }
+	);
+	return found.map((e) => ({
+		record: 'expense',
+		id: String(e.id),
+		fields: {
+			day: e.date,
+			shop: e.store,
+			total: e.total / 100,
+			category: e.category,
+			fixed: e.fixed,
+			lines: e.lines.map((l) => l.text),
+			by: e.by
+		}
+	}));
+}
+
+/** What was spent, by month and category (as Análisis sums it), the oldest month first. */
+async function readSpending(k: Kitchen, args: Record<string, unknown>): Promise<Rec[]> {
+	const month = (name: string, v: unknown, otherwise: string) => {
+		if (v === undefined || v === null) return otherwise;
+		if (!isMonth(v)) throw new RunError('unknown', `\`spending\`’s \`${name}\` must be "YYYY-MM"`);
+		return v;
+	};
+	const now = localDay().slice(0, 7);
+	const a = month('from', args.from, addMonths(now, -11));
+	const b = month('to', args.to, now);
+	const [first, last] = a <= b ? [a, b] : [b, a];
+	const months =
+		(Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 +
+		Number(last.slice(5)) -
+		Number(first.slice(5)) +
+		1;
+	if (months > SPENDING_MONTHS)
+		throw new RunError('unknown', `\`spending\` sums at most ${SPENDING_MONTHS} months at once`);
+	const rows = await expenseSums(k, first, last);
+	return rows.map((r) => ({
+		record: 'month_spending',
+		id: `spending:${r.month}:${r.category}`,
+		fields: {
+			month: r.month,
+			category: isCategory(r.category) ? r.category : 'Otros',
+			total: r.total / 100,
+			count: r.count
+		}
+	}));
+}
+
+/** The notes who asks may see (their own and the house's; none known, the house's), the newest first. */
+async function readNotes(
+	k: Kitchen,
+	userId: string | null,
+	args: Record<string, unknown>
+): Promise<Rec[]> {
+	const found = await findNotes(
+		k,
+		userId,
+		{
+			words: words(args.words),
+			fromDay: dayArg('notes', 'from', args.from),
+			untilDay: dayArg('notes', 'to', args.to)
+		},
+		NOTES_MAX
+	);
+	return found.map((n) => ({
+		record: 'note',
+		id: String(n.id),
+		fields: { day: n.day, text: n.text ?? '', photo: n.photo, author: n.author ?? null }
+	}));
+}
+
 /** A family's source (sources/read.ts): its results as records from outside; failing, none. */
 async function readFrom(d: SourceDef, args: Record<string, unknown>): Promise<Rec[]> {
 	const results = await readSource(d, args);
@@ -168,24 +310,24 @@ function hostOf(
 	const counted = async (
 		collection: string,
 		got: () => Promise<Rec[]>,
-		outside = false,
+		/**
+		 * May fail (a source outside, the weather): then none and the order goes on, but it is said;
+		 * with its card while it runs (#711): which one asked, and how it went: «ProtonDB · 870780 ✓».
+		 */
+		mayFail = false,
 		args: Record<string, unknown> = {}
 	) => {
 		const r = entry(collection);
 		r.times++;
-		if (outside) {
-			const d = sources.find((x) => x.name === collection);
-			progress(`Consultando ${d?.label ?? collection} (${r.times})…`);
-		}
-		// Its card while it runs (#711): which one asked, and how it went: «ProtonDB · 870780 ✓».
+		const label = collectionLabel(collection, sources);
+		if (mayFail) progress(`Consultando ${label} (${r.times})…`);
 		const said = (mark: string) => {
-			if (!outside) return;
-			const d = sources.find((x) => x.name === collection);
+			if (!mayFail) return;
 			const asked = Object.values(args)
 				.map((v) => String(v))
 				.join(', ');
-			progress(`Consultando ${d?.label ?? collection} (${r.times})…`, {
-				what: d?.label ?? collection,
+			progress(`Consultando ${label} (${r.times})…`, {
+				what: label,
 				text: `${asked} ${mark}`.trim()
 			});
 		};
@@ -195,7 +337,7 @@ function hostOf(
 			said(results.length ? '✓' : '· nada');
 			return results;
 		} catch (error) {
-			if (!outside) throw error;
+			if (!mayFail || error instanceof RunError) throw error;
 			const why = error instanceof Error ? error.message : String(error);
 			console.warn('[orden] Fuente sin leer', { source: collection, why });
 			r.failed = why;
@@ -212,6 +354,11 @@ function hostOf(
 			stopped();
 			if (collection === 'events') return counted(collection, () => readEvents(k, args));
 			if (collection === 'wishes') return counted(collection, () => readWishes(k, userId, args));
+			if (collection === 'weather')
+				return counted(collection, () => readWeatherDays(k, args), true, args);
+			if (collection === 'expenses') return counted(collection, () => readExpenses(k, args));
+			if (collection === 'spending') return counted(collection, () => readSpending(k, args));
+			if (collection === 'notes') return counted(collection, () => readNotes(k, userId, args));
 			const source = sources.find((d) => d.name === collection);
 			return source
 				? counted(collection, () => readFrom(source, args), true, args)
@@ -332,12 +479,25 @@ export function answerSaid(v: unknown): string {
 	return typeof v === 'string' ? v.trim() : '';
 }
 
+/** Seilide's own collections, by name for the family. */
+const LABELS: Record<string, string> = {
+	events: 'Agenda',
+	wishes: 'Deseos',
+	weather: 'El tiempo',
+	expenses: 'Gastos',
+	spending: 'Gastos por mes',
+	notes: 'Notas'
+};
+
+/** A collection by name for the family: Seilide’s, or a source’s label. */
+function collectionLabel(name: string, sources: SourceDef[]) {
+	const d = sources.find((x) => x.name === name);
+	return d ? (d.label ?? d.name) : (LABELS[name] ?? name);
+}
+
 /** What an order read, by name for the family. */
 function readSaid(reads: Reads, sources: SourceDef[]) {
-	const label = (name: string) => {
-		const d = sources.find((x) => x.name === name);
-		return d ? (d.label ?? d.name) : name === 'events' ? 'Agenda' : 'Deseos';
-	};
+	const label = (name: string) => collectionLabel(name, sources);
 	return {
 		read: [...reads].map(([name, r]) =>
 			r.failed

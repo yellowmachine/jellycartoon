@@ -1,4 +1,5 @@
 import {
+	boolean,
 	date,
 	foreignKey,
 	index,
@@ -83,6 +84,20 @@ export const wish = pgTable(
 		boughtOn: date('bought_on'),
 		boughtBy: text('bought_by').references(() => user.id, { onDelete: 'set null' }),
 		expenseId: integer('expense_id').references(() => expense.id, { onDelete: 'set null' }),
+		/**
+		 * Bought, where its way is followed (lib/tracking.ts): the carrier's page, pasted from the
+		 * shop's e-mail or brought by the bookmark. Seen by whoever sees it bought.
+		 */
+		trackingUrl: text('tracking_url'),
+		/** When the shop says it comes, written by hand: sometimes all there is, with no tracking. */
+		expectedOn: date('expected_on'),
+		/** «Ha llegado»: the day; then no longer «En camino». */
+		receivedOn: date('received_on'),
+		/**
+		 * «Otra compra»: bought without being wished first, only to follow its tracking. Once it has
+		 * come, out of the bought ones, but for a search.
+		 */
+		direct: boolean('direct').notNull().default(false),
 		createdAt: timestamp('created_at').notNull().defaultNow()
 	},
 	(t) => [

@@ -124,6 +124,11 @@ const {
 	buyableWish,
 	buyWish,
 	unbuyWish,
+	addDirectPurchase,
+	receivedWish,
+	setWishDelivery,
+	setWishTracking,
+	untrackedBought,
 	centsOf,
 	addWishFromCard,
 	deleteWish,
@@ -661,6 +666,82 @@ describe('«Comprado»', () => {
 		expect(
 			await addWish(ana, 'ana', false, people.Ana!, product('Libro', 'libro'), null)
 		).toHaveProperty('added');
+	});
+});
+
+describe('its tracking', () => {
+	const seen = async (k: Kitchen, who: string, kid = false) =>
+		(await listWishes(k, who, kid)).wishes;
+	const day = new Date().toISOString().slice(0, 10);
+	const correos =
+		'https://www.correos.es/es/es/herramientas/localizador/envios/detalle?tracking-number=LX1';
+
+	test('put by who bought it, seen by who sees it bought; not by the person a gift is for', async () => {
+		await addWish(ana, 'ana', false, people.Ana!, product('Reloj', 'reloj'), null);
+		const [{ id }] = await seen(pepe, 'pepe');
+		await giveWish(pepe, 'pepe', false, id!, true);
+		await buyWish(pepe, 'pepe', false, id!, day);
+		expect(await untrackedBought(pepe, 'pepe')).toMatchObject([{ id, title: 'Reloj' }]);
+		expect(await untrackedBought(ana, 'ana')).toEqual([]);
+		expect(await setWishTracking(ana, 'ana', id!, correos)).toBe(false);
+		expect(await setWishTracking(pepe, 'pepe', id!, correos)).toBe(true);
+		expect((await seen(pepe, 'pepe'))[0]!.bought).toMatchObject({
+			tracking: { url: correos, carrier: 'Correos' },
+			received: null
+		});
+		// Ana must not learn it is coming.
+		expect((await seen(ana, 'ana'))[0]!.bought).toBeNull();
+		expect(await untrackedBought(pepe, 'pepe')).toEqual([]);
+		// «Ha llegado», by who bought it.
+		expect(await receivedWish(ana, 'ana', id!, day)).toBe(false);
+		expect(await receivedWish(pepe, 'pepe', id!, day)).toBe(true);
+		expect((await seen(pepe, 'pepe'))[0]!.bought?.received).toBe(day);
+		// Undone: back in the list, without its tracking.
+		expect(await unbuyWish(pepe, 'pepe', id!)).toBe(true);
+		await buyWish(pepe, 'pepe', false, id!, day);
+		expect((await seen(pepe, 'pepe'))[0]!.bought).toMatchObject({ tracking: null, received: null });
+	});
+
+	test('the day it comes, by hand: with no tracking too; both cleared, none', async () => {
+		await addWish(ana, 'ana', false, people.Ana!, product('Libro', 'libro'), null);
+		const [{ id }] = await seen(ana, 'ana');
+		await buyWish(ana, 'ana', false, id!, day);
+		expect(await setWishDelivery(pepe, 'pepe', id!, { url: null, expected: '2026-12-20' })).toBe(
+			false
+		);
+		expect(await setWishDelivery(ana, 'ana', id!, { url: null, expected: '2026-12-20' })).toBe(
+			true
+		);
+		expect((await seen(ana, 'ana'))[0]!.bought).toMatchObject({
+			tracking: null,
+			expected: '2026-12-20'
+		});
+		// From the bookmark, a tracking only: the day stays.
+		expect(await setWishTracking(ana, 'ana', id!, correos)).toBe(true);
+		expect((await seen(ana, 'ana'))[0]!.bought).toMatchObject({
+			tracking: { carrier: 'Correos' },
+			expected: '2026-12-20'
+		});
+		await setWishDelivery(ana, 'ana', id!, { url: null, expected: null });
+		expect((await seen(ana, 'ana'))[0]!.bought).toMatchObject({ tracking: null, expected: null });
+	});
+
+	test('«Otra compra»: into one’s own list as bought, never back into the list', async () => {
+		const id = await addDirectPurchase(ana, 'ana', {
+			title: '  Cargador   del portátil ',
+			shop: '',
+			tracking: correos
+		});
+		const [w] = await seen(ana, 'ana');
+		expect(w).toMatchObject({
+			id,
+			title: 'Cargador del portátil',
+			url: '',
+			direct: true,
+			personId: String(people.Ana),
+			bought: { mine: true, on: day, tracking: { carrier: 'Correos' } }
+		});
+		expect(await unbuyWish(ana, 'ana', id!)).toBe(false);
 	});
 });
 

@@ -87,7 +87,78 @@ const PROTON: Record<string, string> = {
 	'1245620': 'gold',
 	'413150': 'platinum'
 };
+// Their weather (rain the day after tomorrow, colder towards the weekend), expenses and notes.
+const WEATHER = Array.from({ length: 16 }, (_, i): Rec => {
+	const day = addDays(today, i);
+	const rain = i === 2 ? 6.4 : i === 5 ? 1.2 : 0;
+	return {
+		record: 'weather_day',
+		id: `weather:${day}`,
+		fields: {
+			day,
+			min: 6 - (i % 7),
+			max: 15 - (i % 7),
+			mean: 10 - (i % 7),
+			rain,
+			sky: rain > 5 ? 'lluvia' : rain ? 'lluvia débil' : 'despejado',
+			forecast: true
+		}
+	};
+});
+const expense = (
+	id: number,
+	daysAgo: number,
+	shop: string,
+	total: number,
+	category: string,
+	lines: string[] = []
+): Rec => ({
+	record: 'expense',
+	id: String(id),
+	fields: {
+		day: addDays(today, -daysAgo),
+		shop,
+		total,
+		category,
+		fixed: false,
+		lines,
+		by: 'Ana'
+	}
+});
+const EXPENSES = [
+	expense(1, 1, 'Mercadona', 62.4, 'Supermercado', ['Leche', 'Pan', 'Huevos']),
+	expense(2, 3, 'Repsol', 55, 'Gasolina'),
+	expense(3, 6, 'Mercadona', 48.15, 'Supermercado', ['Fruta', 'Pollo']),
+	expense(4, 9, 'Farmacia Ruiz', 12.3, 'Farmacia y salud', ['Ibuprofeno']),
+	expense(5, 12, 'Lidl', 33.9, 'Supermercado', ['Yogures', 'Pasta']),
+	expense(6, 40, 'Mercadona', 71.2, 'Supermercado', ['Aceite', 'Pescado']),
+	expense(7, 45, 'Iberdrola', 84.6, 'Facturas')
+];
+const SPENDING = [-2, -1, 0].flatMap((m, i) => {
+	const month = addDays(today, m * 30).slice(0, 7);
+	return [
+		['Supermercado', 310 + i * 20, 9],
+		['Gasolina', 110 - i * 10, 2],
+		['Facturas', 140 + i * 5, 3]
+	].map(([category, total, count]) => ({
+		record: 'month_spending',
+		id: `spending:${month}:${category}`,
+		fields: { month, category, total, count }
+	}));
+});
+const NOTES: Rec[] = [
+	{ id: '1', day: -2, text: 'La clave del wifi de casa es gato-azul-42' },
+	{ id: '2', day: -10, text: 'Comprar pilas para el mando' },
+	{ id: '3', day: -20, text: 'El coche está en la planta -2, plaza 37' }
+].map((n) => ({
+	record: 'note',
+	id: n.id,
+	fields: { day: addDays(today, n.day), text: n.text, photo: false, author: null }
+}));
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const between = (day: unknown, from: unknown, to: unknown) =>
+	(typeof from !== 'string' || String(day) >= from) &&
+	(typeof to !== 'string' || String(day) <= to);
 
 let cost = 0;
 async function ask(messages: Message[], json?: object) {
@@ -133,6 +204,31 @@ const host: Host = {
 			return tier
 				? [{ record: 'proton', id: String(args.app), fields: { tier, reports: 50 } }]
 				: [];
+		}
+		if (c === 'weather') {
+			const from = typeof args.from === 'string' ? args.from : today;
+			const to = addDays(from, (Number(args.days) || 1) - 1);
+			return WEATHER.filter((w) => between(w.fields.day, from, to));
+		}
+		if (c === 'expenses') {
+			const w = typeof args.words === 'string' ? plain(args.words) : '';
+			return EXPENSES.filter(
+				(e) =>
+					between(e.fields.day, args.from, args.to) &&
+					(!args.category || plain(String(e.fields.category)) === plain(String(args.category))) &&
+					(!w ||
+						plain(String(e.fields.shop)).includes(w) ||
+						(e.fields.lines as string[]).some((l) => plain(l).includes(w)))
+			);
+		}
+		if (c === 'spending') return SPENDING;
+		if (c === 'notes') {
+			const w = typeof args.words === 'string' ? plain(args.words) : '';
+			return NOTES.filter(
+				(n) =>
+					between(n.fields.day, args.from, args.to) &&
+					(!w || w.split(/\s+/).every((x) => plain(String(n.fields.text)).includes(x)))
+			);
 		}
 		const days = Number(args.days) || 30;
 		const words = ((args.words as string[] | undefined) ?? []).map(plain);
@@ -207,7 +303,17 @@ const CASES = [
 	// Block 2 (#711): filters, include? and today.
 	{ name: 'cuántas de Luis', said: '¿cuántas citas tiene Luis este mes?' },
 	{ name: 'todas con hora', said: '¿todas las citas de esta semana tienen hora?' },
-	{ name: 'sin médicos', said: '¿qué citas de este mes no son de médicos?' }
+	{ name: 'sin médicos', said: '¿qué citas de este mes no son de médicos?' },
+	// Block A (#711): the weather, the money and the notes.
+	{
+		name: 'paraguas',
+		said: 'si mañana o pasado llueve, avisa a toda la familia de que cojan paraguas'
+	},
+	{ name: 'frío', said: '¿qué día de esta semana hará más frío?' },
+	{ name: 'mercadona', said: '¿cuánto llevamos gastado en Mercadona este mes?' },
+	{ name: 'súper meses', said: '¿cuánto gastamos en supermercado cada mes de los últimos tres?' },
+	{ name: 'wifi', said: '¿tengo alguna nota con la clave del wifi?' },
+	{ name: 'cita y tiempo', said: '¿qué tiempo hará el día de la reunión del cole?' }
 ];
 
 for (const c of CASES.filter((c) => !only.length || only.some((o) => c.name.includes(o))))

@@ -1,0 +1,1 @@
+ALTER TABLE "wish" ADD COLUMN "expected_on" date;
