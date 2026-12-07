@@ -19,7 +19,7 @@ import {
 import { familyPlace, openRouterKey } from '#lib/server/family-settings.ts';
 import { familyHasHouse, sendHouse } from '#lib/server/house.ts';
 import type { Sounding, SoundingNow } from 'comun/sounding.ts';
-import { dosesFor, listMedication } from '#lib/server/medication.ts';
+import { doseRuleLink, dosesFor, listMedication } from '#lib/server/medication.ts';
 import { hoursAhead, type HourAhead } from 'comun/weather.ts';
 import {
 	fridgeState,
@@ -1167,7 +1167,8 @@ async function doStep(
 		title: `🔔 ${notice.text}`,
 		body: `Porque ${why}.`,
 		tag: `regla-${r.id}-${key}`,
-		url: '/reglas',
+		// A dose still not marked: touched, Medicación marks it (medication.ts).
+		url: (await doseRuleLink(k, key, to)) ?? '/reglas',
 		ttl: 6 * 3600
 	});
 	await sayAtHome(k, r, act, to);

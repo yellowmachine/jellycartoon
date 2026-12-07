@@ -26,6 +26,7 @@ const told: {
 	to: string[];
 	title: string;
 	body: string;
+	url?: string;
 	actions?: { title: string; post: string }[];
 }[] = [];
 mock.module('#lib/server/push.ts', () => ({
@@ -39,6 +40,7 @@ mock.module('#lib/server/inbox.ts', () => ({
 }));
 
 const {
+	doseRuleLink,
 	dosesFor,
 	listMedication,
 	markDose,
@@ -158,6 +160,31 @@ describe('medication', () => {
 			title: 'Tomar',
 			post: `/api/medicacion/tomada?dia=${today}&hora=${encodeURIComponent(now)}&id=${id}&id=${other}`
 		});
+		// Touched, Medicación marks that dose as it opens: the same one.
+		expect(told[0]!.url).toBe(
+			`/agenda/medicacion?persona=${people['Lucía']}&dia=${today}&hora=${encodeURIComponent(now)}&id=${id}&id=${other}`
+		);
+	});
+
+	test("a rule's notice of a dose not marked: the dose to mark, only if all it goes to are told of it", async () => {
+		const id = (await saveMedication(ana, null, {
+			...pill(people['Bebé']!, ['13:00']),
+			name: 'Vitamina D'
+		}))!;
+		const key = `toma:${people['Bebé']}:13:00:${today}`;
+		expect(await doseRuleLink(house, key, ['ana', 'pepe'])).toBe(
+			`/agenda/medicacion?persona=${people['Bebé']}&dia=${today}&hora=13%3A00&id=${id}`
+		);
+		// Told to another (a kid, not told of the dose): only to see it there.
+		expect(await doseRuleLink(house, key, ['ana', 'lucia'])).toBe(
+			`/agenda/medicacion?persona=${people['Bebé']}`
+		);
+		// Not a dose's, or no dose at that time.
+		expect(await doseRuleLink(house, `agenda:1:${today}`, ['ana'])).toBeNull();
+		expect(await doseRuleLink(house, `toma:${people['Bebé']}:14:00:${today}`, ['ana'])).toBe(
+			`/agenda/medicacion?persona=${people['Bebé']}`
+		);
+		await db.delete(schema.medication).where(sql`id = ${id}`);
 	});
 
 	test('each time its own dose; what was taken stays as it was', async () => {
