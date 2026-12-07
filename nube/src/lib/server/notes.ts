@@ -469,24 +469,44 @@ export async function deleteWalkNotes(k: Kitchen, userId: string, walkId: number
 }
 
 /** For the voice, when asked: with their day, the latest first; days in the family's time. */
+/**
+ * The notes `userId` may see (theirs and the house's; without a person, the house's), the newest
+ * first: with these words, between two days (either may be missing), at most `limit`.
+ */
+export async function findNotes(
+	k: Kitchen,
+	userId: string | null,
+	asked: { words: string | null; fromDay: string | null; untilDay: string | null },
+	limit: number
+) {
+	return (await find(k, userId, asked.words, LOOKED_THROUGH))
+		.filter((n) => {
+			const day = dayOf(n.at);
+			return (!asked.fromDay || day >= asked.fromDay) && (!asked.untilDay || day <= asked.untilDay);
+		})
+		.slice(0, limit)
+		.map((n) => ({
+			id: n.id,
+			day: dayOf(n.at),
+			text: n.text,
+			photo: Boolean(n.photo),
+			// Another's: «mi coche» is theirs, not who asks'.
+			author: n.userId && n.userId !== userId ? n.author : null
+		}));
+}
+
 export async function describeNotes(
 	k: Kitchen,
 	userId: string | null,
 	asked: { words: string | null; fromDay: string | null; untilDay: string | null }
 ) {
-	const rows = (await find(k, userId, asked.words, LOOKED_THROUGH))
-		.filter((n) => {
-			const day = dayOf(n.at);
-			return (!asked.fromDay || day >= asked.fromDay) && (!asked.untilDay || day <= asked.untilDay);
-		})
-		.slice(0, SAID_TO_VOICE);
+	const rows = await findNotes(k, userId, asked, SAID_TO_VOICE);
 	if (!rows.length) return 'No hay ninguna nota así.';
 	return rows
 		.map((n) => {
-			// Another's: «mi coche» is theirs, not who asks'.
-			const whose = n.userId && n.userId !== userId && n.author ? ` (de ${n.author})` : '';
+			const whose = n.author ? ` (de ${n.author})` : '';
 			const photo = n.photo ? ' (con foto)' : '';
-			return `${dayOf(n.at)}${whose}: ${n.text || (n.photo ? 'solo una foto' : '(grabada, sin transcribir)')}${n.text ? photo : ''}`;
+			return `${n.day}${whose}: ${n.text || (n.photo ? 'solo una foto' : '(grabada, sin transcribir)')}${n.text ? photo : ''}`;
 		})
 		.join('\n');
 }

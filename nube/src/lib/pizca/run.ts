@@ -232,8 +232,9 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				let o = 0;
 				for (const [k, v] of Object.entries(e.kw)) {
 					const a = await value(v, ctx);
-					// Asked of another place: nothing of the family's in it, nor what the AI said.
-					if (m.records[c.of]?.outside && a.o & (FAMILY | FROM.ai))
+					// Asked of another place (the collection, or this argument, as a town to look up):
+					// nothing of the family's in it, nor what the AI said.
+					if ((m.records[c.of]?.outside || c.args[k]?.leaves) && a.o & (FAMILY | FROM.ai))
 						throw new RunError(
 							'refused',
 							`\`${e.name}\` asks outside Seilide: its \`${k}\` cannot carry the family’s data`

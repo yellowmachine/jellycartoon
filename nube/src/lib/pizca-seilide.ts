@@ -1,4 +1,5 @@
 import { dayName, type Remind } from 'comun/agenda.ts';
+import { EXPENSE_CATEGORIES } from 'comun/expenses.ts';
 import { manifestSaid, MAX_ALONE, type Manifest } from '#lib/pizca/manifest.ts';
 import { sourceDecls, type SourceDef } from '#lib/pizca/source.ts';
 
@@ -19,6 +20,14 @@ export const REMINDER_OF = (r: Remind) =>
 
 /** At most this far ahead: an order is about what is coming, not a year. */
 export const MAX_DAYS = 90;
+/** Expenses read at once, at most: the newest. */
+export const EXPENSES_MAX = 200;
+/** Months summed at once, at most: two years. */
+export const SPENDING_MONTHS = 24;
+/** Notes read at once, at most: the newest. */
+export const NOTES_MAX = 100;
+/** Days of weather at once, at most (as Preguntar's read_weather). */
+export const WEATHER_DAYS = 92;
 
 export const SEILIDE_MANIFEST: Manifest = {
 	records: {
@@ -78,6 +87,84 @@ export const SEILIDE_MANIFEST: Manifest = {
 					mayLeave: true
 				}
 			}
+		},
+		weather_day: {
+			about:
+				'a day’s weather (Open-Meteo’s estimate for that place, not a thermometer): past or forecast',
+			fields: {
+				day: { type: { k: 'day' }, about: 'which day', toAi: true },
+				min: { type: { k: 'number' }, about: 'its lowest temperature, °C', toAi: true },
+				max: { type: { k: 'number' }, about: 'its highest temperature, °C', toAi: true },
+				mean: { type: { k: 'number' }, about: 'its mean temperature, °C', toAi: true },
+				rain: { type: { k: 'number' }, about: 'the rain, in mm (0: none)', toAi: true },
+				sky: {
+					type: { k: 'text' },
+					about: 'the sky, in Spanish words («despejado», «lluvia débil», «tormenta»)',
+					toAi: true
+				},
+				forecast: {
+					type: { k: 'bool' },
+					about: 'whether it is a forecast (not happened yet)',
+					toAi: true
+				}
+			}
+		},
+		expense: {
+			about: 'an expense of the family’s Dinero (a ticket, a bill, a fixed one)',
+			fields: {
+				day: { type: { k: 'day' }, about: 'the day it was paid', toAi: true },
+				shop: { type: { k: 'text' }, about: 'the shop or who was paid, as written', toAi: true },
+				total: { type: { k: 'number' }, about: 'what it cost, in euros', toAi: true },
+				category: {
+					type: { k: 'text' },
+					about: `its category, one of ${EXPENSE_CATEGORIES.map((c) => `«${c}»`).join(', ')}`,
+					toAi: true
+				},
+				fixed: {
+					type: { k: 'bool' },
+					about: 'whether it is a fixed one (paid every month or so)',
+					toAi: true
+				},
+				lines: {
+					type: { k: 'texts' },
+					about: 'what was bought, a text per ticket line (empty if not read)',
+					toAi: true
+				},
+				by: {
+					type: { k: 'text' },
+					about: 'who put it in, by name',
+					nullable: true,
+					toAi: true
+				}
+			}
+		},
+		month_spending: {
+			about: 'what the family spent in a month on a category, summed',
+			fields: {
+				month: { type: { k: 'text' }, about: 'which month, "YYYY-MM"', toAi: true },
+				category: { type: { k: 'text' }, about: 'its category, as in an expense', toAi: true },
+				total: { type: { k: 'number' }, about: 'what was spent, in euros', toAi: true },
+				count: { type: { k: 'number' }, about: 'how many expenses', toAi: true }
+			}
+		},
+		note: {
+			about:
+				'a note of Notas (said, written or recorded on a walk) who asks may see: their own and those of the house',
+			fields: {
+				day: { type: { k: 'day' }, about: 'the day it was taken', toAi: true },
+				text: {
+					type: { k: 'text' },
+					about: 'what it says (empty: only a photo, or not transcribed yet)',
+					toAi: true
+				},
+				photo: { type: { k: 'bool' }, about: 'whether it has a photo', toAi: true },
+				author: {
+					type: { k: 'text' },
+					about: 'whose it is, if another’s (shared with the house); nil if who asks’ own',
+					nullable: true,
+					toAi: true
+				}
+			}
 		}
 	},
 	collections: {
@@ -120,6 +207,77 @@ export const SEILIDE_MANIFEST: Manifest = {
 				}
 			},
 			max: 50
+		},
+		weather: {
+			of: 'weather_day',
+			about: `the weather day by day, from Open-Meteo: forecast up to 16 days ahead, or past days since 2022`,
+			args: {
+				from: {
+					type: { k: 'day' },
+					about: 'the first day (today if not said); `today + 1` is tomorrow',
+					optional: true
+				},
+				days: {
+					type: { k: 'number' },
+					about: `how many days from it (1 if not said, at most ${WEATHER_DAYS})`,
+					optional: true
+				},
+				place: {
+					type: { k: 'text' },
+					about:
+						'a town or city («Alicante»), written in the order (not taken from the family’s data); none: where the family lives',
+					optional: true,
+					leaves: true
+				}
+			},
+			max: WEATHER_DAYS
+		},
+		expenses: {
+			of: 'expense',
+			about: `the family’s expenses, the newest first (at most ${EXPENSES_MAX}: for a whole month or more, spending)`,
+			args: {
+				words: {
+					type: { k: 'text' },
+					about: 'only those whose shop or a ticket line has these words («Mercadona», «luz»)',
+					optional: true
+				},
+				from: { type: { k: 'day' }, about: 'from this day', optional: true },
+				to: { type: { k: 'day' }, about: 'until this day', optional: true },
+				category: {
+					type: { k: 'text' },
+					about: 'only those of this category («Supermercado»)',
+					optional: true
+				}
+			},
+			max: EXPENSES_MAX
+		},
+		spending: {
+			of: 'month_spending',
+			about:
+				'what the family spent, summed by month and category (the fixed ones too), oldest first',
+			args: {
+				from: {
+					type: { k: 'text' },
+					about: 'the first month, "YYYY-MM" (11 months before this one if not said)',
+					optional: true
+				},
+				to: {
+					type: { k: 'text' },
+					about: `the last month, "YYYY-MM" (this one if not said; at most ${SPENDING_MONTHS} months in all)`,
+					optional: true
+				}
+			},
+			max: SPENDING_MONTHS * EXPENSE_CATEGORIES.length
+		},
+		notes: {
+			of: 'note',
+			about: 'the notes who asks may see, the newest first (in a satellite, only the house’s)',
+			args: {
+				words: { type: { k: 'text' }, about: 'only those that say these words', optional: true },
+				from: { type: { k: 'day' }, about: 'from this day', optional: true },
+				to: { type: { k: 'day' }, about: 'until this day', optional: true }
+			},
+			max: NOTES_MAX
 		}
 	},
 	effects: {
