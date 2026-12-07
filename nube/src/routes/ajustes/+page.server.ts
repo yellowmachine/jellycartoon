@@ -307,7 +307,12 @@ export const load: PageServerLoad = async ({ locals, request, cookies, url }) =>
 		pageNotices: await pageNoticesOf(k),
 		/** «Dónde vivís», if said: only its administrator. */
 		place: admin
-			? await familyPlace(k).then((p) => ({ name: p ? placeName(p) : null, exact: !!p?.exact }))
+			? await familyPlace(k).then((p) => ({
+					name: p ? placeName(p) : null,
+					exact: !!p?.exact,
+					// Shown small, to copy (#732): «37.64844, -2.07686».
+					coords: p ? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}` : null
+				}))
 			: null,
 		/** And how it talks to each one. */
 		myStyle: { text: (await personVoiceStyle(k, locals.user!.id)) ?? '' },

@@ -87,7 +87,7 @@ export async function weatherOf(
 		return {
 			problem:
 				first >= today
-					? 'Esos días están demasiado lejos para tener previsión (como mucho, 16 días).'
+					? 'Esos días están demasiado lejos para tener previsión (como mucho, 15 días).'
 					: 'Open-Meteo no tiene el tiempo de esos días.'
 		};
 	return { place, asked, days: read.days, hours: read.hours };

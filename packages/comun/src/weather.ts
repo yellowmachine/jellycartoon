@@ -9,6 +9,13 @@ const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 /** The forecasts as they were, kept since 2022: the weather of days gone (a trip's report, #505). */
 const PAST_URL = 'https://historical-forecast-api.open-meteo.com/v1/forecast';
 const TIMEOUT_MS = 10_000;
+
+/**
+ * The forecast's model, not Open-Meteo's own choice (`best_match`): for southern Spain it chose
+ * ICON, which missed a whole morning of rain that ECMWF saw (#732, Vélez-Rubio, 7 Dec 2026).
+ * ECMWF's IFS at 9 km, hour by hour; 15 days ahead (FORECAST_DAYS).
+ */
+export const WEATHER_MODEL = 'ecmwf_ifs';
 /** A week ahead, as the voice is asked «¿y el sábado?». */
 const DAYS = 7;
 /** Hour by hour only for today and tomorrow, every few hours: «¿llueve esta tarde?». */
@@ -95,6 +102,7 @@ const round = (n: number) => Math.round(n);
  */
 export async function forecast(lat: number, lon: number) {
 	const url = new URL(FORECAST_URL);
+	url.searchParams.set('models', WEATHER_MODEL);
 	url.searchParams.set('latitude', String(lat));
 	url.searchParams.set('longitude', String(lon));
 	url.searchParams.set('current', 'temperature_2m,apparent_temperature,weather_code');
@@ -180,6 +188,7 @@ export interface WeatherGlance {
 
 export async function weatherGlance(lat: number, lon: number): Promise<WeatherGlance> {
 	const url = new URL(FORECAST_URL);
+	url.searchParams.set('models', WEATHER_MODEL);
 	url.searchParams.set('latitude', String(lat));
 	url.searchParams.set('longitude', String(lon));
 	url.searchParams.set('current', 'temperature_2m,weather_code');
@@ -246,6 +255,7 @@ export interface WeatherWeek {
 /** The next 7 days at `lat`, `lon`, today first, each with its hours (Seilide's /tiempo). */
 export async function weatherWeek(lat: number, lon: number): Promise<WeatherWeek> {
 	const url = new URL(FORECAST_URL);
+	url.searchParams.set('models', WEATHER_MODEL);
 	url.searchParams.set('latitude', String(lat));
 	url.searchParams.set('longitude', String(lon));
 	url.searchParams.set('current', 'temperature_2m,apparent_temperature,weather_code');
@@ -311,6 +321,7 @@ export async function outsideWeather(
 	now = new Date()
 ): Promise<OutsideWeather> {
 	const url = new URL(FORECAST_URL);
+	url.searchParams.set('models', WEATHER_MODEL);
 	url.searchParams.set('latitude', String(lat));
 	url.searchParams.set('longitude', String(lon));
 	url.searchParams.set('current', 'temperature_2m,relative_humidity_2m');
@@ -360,7 +371,9 @@ export function skyIcon(code: number) {
 }
 
 /** How far ahead Open-Meteo forecasts, in days counting today. */
-export const FORECAST_DAYS = 16;
+export const FORECAST_DAYS = 15;
+/** The sun on the panels, with Open-Meteo's own model: 16 days ahead. */
+const SUN_DAYS = 16;
 
 /** The weather at one hour of one day (a trip's leg: where and when it leaves, where it arrives). */
 export interface HourWeather {
@@ -388,6 +401,7 @@ export async function hourWeather(
 	last.setUTCDate(last.getUTCDate() + FORECAST_DAYS - 1);
 	if (day < today || day > last.toISOString().slice(0, 10)) return null;
 	const url = new URL(FORECAST_URL);
+	url.searchParams.set('models', WEATHER_MODEL);
 	url.searchParams.set('latitude', String(lat));
 	url.searchParams.set('longitude', String(lon));
 	url.searchParams.set(
@@ -423,6 +437,7 @@ export interface HourAhead {
 /** At `lat`, `lon`, the next `hours` hours (this one first), hour by hour. */
 export async function hoursAhead(lat: number, lon: number, hours: number): Promise<HourAhead[]> {
 	const url = new URL(FORECAST_URL);
+	url.searchParams.set('models', WEATHER_MODEL);
 	url.searchParams.set('latitude', String(lat));
 	url.searchParams.set('longitude', String(lon));
 	url.searchParams.set(
@@ -452,7 +467,7 @@ export interface SunHour {
 /**
  * The sun forecast on panels at `lat`, `lon` tilted `tilt` degrees (0 flat, 90 upright) and facing
  * `azimuth` (0 south, −90 east, 90 west, ±180 north), as Open-Meteo gives it
- * (`global_tilted_irradiance`), from `today` FORECAST_DAYS ahead. Each value of Open-Meteo is the
+ * (`global_tilted_irradiance`), from `today` SUN_DAYS ahead. Each value of Open-Meteo is the
  * mean of the hour before its time: the one at 13:00 is 12:00 to 13:00, so here it is hour 12.
  */
 export async function sunOnPanels(
@@ -470,7 +485,7 @@ export async function sunOnPanels(
 	url.searchParams.set('azimuth', String(azimuth));
 	url.searchParams.set('timezone', TIME_ZONE);
 	url.searchParams.set('start_date', today);
-	url.searchParams.set('end_date', minusDays(today, -(FORECAST_DAYS - 1)));
+	url.searchParams.set('end_date', minusDays(today, -(SUN_DAYS - 1)));
 	const h = (await getJson(url)).hourly;
 	const out: SunHour[] = [];
 	for (let i = 0; i < (h?.time?.length ?? 0); i++) {
@@ -576,6 +591,8 @@ export async function readWeather(
 		: [to, minusDays(today, 1)].sort()[0]!;
 	if (last < from) return { days: [], hours: [] };
 	const url = new URL(recent ? FORECAST_URL : PAST_URL);
+	// The days ahead as everywhere else; those gone, as they were kept (Open-Meteo's own choice).
+	if (recent) url.searchParams.set('models', WEATHER_MODEL);
 	url.searchParams.set('latitude', String(lat));
 	url.searchParams.set('longitude', String(lon));
 	url.searchParams.set(

@@ -1,4 +1,5 @@
 import type { LngLat } from './road.ts';
+import { WEATHER_MODEL } from './weather.ts';
 
 /**
  * The weather along a trip's way (Viajes → Próximos, phase 4): a point every so many minutes of
@@ -117,6 +118,7 @@ const dayOf = (ms: number) => hourKey(ms).slice(0, 10);
 export async function wayWeather(points: WayPoint[]): Promise<(PointWeather | null)[]> {
 	if (!points.length) return [];
 	const url = new URL(FORECAST_URL);
+	url.searchParams.set('models', WEATHER_MODEL);
 	url.searchParams.set('latitude', points.map((p) => p.at[1].toFixed(4)).join(','));
 	url.searchParams.set('longitude', points.map((p) => p.at[0].toFixed(4)).join(','));
 	url.searchParams.set(

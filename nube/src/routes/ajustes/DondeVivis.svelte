@@ -16,6 +16,14 @@
 		form && 'familyPlaces' in form ? (form.familyPlaces as Place[] | undefined) : undefined
 	);
 
+	/** The coordinates just copied: told a moment. */
+	let copied = $state(false);
+	async function copy(text: string) {
+		await navigator.clipboard?.writeText(text).catch(() => {});
+		copied = true;
+		setTimeout(() => (copied = false), 1500);
+	}
+
 	/** «Usar mi ubicación»: the phone's position, sent by the hidden form once it comes. */
 	let locating = $state(false);
 	let locateProblem = $state<string | null>(null);
@@ -64,6 +72,16 @@
 			<p class="mb-3 text-sm">
 				{data.place.name}
 				{#if data.place.exact}<span class="text-zinc-400"> · 📍 el punto exacto de casa</span>{/if}
+				{#if data.place.coords}
+					<!-- Its coordinates, discreetly: a tap copies them, for a map or another app (#732). -->
+					<button
+						type="button"
+						class="ml-1 font-mono text-xs text-zinc-500 hover:text-zinc-300"
+						title="Copiar las coordenadas"
+						onclick={() => copy(data.place!.coords!)}
+						>{copied ? '✓ copiadas' : data.place.coords}</button
+					>
+				{/if}
 			</p>
 		{/if}
 
