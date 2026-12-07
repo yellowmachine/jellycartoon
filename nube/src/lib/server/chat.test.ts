@@ -77,6 +77,11 @@ mock.module('#lib/server/energy/simulation-view.ts', () => ({
 	plugIds: async (_k: Kitchen, said: unknown[]) => said
 }));
 mock.module('#lib/server/family-settings.ts', () => ({ openRouterKey: async () => 'clave' }));
+// The trip card works out its places and legs with the map and Viajes (trip-card.test.ts).
+mock.module('#lib/server/trips/trip-card.ts', () => ({
+	proposeTrip: async () => ({ result: 'Tarjeta enseñada.' }),
+	makeTripFromCard: async (_k: Kitchen, card: object) => ({ card: { ...card, tripId: 1 } })
+}));
 // The wishes (#586) read the agenda's people through the app's database: tested in wishes.test.ts.
 mock.module('#lib/server/wishes.ts', () => ({
 	describeWishes: async () => 'Ana: «Auriculares» (Amazon, 29,99 €)',

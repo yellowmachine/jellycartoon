@@ -11,6 +11,7 @@
 	import ChatRecipeCard from '#lib/components/ChatRecipeCard.svelte';
 	import EncargosCard from '#lib/components/EncargosCard.svelte';
 	import CambioEncargoCard from '#lib/components/CambioEncargoCard.svelte';
+	import ViajeCard from '#lib/components/ViajeCard.svelte';
 	import PausaEnchufeCard from '#lib/components/PausaEnchufeCard.svelte';
 	import DeseoCard from '#lib/components/DeseoCard.svelte';
 	import SaltarHorarioCard from '#lib/components/SaltarHorarioCard.svelte';
@@ -327,6 +328,13 @@
 									/>
 								{:else if card.kind === 'cambio-encargo'}
 									<CambioEncargoCard
+										{card}
+										message={m.id}
+										index={i}
+										ondone={(done) => setCard(m.id, i, () => done)}
+									/>
+								{:else if card.kind === 'viaje'}
+									<ViajeCard
 										{card}
 										message={m.id}
 										index={i}
