@@ -10,7 +10,8 @@ who bought it, pasting one and «Ha llegado». Its forms go to the page's own ac
 	import { seenOn } from '#lib/wishes.ts';
 	import type { WishView } from '#lib/server/wishes.ts';
 
-	let { w }: { w: WishView } = $props();
+	/** `ids`: its whole parcel (several bought with the same tracking), changed and come together. */
+	let { w, ids = [] }: { w: WishView; ids?: number[] } = $props();
 	/** Its tracking being pasted. */
 	let pasting = $state(false);
 </script>
@@ -38,6 +39,7 @@ who bought it, pasting one and «Ha llegado». Its forms go to the page's own ac
 					}}
 			>
 				<input type="hidden" name="id" value={w.id} />
+				{#if ids.length > 1}<input type="hidden" name="ids" value={ids.join(',')} />{/if}
 				<!-- svelte-ignore a11y_autofocus -->
 				<input
 					name="seguimiento"
@@ -83,7 +85,10 @@ who bought it, pasting one and «Ha llegado». Its forms go to the page's own ac
 	{#if b.mine && (b.tracking || b.expected) && !b.received}
 		<form method="post" action="?/received" use:enhance>
 			<input type="hidden" name="id" value={w.id} />
-			<button class="text-emerald-400 hover:underline">Ha llegado</button>
+			{#if ids.length > 1}<input type="hidden" name="ids" value={ids.join(',')} />{/if}
+			<button class="text-emerald-400 hover:underline"
+				>{ids.length > 1 ? `Ha llegado todo (${ids.length})` : 'Ha llegado'}</button
+			>
 		</form>
 	{:else if b.received}
 		<span class="text-zinc-400">llegó {seenOn(`${b.received}T12:00:00`)}</span>

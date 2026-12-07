@@ -7,6 +7,7 @@
 	import { afterNavigate, beforeNavigate, goto, pushState } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { pendingReceipt } from '#lib/pending-receipt.svelte.ts';
+	import { passSharedFile } from '#lib/shared-file.ts';
 	import { installApp } from '#lib/install-app.svelte.ts';
 	import AlarmBanner from 'comun/components/AlarmBanner.svelte';
 	import KidRequests from '#lib/components/KidRequests.svelte';
@@ -566,8 +567,16 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 											const photo = e.currentTarget.files?.[0];
 											e.currentTarget.value = '';
 											if (!photo) return;
-											pendingReceipt.photo = photo;
-											if (page.url.pathname !== '/gastos') void goto('/gastos');
+											// Already in Gastos: read there at once.
+											if (page.url.pathname === '/gastos')
+												return void (pendingReceipt.photo = photo);
+											// On its way, kept in the cache, as a file shared to the app: after a new
+											// version, Kit opens Gastos with a whole page load, and what is in memory
+											// is lost (the photo did nothing until taken again).
+											void passSharedFile(photo, photo.name || 'ticket.jpg').then((kept) => {
+												if (!kept) pendingReceipt.photo = photo;
+												void goto(kept ? '/gastos?compartido=archivo' : '/gastos');
+											});
 										}}
 									/>
 								</label>

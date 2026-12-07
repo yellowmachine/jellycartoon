@@ -511,19 +511,46 @@
 	<section class="mb-6 rounded-lg border border-zinc-800 p-3" aria-labelledby="en-camino">
 		<h2 id="en-camino" class="mb-2 font-semibold">🚚 En camino</h2>
 		<ul class="divide-y divide-zinc-800">
-			{#each data.coming as w (w.id)}
+			{#each data.coming as parcel (parcel[0]!.id)}
+				{@const w = parcel[0]!}
 				{#if w.bought}
 					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
 						<div class="min-w-40 flex-1">
-							<p class="line-clamp-2">{w.title}</p>
-							<p class="text-zinc-400">
-								{w.shop ? `${w.shop} · ` : ''}{nameOf(w.personId)} · comprado {seenOn(
-									`${w.bought.on}T12:00:00`
-								)}
-							</p>
+							{#if parcel.length > 1}
+								<!-- One parcel, several bought: each named, the tracking once. -->
+								<p class="text-zinc-400">
+									{parcel.length} cosas en el mismo envío{w.shop ? ` · ${w.shop}` : ''} · comprado
+									{seenOn(`${w.bought.on}T12:00:00`)}
+								</p>
+								<ul class="mt-1 flex flex-col gap-1">
+									{#each parcel as item (item.id)}
+										<li class="flex flex-wrap items-baseline gap-x-3">
+											<span class="line-clamp-2">{item.title}</span>
+											<span class="text-zinc-400">{nameOf(item.personId)}</span>
+											{#if item.direct && item.bought?.mine}
+												<ConfirmForm
+													action="?/delete"
+													fields={{ id: item.id }}
+													label="Borrar"
+													question="¿Borrar esta compra?"
+													yes="Sí, borrar"
+													class="text-zinc-400 hover:underline"
+												/>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							{:else}
+								<p class="line-clamp-2">{w.title}</p>
+								<p class="text-zinc-400">
+									{w.shop ? `${w.shop} · ` : ''}{nameOf(w.personId)} · comprado {seenOn(
+										`${w.bought.on}T12:00:00`
+									)}
+								</p>
+							{/if}
 						</div>
-						<Seguimiento {w} />
-						{#if w.direct && w.bought.mine}
+						<Seguimiento {w} ids={parcel.filter((x) => x.bought?.mine).map((x) => x.id)} />
+						{#if parcel.length === 1 && w.direct && w.bought.mine}
 							<!-- «Otra compra» was never wished: gone altogether. -->
 							<ConfirmForm
 								action="?/delete"

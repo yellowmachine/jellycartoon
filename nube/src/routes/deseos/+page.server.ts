@@ -65,11 +65,18 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				(a.bought?.expected ?? '9').localeCompare(b.bought?.expected ?? '9') ||
 				(b.bought?.on ?? '').localeCompare(a.bought?.on ?? '')
 		);
+	// One parcel: those with the same tracking page, together; with none, each alone.
+	const parcels = new Map<string, typeof coming>();
+	for (const w of coming) {
+		const key = w.bought?.tracking?.url ?? `#${w.id}`;
+		parcels.set(key, [...(parcels.get(key) ?? []), w]);
+	}
 	return {
 		kid,
 		people,
 		wishes: all.filter((w) => !w.bought),
-		coming,
+		/** «En camino», by parcel: the soonest first. */
+		coming: [...parcels.values()],
 		/** Whether any was bought lately: «Nada por comprar aquí». */
 		boughtLately: all.some((w) => w.bought),
 		today: today()
@@ -408,8 +415,9 @@ export const actions: Actions = {
 	tracking: async ({ request, locals }) => {
 		const userId = locals.user!.id;
 		const form = await request.formData();
-		const id = idOf(form);
-		if (!id) return fail(400, { message: 'Falta cuál' });
+		// One, or (`ids`) a whole parcel: several bought with the same tracking.
+		const ids = form.has('ids') ? idList(form) : [idOf(form)].filter((n) => n !== null);
+		if (!ids.length) return fail(400, { message: 'Falta cuál' });
 		// «Quitar el seguimiento»: neither, whatever the fields say.
 		const off = Boolean(form.get('quitar'));
 		const pasted = off ? '' : (text(form, 'seguimiento')?.trim() ?? '');
@@ -420,20 +428,23 @@ export const actions: Actions = {
 		if (day && !isDay(day)) return fail(400, { message: 'Esa fecha no se entiende' });
 		// Where it comes from: by a postal number; else as it was (read by the AI from its page).
 		const origin = url ? (originOfTracking(url) ?? undefined) : null;
-		if (
-			!(await setWishDelivery(await kitchenOf(userId), userId, id, { url, expected: day, origin }))
-		)
-			return fail(404, { message: 'Ese deseo ya no está' });
+		const k = await kitchenOf(userId);
+		for (const id of ids)
+			if (!(await setWishDelivery(k, userId, id, { url, expected: day, origin })))
+				return fail(404, { message: 'Ese deseo ya no está' });
 	},
 	/** «Ha llegado», or (`no`) not yet. */
 	received: async ({ request, locals }) => {
 		const userId = locals.user!.id;
 		const form = await request.formData();
-		const id = idOf(form);
-		if (!id) return fail(400, { message: 'Falta cuál' });
+		// One, or (`ids`) the whole parcel at once.
+		const ids = form.has('ids') ? idList(form) : [idOf(form)].filter((n) => n !== null);
+		if (!ids.length) return fail(400, { message: 'Falta cuál' });
 		const on = form.get('no') ? null : today();
-		if (!(await receivedWish(await kitchenOf(userId), userId, id, on)))
-			return fail(404, { message: 'Ese deseo ya no está' });
+		const k = await kitchenOf(userId);
+		for (const id of ids)
+			if (!(await receivedWish(k, userId, id, on)))
+				return fail(404, { message: 'Ese deseo ya no está' });
 	},
 	unbuy: async ({ request, locals }) => {
 		const userId = locals.user!.id;
