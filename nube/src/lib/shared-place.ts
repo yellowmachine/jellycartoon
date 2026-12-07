@@ -13,7 +13,7 @@ export const chosenFirst = (last: PlaceChoice | null): PlaceChoice[] =>
 
 /**
  * What Viajes is opened with to keep a shared place (`?sitio=nuevo`): its name and, if found, where
- * it is and its address. Null, not that.
+ * it is and its address; if not, what to search for it. Null, not that.
  */
 export function placeDraftOf(params: Pick<URLSearchParams, 'get'>) {
 	if (params.get('sitio') !== 'nuevo') return null;
@@ -28,6 +28,8 @@ export function placeDraftOf(params: Pick<URLSearchParams, 'get'>) {
 	return {
 		name: (params.get('nombre') ?? '').trim().slice(0, 60),
 		at,
-		address: at ? (params.get('direccion')?.trim().slice(0, 300) ?? null) || null : null
+		address: at ? (params.get('direccion')?.trim().slice(0, 300) ?? null) || null : null,
+		/** Not found where it was shared: what to search, at once, in the form's finder. */
+		search: at ? null : (params.get('buscar')?.trim().slice(0, 300) ?? null) || null
 	};
 }

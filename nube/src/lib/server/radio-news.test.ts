@@ -31,6 +31,14 @@ describe('parseHeadlines', () => {
 		]);
 	});
 
+	test('the same story twice: once, the newest', () => {
+		const xml = `<rss><channel>
+			<item><title>Vieja</title><link>https://bbc.co.uk/1</link><pubDate>Tue, 03 Nov 2026 10:00:00 GMT</pubDate></item>
+			<item><title>Nueva</title><link>https://bbc.co.uk/1</link><pubDate>Tue, 03 Nov 2026 12:00:00 GMT</pubDate></item>
+		</channel></rss>`;
+		expect(parseHeadlines(xml).map((h) => h.title)).toEqual(['Nueva']);
+	});
+
 	test('at most a few, and nothing from what is not a feed', () => {
 		const items = Array.from(
 			{ length: 40 },

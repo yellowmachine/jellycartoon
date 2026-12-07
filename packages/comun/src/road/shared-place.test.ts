@@ -35,6 +35,18 @@ test("a place from Google Maps' phone app: no coordinates, its name and address 
 	});
 });
 
+test('a short link to «?q=» with its name and address, and the name before it', async () => {
+	redirects({
+		'https://maps.app.goo.gl/q':
+			'https://maps.google.com/?q=Bar+La+Plaza,+Calle+Mayor,+3,+04820+V%C3%A9lez-Rubio,+Almer%C3%ADa&ftid=0x1:0x2&entry=gps'
+	});
+	expect(await sharedPlace('Bar La Plaza\nhttps://maps.app.goo.gl/q')).toEqual({
+		name: 'Bar La Plaza',
+		at: null,
+		search: 'Bar La Plaza, Calle Mayor, 3, 04820 Vélez-Rubio, Almería'
+	});
+});
+
 test("through Google's cookie notice, to a pin", async () => {
 	const place =
 		'https://www.google.com/maps/place/Puerta+del+Sol/@40.4169,-3.7035,17z/data=!8m2!3d40.4168!4d-3.7038';

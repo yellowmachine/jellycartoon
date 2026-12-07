@@ -1,4 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { isMapShare } from 'comun/road/shared-place.ts';
+import { placeChooser } from '#lib/server/shared-place.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { openRouterKey } from '#lib/server/family-settings.ts';
@@ -41,7 +43,7 @@ import {
 } from '#lib/wishes.ts';
 
 /**
- * A link shared with Seilide that is not a map's nor its own (#586, #633): into someone's wishes, a
+ * A link shared with Seilide that is not a map's (those go to /compartido/sitio) nor its own (#586, #633): into someone's wishes, a
  * recipe, a podcast to follow, a note to read later, or sent by Mensajes. What it most likely is,
  * first (lib/shared-link.ts): a podcast, a recipe, a shop's product, else a note.
  */
@@ -51,6 +53,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const userId = locals.user!.id;
 	const kid = await isKidAccount(userId);
 	const k = await kitchenOf(userId);
+	// A map's page, brought by «📥 A Seilide» from the computer: go there or keep it in Sitios.
+	if (isMapShare(link)) redirect(303, await placeChooser(link, k));
 	const { people } = await listWishes(k, userId, kid);
 	const shop = knownShop(link);
 	// From the computer's bookmark: what the browser read, shown and kept as it is.
