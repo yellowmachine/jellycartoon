@@ -129,6 +129,7 @@
 			<Chat
 				messages={data.messages}
 				toBuy={data.toBuy}
+				models={data.models}
 				path={page.url.pathname + page.url.search}
 				compact
 				over={onclose}

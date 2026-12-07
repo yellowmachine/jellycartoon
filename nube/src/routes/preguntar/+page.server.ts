@@ -4,6 +4,7 @@ import {
 	addFromCard,
 	askChat,
 	chatHistory,
+	chatModelsSaid,
 	ChatError,
 	applyChangeFromCard,
 	applyPauseFromCard,
@@ -27,8 +28,12 @@ import { sectionOfPath } from '#lib/nav.ts';
  */
 export const load: PageServerLoad = async ({ locals }) => {
 	const k = await kitchenOf(locals.user!.id);
-	const [messages, buying] = await Promise.all([chatHistory(k, locals.user!.id), toBuy(k)]);
-	return { messages, toBuy: buying };
+	const [messages, buying, models] = await Promise.all([
+		chatHistory(k, locals.user!.id),
+		toBuy(k),
+		chatModelsSaid(k)
+	]);
+	return { messages, toBuy: buying, models };
 };
 
 const numberOf = (form: FormData, name: string) => {
@@ -55,7 +60,9 @@ export const actions: Actions = {
 				section && section.path !== '/preguntar' ? section.label : null,
 				path,
 				progressOf(user.id, progressId),
-				questionSignal(user.id, progressId)
+				questionSignal(user.id, progressId),
+				// «Pensar más»: with the more able model.
+				form.get('mas') === '1'
 			);
 			return { messages };
 		} catch (err) {

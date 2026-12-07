@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, expect, mock, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -34,6 +34,10 @@ const added: string[][] = [];
 const savedRecipes: { title: string; from: string }[] = [];
 /** The AI never answers: until the question is stopped («Parar»). */
 let hangs = false;
+/** The model chosen in Ajustes (none: Preguntar starts quick and may go up). */
+let chosen: string | null = 'modelo';
+/** The model of each call. */
+const models: string[] = [];
 
 // The real module's, as the tests after this one use them (a mock is the process's); its chat, faked.
 const openrouter = await import('#lib/server/openrouter.ts');
@@ -44,6 +48,7 @@ mock.module('#lib/server/openrouter.ts', () => ({
 		return { text: 'Va con nota Gold.', sources: [{ url: 'https://ejemplo.es/a', title: 'A' }] };
 	},
 	chatWithTools: async (r: {
+		model: string;
 		messages: ToolChatMessage[];
 		tools: { function: { name: string } }[];
 		signal?: AbortSignal;
@@ -55,6 +60,7 @@ mock.module('#lib/server/openrouter.ts', () => ({
 				)
 			);
 		sent.push(structuredClone(r.messages));
+		models.push(r.model);
 		offered.push(r.tools.map((t) => t.function.name));
 		if (fails) throw new Error(fails);
 		return {
@@ -104,6 +110,7 @@ mock.module('#lib/server/voice/settings.ts', () => ({
 	voiceSettings: async () => ({
 		model: 'rapido',
 		conversationModel: 'modelo',
+		savedConversationModel: chosen,
 		style: null,
 		web: { on: webOn, hints: 'Mira ProtonDB' }
 	})
@@ -564,7 +571,7 @@ test('it reads a section (#504) as the person who asks, and answers with what it
 	});
 	expect(a!.text).toBe('En octubre, 412,30 €: sobre todo comida.');
 	// Under the answer, what it read.
-	expect(a!.cards).toEqual([{ kind: 'consultas', items: ['Gastos'] }]);
+	expect(a!.cards).toEqual([{ kind: 'consultas', model: 'modelo', items: ['Gastos'] }]);
 	// The AI is offered the reads, and told to read before it answers.
 	expect(sent[0]![0]!.content as string).toContain('léelos con sus herramientas');
 });
@@ -614,7 +621,7 @@ test('it shows (#504 phase 3): a page already filtered and a chart with the data
 				]
 			}
 		},
-		{ kind: 'consultas', items: ['Gastos'] }
+		{ kind: 'consultas', model: 'modelo', items: ['Gastos'] }
 	]);
 	// The AI was told the chart's figures, and that the made-up page is not one.
 	const told = sent[1]!.filter((m) => m.role === 'tool').map((m) => m.content as string);
@@ -850,7 +857,7 @@ test('errands (#557, phase 3): read, a change proposed in a card, done only on �
 	expect(String(sent[1]!.at(-1)!.content)).toContain('Encargos pendientes de ana');
 	expect(a!.cards).toMatchObject([
 		{ kind: 'cambio-encargo', ruleId: 9, time: '08:00', done: false },
-		{ kind: 'consultas', items: ['Encargos'] }
+		{ kind: 'consultas', model: 'modelo', items: ['Encargos'] }
 	]);
 	expect(changesDone).toEqual([]);
 	expect(await chat.applyChangeFromCard(pepe, 'pepe', a!.id, 0)).toBeNull();
@@ -1026,7 +1033,7 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 	});
 	expect(a!.cards).toMatchObject([
 		{ kind: 'orden', effects: [remindEffect], done: false },
-		{ kind: 'consultas', items: ['Agenda'] }
+		{ kind: 'consultas', model: 'modelo', items: ['Agenda'] }
 	]);
 	expect(ordersDone).toEqual([]);
 	expect(await chat.applyOrderFromCard(pepe, 'pepe', a!.id, 0)).toBeNull();
@@ -1044,7 +1051,12 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 	const [, b] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'cuántas citas');
 	// No card to act on: only what it looked at, in small.
 	expect(b!.cards).toEqual([
-		{ kind: 'consultas', items: ['Agenda', 'ProtonDB (2 consultas)'], code: ['now do end'] }
+		{
+			kind: 'consultas',
+			model: 'modelo',
+			items: ['Agenda', 'ProtonDB (2 consultas)'],
+			code: ['now do end']
+		}
 	]);
 	expect(
 		sent
@@ -1063,7 +1075,7 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 		'Ojo: Opiniones de Steam no contestó: Lleva a otro sitio'
 	);
 	expect(c!.cards).toMatchObject([
-		{ kind: 'consultas', items: ['Deseos', 'Opiniones de Steam (no contestó)'] }
+		{ kind: 'consultas', model: 'modelo', items: ['Deseos', 'Opiniones de Steam (no contestó)'] }
 	]);
 	// An order that fails: its code and what it read, all the same.
 	answers = [
@@ -1071,7 +1083,9 @@ test('an order (#711): planned as a card, nothing done until «Hazlo todo», onc
 		{ content: 'No pude.', toolCalls: [] }
 	];
 	const [, d] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'algo raro');
-	expect(d!.cards).toEqual([{ kind: 'consultas', items: ['Deseos'], code: ['now do x end'] }]);
+	expect(d!.cards).toEqual([
+		{ kind: 'consultas', model: 'modelo', items: ['Deseos'], code: ['now do x end'] }
+	]);
 });
 
 test('a source suggested (#711): badly written, back to the AI; well, a card to try and add, once; then known', async () => {
@@ -1188,4 +1202,69 @@ test('«Parar» (#711): the question stays, marked, with no answer; the AI is to
 	sent.length = 0;
 	await chat.askChat(pepe, { id: 'otro', name: 'Otro' }, 'Otra cosa');
 	expect(JSON.stringify(sent[0])).toContain('La paró antes de que contestaras');
+});
+
+describe('Preguntar starts quick and goes up (its models)', () => {
+	test('with no model chosen: quick first, «pensar_mas» offered; asked, the rest with the able one', async () => {
+		chosen = null;
+		models.length = 0;
+		offered.length = 0;
+		answers = [
+			{ content: null, toolCalls: [call('pensar_mas', {})] },
+			{ content: 'Mejor la segunda.', toolCalls: [] }
+		];
+		const [, a] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, '¿Cuál me conviene?');
+		expect(models).toEqual([chat.QUICK_CHAT_MODEL, 'modelo']);
+		expect(offered[0]).toContain('pensar_mas');
+		expect(a!.cards.at(-1)).toEqual({
+			kind: 'consultas',
+			items: [],
+			model: 'modelo',
+			raised: true
+		});
+		chosen = 'modelo';
+	});
+
+	test('answered quick: «Pensar más» under it; then asked again with the able one, no going up', async () => {
+		chosen = null;
+		models.length = 0;
+		offered.length = 0;
+		answers = [{ content: 'Esto.', toolCalls: [] }];
+		const [, a] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, '¿Qué hay mañana?');
+		expect(a!.cards.at(-1)).toEqual({
+			kind: 'consultas',
+			items: [],
+			model: chat.QUICK_CHAT_MODEL,
+			more: true
+		});
+		answers = [{ content: 'Esto, mejor.', toolCalls: [] }];
+		const [, b] = await chat.askChat(
+			ana,
+			{ id: 'ana', name: 'Ana' },
+			'Piénsalo mejor',
+			null,
+			null,
+			undefined,
+			undefined,
+			true
+		);
+		expect(models.at(-1)).toBe('modelo');
+		expect(offered.at(-1)).not.toContain('pensar_mas');
+		// Nothing read and no going up: no line under it (the cost goes there, when there is one).
+		expect(b!.cards).toEqual([]);
+		chosen = 'modelo';
+	});
+
+	test('a model chosen in Ajustes is that one always', () => {
+		expect(chat.chatModels({ conversationModel: 'x/y', savedConversationModel: 'x/y' })).toEqual({
+			start: 'x/y',
+			up: null
+		});
+		expect(
+			chat.chatModels({
+				conversationModel: 'anthropic/claude-sonnet-5.5',
+				savedConversationModel: null
+			})
+		).toEqual({ start: chat.QUICK_CHAT_MODEL, up: 'anthropic/claude-sonnet-5.5' });
+	});
 });

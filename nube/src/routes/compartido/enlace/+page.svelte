@@ -13,6 +13,7 @@
 	import { untrack } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { looksLikeLightOffer } from '#lib/shared-link.ts';
 	import { field, primary, secondary, select } from '#lib/styles.ts';
@@ -158,6 +159,12 @@
 	};
 
 	/** «¿De qué compra es?»: one of theirs bought lately, or «Otra compra». */
+	/** The same page with 12 more of their purchases. */
+	const moreBought = $derived.by(() => {
+		const next = new URL(page.url.href);
+		next.searchParams.set('compras', String((data.tracking?.untracked.length ?? 0) + 12));
+		return next.pathname + next.search;
+	});
 	let purchase = $state(untrack(() => String(data.tracking?.untracked[0]?.id ?? 'otra')));
 </script>
 
@@ -356,7 +363,7 @@
 		{:else if place === 'envio' && data.tracking}
 			{@const t = data.tracking}
 			<form method="post" action="?/tracking" class="{card} {marked('envio')}">
-				<input type="hidden" name="url" value={data.link} />
+				<input type="hidden" name="url" value={t.url} />
 				<h2 class="flex items-center gap-2 font-semibold">
 					<SectionIcon name="deseos" class="h-6 w-6" />Es el seguimiento de un pedido{t.carrier
 						? ` · ${t.carrier}`
@@ -380,6 +387,14 @@
 							>
 						</label>
 					{/each}
+					{#if t.more}
+						<a
+							href={moreBought}
+							data-sveltekit-noscroll
+							data-sveltekit-replacestate
+							class="ml-6 text-sm text-amber-400 hover:underline">Ver más compras</a
+						>
+					{/if}
 					<label class="flex items-start gap-2 text-sm">
 						<input type="radio" name="compra" value="otra" bind:group={purchase} class="mt-1" />
 						<span>Otra compra, que no estaba en Deseos</span>

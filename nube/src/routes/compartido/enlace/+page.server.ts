@@ -21,6 +21,7 @@ import {
 	setWishDelivery,
 	setWishTracking,
 	untrackedBought,
+	UNTRACKED_SHOWN,
 	linkOf,
 	listWishes,
 	productFromBrowser,
@@ -68,7 +69,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const priced = Boolean(read?.priceCents);
 	// A carrier's page: an order's tracking, for what they bought lately or another purchase.
 	const carrier = carrierOf(link);
-	const untracked = kid ? [] : await untrackedBought(k, userId);
+	// «Ver más compras»: 12 more each time, by the address (all the bookmark brought stays there).
+	const shown = Math.max(
+		Number(url.searchParams.get('compras')) || UNTRACKED_SHOWN,
+		UNTRACKED_SHOWN
+	);
+	const bought = kid ? { items: [], more: false } : await untrackedBought(k, userId, shown);
 	return {
 		link,
 		text: url.searchParams.get('texto') ?? read?.title ?? '',
@@ -97,8 +103,18 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			tracking: Boolean(carrier),
 			canTrack: !kid
 		}),
-		/** «¿De qué compra es?»: the carrier, and what they bought lately with no tracking yet. */
-		tracking: kid ? null : { carrier, untracked },
+		/**
+		 * «¿De qué compra es?»: the carrier, what they bought lately with no tracking yet, and its page
+		 * as it came, its # included (DHL's number is there), which `link` leaves out.
+		 */
+		tracking: kid
+			? null
+			: {
+					carrier,
+					untracked: bought.items,
+					more: bought.more,
+					url: trackingFrom(url.searchParams.get('url')) ?? link
+				},
 		/** «Analizar con IA», and a light offer to Simulación: the grown-ups', with the family's key. */
 		// From the bookmark (`v`), also on a carrier's page, where it reads no product.
 		canAnalyze: (Boolean(read) || version > 0) && !kid && Boolean(await openRouterKey(k)),

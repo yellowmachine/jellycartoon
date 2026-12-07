@@ -1,5 +1,5 @@
 import { error, json } from '@sveltejs/kit';
-import { chatHistory } from '#lib/server/chat.ts';
+import { chatHistory, chatModelsSaid } from '#lib/server/chat.ts';
 import { kitchenOf, toBuy } from '#lib/server/fridge.ts';
 import type { RequestHandler } from './$types';
 
@@ -10,6 +10,10 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.user) error(401);
 	const k = await kitchenOf(locals.user.id);
-	const [messages, buying] = await Promise.all([chatHistory(k, locals.user.id), toBuy(k)]);
-	return json({ messages, toBuy: buying });
+	const [messages, buying, models] = await Promise.all([
+		chatHistory(k, locals.user.id),
+		toBuy(k),
+		chatModelsSaid(k)
+	]);
+	return json({ messages, toBuy: buying, models });
 };

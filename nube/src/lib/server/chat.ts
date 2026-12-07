@@ -4,6 +4,7 @@ import {
 	CHAT_HISTORY,
 	firstRead,
 	MAX_CARD_ITEMS,
+	modelLabel,
 	MAX_CHAT_QUESTION,
 	MAX_WEB_QUERY,
 	MAX_WEB_SEARCHES,
@@ -21,6 +22,7 @@ import { addItems, toBuy, type Kitchen } from '#lib/server/fridge.ts';
 import {
 	costOf,
 	chatWithTools,
+	DEFAULT_MODEL,
 	sayableError,
 	type Tool,
 	type ToolCall,
@@ -91,6 +93,34 @@ import {
  * sections (#504) takes a few reads before the cards.
  */
 const MAX_ROUNDS = 6;
+
+/**
+ * Preguntar starts with this one: quick and cheap, enough for «read this and tell me» (what is on
+ * its way, what was spent in Mercadona). It goes up to the conversation's model when it needs more.
+ */
+export const QUICK_CHAT_MODEL = DEFAULT_MODEL;
+/** From this round on (the third call), the more able one: crossing several sources. */
+const RAISE_FROM_ROUND = 2;
+
+/**
+ * A chat's models: the one it starts with, and the one it may go up to. A model chosen in Ajustes is
+ * that one always, never raised.
+ */
+export function chatModels(settings: {
+	conversationModel: string;
+	savedConversationModel: string | null;
+}) {
+	return settings.savedConversationModel || settings.conversationModel === QUICK_CHAT_MODEL
+		? { start: settings.conversationModel, up: null }
+		: { start: QUICK_CHAT_MODEL, up: settings.conversationModel };
+}
+
+/** What the box says under it: «Haiku 5.5», and what it goes up to, «Sonnet 5.5». */
+export async function chatModelsSaid(k: Kitchen) {
+	const m = chatModels(await voiceSettings(k));
+	return { start: modelLabel(m.start), up: m.up ? modelLabel(m.up) : null };
+}
+
 /** What the page shows, the latest. */
 const SHOWN = 200;
 /** A thinking model writing a whole recipe: the person is waiting, but reading, not listening. */
@@ -937,6 +967,14 @@ const USED: Record<string, string> = {
 	read_recipe: 'Recetario'
 };
 
+/** Offered to the quick model only: the question passed on to the more able one, with what it read. */
+const THINK_MORE = fn(
+	'pensar_mas',
+	'Pasa la pregunta a un modelo más capaz que tú, con lo que ya has leído, para que conteste él. Úsala antes de contestar si hay que razonar de verdad: comparar o decidir entre opciones, planificar varios pasos, cuentas o cruces delicados entre varias cosas, o si no estás seguro de contestar bien. Para leer algo y decirlo, no hace falta.',
+	{},
+	[]
+);
+
 async function rounds(
 	k: Kitchen,
 	userId: string,
@@ -945,6 +983,8 @@ async function rounds(
 		apiKey: string;
 		label: string;
 		model: string;
+		/** The more able model it may go up to (chatModels); none, `model` always. */
+		up?: string | null;
 		tools: Tool[];
 		name?: string;
 		/** The page beside the panel (its path and query). */
@@ -993,18 +1033,28 @@ async function rounds(
 		}
 	};
 	// Only those it was given: an AI asking for another (a read, in Mensajes) gets nothing.
-	const offered = new Set(o.tools.map((t) => t.function.name));
+	const tools = o.up ? [...o.tools, THINK_MORE] : o.tools;
+	const offered = new Set(tools.map((t) => t.function.name));
+	let model = o.model;
+	let raised = false;
+	const raise = () => {
+		if (!o.up || model === o.up) return;
+		model = o.up;
+		raised = true;
+		progress('Pensándolo mejor…', { what: 'IA', text: modelLabel(o.up) });
+	};
 	try {
 		for (let round = 0; round < MAX_ROUNDS; round++) {
+			if (round >= RAISE_FROM_ROUND) raise();
 			progress(round ? 'Pensando con lo que ha visto…' : 'Pensando…');
 			if (o.signal?.aborted) throw new ChatCancelled();
 			const answer = await chatWithTools({
 				apiKey: o.apiKey,
 				label: o.label,
-				model: o.model,
+				model,
 				fallbackModel: FALLBACK_VOICE_MODEL,
 				messages,
-				tools: o.tools,
+				tools,
 				timeoutMs: TIMEOUT_MS,
 				signal: o.signal
 			});
@@ -1015,14 +1065,20 @@ async function rounds(
 				if (o.signal?.aborted) throw new ChatCancelled();
 				progress(doingSaid(call.function.name), detailOf(call));
 				const ran: { result: string; card?: ChatCard; used?: string[]; code?: string } =
-					offered.has(call.function.name)
-						? call.function.name === WEB_TOOL
-							? await searched(call)
-							: await unlessStopped(
-									runTool(k, userId, call, o.name ?? null, o.path ?? null, progress, o.signal),
-									o.signal
-								)
-						: { result: `No hay ninguna herramienta «${call.function.name}».` };
+					call.function.name === THINK_MORE.function.name && o.up
+						? (raise(),
+							{
+								result:
+									'Hecho: ahora contesta un modelo más capaz, con lo leído hasta aquí. Sigue tú.'
+							})
+						: offered.has(call.function.name)
+							? call.function.name === WEB_TOOL
+								? await searched(call)
+								: await unlessStopped(
+										runTool(k, userId, call, o.name ?? null, o.path ?? null, progress, o.signal),
+										o.signal
+									)
+							: { result: `No hay ninguna herramienta «${call.function.name}».` };
 				if (ran.card) addCard(cards, ran.card);
 				const label = USED[call.function.name];
 				for (const u of label ? [label] : (ran.used ?? [])) used.add(u);
@@ -1038,7 +1094,7 @@ async function rounds(
 		throw new ChatError(sayableError(message));
 	}
 	if (!text && !cards.length) text = 'No sé qué contestar a eso. ¿Me lo dices de otra forma?';
-	return { text, cards, used: [...used], codes };
+	return { text, cards, used: [...used], codes, model, raised };
 }
 
 /** A recipe of the family's book, to send as it is (#555): only in Mensajes' panel. */
@@ -1218,7 +1274,9 @@ export async function askChat(
 	/** What it is doing, to the page waiting (chat-progress.ts). */
 	progress?: Progress,
 	/** Stopped from its page («Parar»): only the question stays, marked so. */
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	/** «Pensar más» under a quick answer: this one, with the more able model from the start. */
+	more = false
 ): Promise<ChatMessage[]> {
 	const said = question.trim().slice(0, MAX_CHAT_QUESTION);
 	if (!said) throw new ChatError('Escribe algo');
@@ -1254,6 +1312,7 @@ export async function askChat(
 			.map((m): ToolChatMessage => ({ role: m.role, content: asText(m) || '(sin texto)' })),
 		{ role: 'user', content: said }
 	];
+	const models = chatModels(settings);
 	// What it costs, everything it does together: its rounds, orders, searches.
 	const answered = await costOf(() =>
 		rounds(k, who.id, messages, {
@@ -1263,7 +1322,8 @@ export async function askChat(
 			path: section ? path : null,
 			progress,
 			signal,
-			model: settings.conversationModel,
+			model: more && models.up ? models.up : models.start,
+			up: more ? null : models.up,
 			search: (query) => searchWebForChat(apiKey, settings, query),
 			tools: [
 				...TOOLS,
@@ -1305,19 +1365,24 @@ export async function askChat(
 			}));
 		});
 	const {
-		value: { text, cards: made, used, codes },
+		value: { text, cards: made, used, codes, model, raised },
 		dollars
 	} = answered;
+	// Answered by the quick one, with a more able one there: «Pensar más» under it.
+	const canMore = Boolean(models.up) && model !== models.up;
 	// What it looked at, under the answer (and to the AI later, as with the voice's «[Usó: …]»).
 	const cards: ChatCard[] =
-		used.length || codes.length || dollars
+		used.length || codes.length || dollars || raised || canMore
 			? [
 					...made,
 					{
 						kind: 'consultas',
 						items: used,
 						...(codes.length ? { code: codes } : {}),
-						...(dollars ? { cost: dollars } : {})
+						...(dollars ? { cost: dollars } : {}),
+						model,
+						...(raised ? { raised: true } : {}),
+						...(canMore ? { more: true } : {})
 					}
 				]
 			: made;

@@ -207,7 +207,7 @@ export const READ_TOOLS: Tool[] = [
 	),
 	fn(
 		'read_wishes',
-		'La lista de deseos de la familia (Deseos): lo que le gustaría a cada uno, de cualquier tienda, con su precio y lo que cuesta su envío si se saben (orientativo, para uno solo), quién lo regala («Lo regalo yo») y para cuándo: «Lo primero», «Pronto» o «Más adelante», los grupos que se ven en la sección (lo comprado, en ninguno). Para «¿qué le regalo a mamá?», «¿qué hay de IKEA?», «¿cuánto suma la lista de Lucía?», «¿qué es lo primero que quiere Ana?». Lo que regalan a quien pregunta no sale: es una sorpresa, no lo adivines ni lo insinúes.',
+		'La lista de deseos de la familia (Deseos): lo que le gustaría a cada uno, de cualquier tienda, con su precio y lo que cuesta su envío si se saben (orientativo, para uno solo), quién lo regala («Lo regalo yo») y para cuándo: «Lo primero», «Pronto» o «Más adelante», los grupos que se ven en la sección (lo comprado, en ninguno). De lo comprado, si está en camino (con su seguimiento o el día que llega, apuntados en Deseos → «En camino») o si ya llegó; sin nada apuntado, no se sabe. Para «¿qué tengo en camino?», «¿cuándo llega lo de DHL?». Para «¿qué le regalo a mamá?», «¿qué hay de IKEA?», «¿cuánto suma la lista de Lucía?», «¿qué es lo primero que quiere Ana?». Lo que regalan a quien pregunta no sale: es una sorpresa, no lo adivines ni lo insinúes.',
 		{
 			person: {
 				type: 'string',
