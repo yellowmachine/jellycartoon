@@ -49,4 +49,6 @@ test('the week (/tiempo): each day with its own hours, rounded, sunrise and suns
 	]);
 	expect(asked!.searchParams.get('forecast_days')).toBe('7');
 	expect(asked!.searchParams.get('timezone')).toBe('Europe/Madrid');
+	// ECMWF, not Open-Meteo's own choice (#732).
+	expect(asked!.searchParams.get('models')).toBe('ecmwf_ifs');
 });

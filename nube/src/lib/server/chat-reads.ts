@@ -114,7 +114,7 @@ export const READ_TOOLS: Tool[] = [
 	),
 	fn(
 		'read_weather',
-		`El tiempo de unos días, de Open-Meteo: cada día su mínima, máxima, media, lluvia y grados-día de calefacción y refrigeración; si son 3 días o menos, también cada 3 horas. Del pasado (desde 2022) o los próximos (hasta 16 días). Sin sitio, donde vive la familia. Para cruzarlo con el consumo, las facturas de luz o gas, los paseos o un viaje: «¿la factura de enero subió por el frío?», «¿qué tiempo hizo en Alicante?». Como mucho ${WEATHER_DAYS} días por llamada.`,
+		`El tiempo de unos días, de Open-Meteo: cada día su mínima, máxima, media, lluvia y grados-día de calefacción y refrigeración; si son 3 días o menos, también cada 3 horas. Del pasado (desde 2022) o los próximos (hasta 15 días). Sin sitio, donde vive la familia. Para cruzarlo con el consumo, las facturas de luz o gas, los paseos o un viaje: «¿la factura de enero subió por el frío?», «¿qué tiempo hizo en Alicante?». Como mucho ${WEATHER_DAYS} días por llamada.`,
 		{
 			place: {
 				type: 'string',

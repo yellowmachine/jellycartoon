@@ -210,7 +210,7 @@ export const SEILIDE_MANIFEST: Manifest = {
 		},
 		weather: {
 			of: 'weather_day',
-			about: `the weather day by day, from Open-Meteo: forecast up to 16 days ahead, or past days since 2022`,
+			about: `the weather day by day, from Open-Meteo: forecast up to 15 days ahead, or past days since 2022`,
 			args: {
 				from: {
 					type: { k: 'day' },
