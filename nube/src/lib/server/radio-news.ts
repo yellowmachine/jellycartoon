@@ -85,7 +85,11 @@ export function parseHeadlines(xml: string): Headline[] {
 	});
 	// Some feeds are not in order: the newest first, those without a date last.
 	headlines.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
-	return headlines.slice(0, MAX_HEADLINES);
+	// The same story twice (BBC's, once in two of its sections): once, the newest.
+	const seen = new Set<string>();
+	return headlines
+		.filter((h) => !seen.has(h.link) && Boolean(seen.add(h.link)))
+		.slice(0, MAX_HEADLINES);
 }
 
 const kept = new Map<string, { headlines: Headline[]; until: number }>();
