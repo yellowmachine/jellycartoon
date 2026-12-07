@@ -9,6 +9,19 @@ test('the likeliest first: a podcast, a recipe, a product, else a note to read l
 	expect(linkOrder(is)).toEqual(['notas', 'receta', 'deseos']);
 	// A child: no Notas; no list to write in, no wishes.
 	expect(linkOrder({ ...is, canNote: false, canWish: false })).toEqual(['receta']);
+	// A carrier's page: the tracking first, for a grown-up; any other link, it is offered last.
+	expect(linkOrder({ ...is, wish: true, tracking: true, canTrack: true })).toEqual([
+		'envio',
+		'receta',
+		'deseos',
+		'notas'
+	]);
+	expect(linkOrder({ ...is, canTrack: true })).toEqual(['notas', 'receta', 'deseos', 'envio']);
+	expect(linkOrder({ ...is, tracking: true, canTrack: false })).toEqual([
+		'notas',
+		'receta',
+		'deseos'
+	]);
 });
 
 describe('a light offer', () => {

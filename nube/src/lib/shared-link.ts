@@ -3,7 +3,7 @@
  * says here when it is the likely one; a new one is one more here and its card on the page.
  * Mensajes, always, after them.
  */
-export const LINK_PLACES = ['podcast', 'receta', 'deseos', 'notas'] as const;
+export const LINK_PLACES = ['podcast', 'receta', 'deseos', 'notas', 'envio'] as const;
 export type LinkPlace = (typeof LINK_PLACES)[number];
 
 export function linkOrder(is: {
@@ -14,22 +14,30 @@ export function linkOrder(is: {
 	/** In some list of wishes they write in; Notas is the grown-ups'. */
 	canWish: boolean;
 	canNote: boolean;
+	/** A carrier's page (lib/tracking.ts): an order's tracking. Optional, as before it. */
+	tracking?: boolean;
+	/** Something bought to follow: a grown-up's (a child does not buy). */
+	canTrack?: boolean;
 }): LinkPlace[] {
 	const can: Record<LinkPlace, boolean> = {
 		podcast: is.podcast,
 		receta: true,
 		deseos: is.canWish,
-		notas: is.canNote
+		notas: is.canNote,
+		envio: Boolean(is.canTrack)
 	};
-	const first: LinkPlace = is.podcast
-		? 'podcast'
-		: is.recipe
-			? 'receta'
-			: is.wish && is.canWish
-				? 'deseos'
-				: is.canNote
-					? 'notas'
-					: 'receta';
+	const first: LinkPlace =
+		is.tracking && is.canTrack
+			? 'envio'
+			: is.podcast
+				? 'podcast'
+				: is.recipe
+					? 'receta'
+					: is.wish && is.canWish
+						? 'deseos'
+						: is.canNote
+							? 'notas'
+							: 'receta';
 	return [first, ...LINK_PLACES.filter((p) => p !== first)].filter((p) => can[p]);
 }
 

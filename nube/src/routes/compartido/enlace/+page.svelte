@@ -6,6 +6,7 @@
 		priceChangeText,
 		readPageText,
 		readPriceChange,
+		seenOn,
 		type PriceChange
 	} from '#lib/wishes.ts';
 	import { onDestroy } from 'svelte';
@@ -131,6 +132,33 @@
 			data.lightCompany
 	);
 	let readingOffer = $state(false);
+
+	/** When it comes: by hand, or read by the AI from the page's text. */
+	let expected = $state('');
+	let readingDay = $state(false);
+	let dayRead = $state<string | null>(null);
+	const readDay: SubmitFunction = () => {
+		readingDay = true;
+		dayRead = null;
+		return async ({ result }) => {
+			readingDay = false;
+			if (result.type !== 'success') {
+				dayRead =
+					result.type === 'failure'
+						? String(result.data?.message ?? 'La IA no ha podido leerla')
+						: 'La IA no ha podido leerla';
+				return;
+			}
+			const day = result.data?.delivery as string | null;
+			if (day) expected = day;
+			dayRead = day
+				? 'Leída por la IA: compruébala antes de guardar.'
+				: 'La página no dice cuándo llega.';
+		};
+	};
+
+	/** «¿De qué compra es?»: one of theirs bought lately, or «Otra compra». */
+	let purchase = $state(untrack(() => String(data.tracking?.untracked[0]?.id ?? 'otra')));
 </script>
 
 <svelte:head><title>Enlace compartido</title></svelte:head>
@@ -178,7 +206,7 @@
 	</p>
 {/if}
 
-{#if data.read}
+{#if data.read && first !== 'envio'}
 	<!-- Read by the computer's bookmark, in the person's own browser. -->
 	<div class="mb-6 flex gap-3 rounded-lg border border-zinc-800 bg-zinc-900 p-3">
 		{#if data.read.imageUrl}
@@ -325,6 +353,82 @@
 					>
 				</div>
 			</form>
+		{:else if place === 'envio' && data.tracking}
+			{@const t = data.tracking}
+			<form method="post" action="?/tracking" class="{card} {marked('envio')}">
+				<input type="hidden" name="url" value={data.link} />
+				<h2 class="flex items-center gap-2 font-semibold">
+					<SectionIcon name="deseos" class="h-6 w-6" />Es el seguimiento de un pedido{t.carrier
+						? ` · ${t.carrier}`
+						: ''}
+				</h2>
+				<fieldset class="flex flex-col gap-2">
+					<legend class="mb-1 text-sm text-zinc-400">¿De qué compra es?</legend>
+					{#each t.untracked as w (w.id)}
+						<label class="flex items-start gap-2 text-sm">
+							<input
+								type="radio"
+								name="compra"
+								value={String(w.id)}
+								bind:group={purchase}
+								class="mt-1"
+							/>
+							<span
+								>{w.title}<span class="text-zinc-400">
+									· {w.shop} · {seenOn(`${w.on}T12:00:00`)}</span
+								></span
+							>
+						</label>
+					{/each}
+					<label class="flex items-start gap-2 text-sm">
+						<input type="radio" name="compra" value="otra" bind:group={purchase} class="mt-1" />
+						<span>Otra compra, que no estaba en Deseos</span>
+					</label>
+					{#if purchase === 'otra'}
+						<div class="ml-6 flex flex-wrap gap-2">
+							<input
+								name="titulo"
+								required
+								maxlength={MAX_WISH_TITLE}
+								placeholder="Qué es: cargador del portátil"
+								aria-label="Qué es"
+								class="{field} min-w-0 flex-1 py-1 text-sm"
+							/>
+							<input
+								name="tienda"
+								maxlength="100"
+								placeholder="Tienda (si quieres)"
+								aria-label="Tienda"
+								class="{field} max-w-48 py-1 text-sm"
+							/>
+						</div>
+					{/if}
+				</fieldset>
+				<label class="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
+					Llega el
+					<input type="date" name="llega" bind:value={expected} class="{field} py-1 text-sm" />
+					<span class="text-xs">(si lo dice)</span>
+				</label>
+				<div>
+					<button class={button('envio')}>Guardar el seguimiento</button>
+					<p class="mt-1 text-xs text-zinc-400">
+						Sale en Deseos → «En camino», con «Ver el envío», hasta que digas que ha llegado.
+					</p>
+				</div>
+			</form>
+			{#if data.canAnalyze && pageText}
+				<!-- Apart: a form can hold no other. Its day fills «Llega el» above. -->
+				<form method="post" action="?/delivery" use:enhance={readDay} class="-mt-2 px-4">
+					<input type="hidden" name="pagina" value={pageText} />
+					<button class={secondary} disabled={readingDay}
+						>{readingDay ? 'Leyendo…' : 'Leer la fecha con IA'}</button
+					>
+					<p class="mt-1 text-xs text-zinc-400">
+						Le manda el texto de esta página a la IA de la familia.
+					</p>
+					{#if dayRead}<p class="mt-1 text-sm text-amber-300" role="status">{dayRead}</p>{/if}
+				</form>
+			{/if}
 		{:else if place === 'receta'}
 			<div class="{card} {marked('receta')}">
 				<h2 class="flex items-center gap-2 font-semibold">

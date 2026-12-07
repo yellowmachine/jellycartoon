@@ -66,6 +66,8 @@
 	);
 	/** Just said «Comprado»: told so, with its expense in Dinero if put in. */
 	let justBought = $state<{ expense: number | null; month: string } | null>(null);
+	/** The bought one whose tracking is being pasted. */
+	let pasting = $state<number | null>(null);
 
 	/** This page with what is chosen now, but for what changes; the bought ones' period too (#631). */
 	const link = (change: {
@@ -254,6 +256,75 @@
 			document.getElementById(`deseo-${shownAlready}`)?.scrollIntoView({ block: 'center' });
 	});
 </script>
+
+<!-- A bought one's tracking (lib/tracking.ts): «Ver el envío», and for who bought it, pasting one
+	and «Ha llegado». -->
+{#snippet tracking(w: PageProps['data']['wishes'][number])}
+	{#if w.bought}
+		{@const b = w.bought}
+		{#if b.tracking}
+			<a
+				href={b.tracking.url}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="text-amber-400 hover:underline">🚚 Ver el envío · {b.tracking.carrier}</a
+			>
+		{/if}
+		{#if b.mine && !b.received}
+			{#if pasting === w.id}
+				<form
+					method="post"
+					action="?/tracking"
+					class="flex w-full flex-wrap gap-2"
+					use:enhance={() =>
+						async ({ result, update }) => {
+							await update();
+							if (result.type === 'success') pasting = null;
+						}}
+				>
+					<input type="hidden" name="id" value={w.id} />
+					<!-- svelte-ignore a11y_autofocus -->
+					<input
+						name="seguimiento"
+						autofocus
+						value={b.tracking?.url ?? ''}
+						placeholder="Pega el enlace o el número del correo (si lo hay)"
+						aria-label="Seguimiento del envío"
+						class="{field} min-w-0 flex-1 py-1 text-sm"
+					/>
+					<!-- Sometimes all the shop says: the day it comes. -->
+					<label class="flex items-center gap-2 text-sm text-zinc-400">
+						Llega el
+						<input
+							type="date"
+							name="llega"
+							value={b.expected ?? ''}
+							min={b.on}
+							class="{field} py-1 text-sm"
+						/>
+					</label>
+					<button class={primary}>Guardar</button>
+					<button type="button" class={secondary} onclick={() => (pasting = null)}>Cancelar</button>
+				</form>
+			{:else}
+				<button type="button" class="text-zinc-400 hover:underline" onclick={() => (pasting = w.id)}
+					>{b.tracking || b.expected ? 'Cambiar' : '🚚 Seguimiento o fecha'}</button
+				>
+			{/if}
+		{/if}
+		{#if b.expected && !b.received}
+			<span class="text-zinc-300">llega {seenOn(`${b.expected}T12:00:00`)}</span>
+		{/if}
+		{#if b.mine && (b.tracking || b.expected) && !b.received}
+			<form method="post" action="?/received" use:enhance>
+				<input type="hidden" name="id" value={w.id} />
+				<button class="text-emerald-400 hover:underline">Ha llegado</button>
+			</form>
+		{:else if b.received}
+			<span class="text-zinc-400">llegó {seenOn(`${b.received}T12:00:00`)}</span>
+		{/if}
+	{/if}
+{/snippet}
 
 {#snippet keep()}
 	{#if chosenPerson}<input type="hidden" name="persona" value={chosenPerson} />{/if}
@@ -562,6 +633,30 @@
 	</p>
 {/if}
 
+{#if data.coming.length}
+	<!-- «En camino»: bought with a tracking, not come yet, whatever period the bought ones show. -->
+	<section class="mb-6 rounded-lg border border-zinc-800 p-3" aria-labelledby="en-camino">
+		<h2 id="en-camino" class="mb-2 font-semibold">🚚 En camino</h2>
+		<ul class="divide-y divide-zinc-800">
+			{#each data.coming as w (w.id)}
+				{#if w.bought}
+					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+						<div class="min-w-40 flex-1">
+							<p class="line-clamp-2">{w.title}</p>
+							<p class="text-zinc-400">
+								{w.shop ? `${w.shop} · ` : ''}{nameOf(w.personId)} · comprado {seenOn(
+									`${w.bought.on}T12:00:00`
+								)}
+							</p>
+						</div>
+						{@render tracking(w)}
+					</li>
+				{/if}
+			{/each}
+		</ul>
+	</section>
+{/if}
+
 {#if data.people.length > 1}
 	<nav class="mb-3 flex flex-wrap gap-2" aria-label="Persona">
 		<a href={link({ persona: null, tienda: null })} class={chip(!chosenPerson)}>Todos</a>
@@ -835,24 +930,32 @@
 				{#if w.bought}
 					<li id="deseo-{w.id}" class="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 text-sm">
 						<div class="min-w-40 flex-1">
-							<a
-								href={w.url}
-								target="_blank"
-								rel="noopener noreferrer"
-								class="line-clamp-2 hover:underline">{w.title}</a
-							>
+							{#if w.url}
+								<a
+									href={w.url}
+									target="_blank"
+									rel="noopener noreferrer"
+									class="line-clamp-2 hover:underline">{w.title}</a
+								>
+							{:else}
+								<p class="line-clamp-2">{w.title}</p>
+							{/if}
 							<p class="text-zinc-400">
-								{w.shop} · {nameOf(w.personId)} · comprado {seenOn(`${w.bought.on}T12:00:00`)}
+								{w.shop ? `${w.shop} · ` : ''}{nameOf(w.personId)} · {w.direct
+									? 'otra compra'
+									: 'comprado'}
+								{seenOn(`${w.bought.on}T12:00:00`)}
 								{w.bought.mine ? 'por ti' : `por ${w.bought.name}`}
 							</p>
 						</div>
+						{@render tracking(w)}
 						{#if w.bought.expenseId && !data.kid}
 							<a
 								href="/gastos?mes={monthOf(w.bought.on)}&gasto={w.bought.expenseId}"
 								class="text-amber-400 hover:underline">Ver el gasto</a
 							>
 						{/if}
-						{#if w.bought.mine}
+						{#if w.bought.mine && !w.direct}
 							<form
 								method="post"
 								action="?/unbuy"
