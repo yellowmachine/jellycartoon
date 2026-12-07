@@ -228,6 +228,22 @@ export interface WeekHour {
 	rain: number;
 	/** km/h. */
 	wind: number;
+	/** Snow that falls in the hour, cm. */
+	snow: number;
+	/** What falls frozen: snow alone, or snow with rain (or freezing rain), «aguanieve»; else null. */
+	frozen: Frozen;
+}
+
+/** Snow, or sleet: Open-Meteo has no code for sleet, but rain and snow in the same hour are it. */
+export type Frozen = 'nieve' | 'aguanieve' | null;
+
+/** Freezing drizzle and rain (WMO 56, 57, 66, 67): with the sleet. */
+const FREEZING = new Set([56, 57, 66, 67]);
+
+/** An hour's frozen fall, by its snow (cm), its rain and showers (mm) and its code. */
+export function frozenOf(snow: number, rain: number, code: number): Frozen {
+	if (FREEZING.has(code) || (snow > 0 && rain > 0)) return 'aguanieve';
+	return snow > 0 ? 'nieve' : null;
 }
 
 /** One day of the week (/tiempo): the glance's, and more. */
@@ -237,6 +253,10 @@ export interface WeekDay extends DayGlance {
 	mm: number;
 	/** Strongest wind, km/h. */
 	wind: number;
+	/** Snow expected, cm. */
+	snow: number;
+	/** Mostly snow, or sleet, as its hours; null if nothing frozen falls. */
+	frozen: Frozen;
 	/** `HH:MM`, where they live. */
 	sunrise: string;
 	sunset: string;
@@ -261,11 +281,11 @@ export async function weatherWeek(lat: number, lon: number): Promise<WeatherWeek
 	url.searchParams.set('current', 'temperature_2m,apparent_temperature,weather_code');
 	url.searchParams.set(
 		'daily',
-		'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset'
+		'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,wind_speed_10m_max,sunrise,sunset'
 	);
 	url.searchParams.set(
 		'hourly',
-		'temperature_2m,precipitation_probability,weather_code,wind_speed_10m'
+		'temperature_2m,precipitation_probability,weather_code,wind_speed_10m,snowfall,rain,showers'
 	);
 	url.searchParams.set('timezone', TIME_ZONE);
 	url.searchParams.set('forecast_days', String(GLANCE_DAYS));
@@ -278,8 +298,20 @@ export async function weatherWeek(lat: number, lon: number): Promise<WeatherWeek
 		code: h.weather_code[i],
 		sky: sky(h.weather_code[i]),
 		rain: h.precipitation_probability[i] ?? 0,
-		wind: round(h.wind_speed_10m[i])
+		wind: round(h.wind_speed_10m[i]),
+		snow: Math.round((h.snowfall?.[i] ?? 0) * 10) / 10,
+		frozen: frozenOf(
+			h.snowfall?.[i] ?? 0,
+			(h.rain?.[i] ?? 0) + (h.showers?.[i] ?? 0),
+			h.weather_code[i]
+		)
 	}));
+	/** A day's: sleet if as many of its hours are sleet as snow. */
+	const frozenDay = (dayHours: WeekHour[]): Frozen => {
+		const sleet = dayHours.filter((x) => x.frozen === 'aguanieve').length;
+		const snow = dayHours.filter((x) => x.frozen === 'nieve').length;
+		return !sleet && !snow ? null : sleet >= snow ? 'aguanieve' : 'nieve';
+	};
 	return {
 		temperature: round(data.current.temperature_2m),
 		feels: round(data.current.apparent_temperature),
@@ -294,9 +326,11 @@ export async function weatherWeek(lat: number, lon: number): Promise<WeatherWeek
 			rain: d.precipitation_probability_max[i] ?? 0,
 			mm: Math.round((d.precipitation_sum[i] ?? 0) * 10) / 10,
 			wind: round(d.wind_speed_10m_max[i]),
+			snow: Math.round((d.snowfall_sum?.[i] ?? 0) * 10) / 10,
 			sunrise: String(d.sunrise[i]).slice(11, 16),
 			sunset: String(d.sunset[i]).slice(11, 16),
-			hours: hours.filter((x) => x.at.startsWith(`${day}T`))
+			hours: hours.filter((x) => x.at.startsWith(`${day}T`)),
+			frozen: frozenDay(hours.filter((x) => x.at.startsWith(`${day}T`)))
 		}))
 	};
 }
