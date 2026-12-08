@@ -400,6 +400,9 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 	},
 	dateToday(_w) {
 		return { k: 'var', name: 'today', at: at(this) };
+	},
+	timeNow(_w) {
+		return { k: 'var', name: 'Time.now', at: at(this) };
 	}
 });
 
@@ -454,7 +457,11 @@ function failure(text: string, m: FailedMatchResult, start: Start, pos: (i: numb
 		throw new PizcaError(p.line, p.col, why);
 	};
 	const c = text[i];
-	if (c !== undefined && !ALLOWED.test(c) && !text.startsWith('Date.today', i))
+	if (
+		c !== undefined &&
+		!ALLOWED.test(c) &&
+		!/^(Date\.today|Time\.(now|current))/.test(text.slice(i))
+	)
 		fail(`unexpected character \`${c}\``);
 	if (c === '"' || c === "'") {
 		const closed = new RegExp(`^${c}(?:\\\\.|[^${c}\\\\\\n])*${c}`).test(text.slice(i));

@@ -42,6 +42,12 @@ export const SEILIDE_MANIFEST: Manifest = {
 					nullable: true,
 					toAi: true
 				},
+				at: {
+					type: { k: 'moment' },
+					about: 'its day and time together, to count from (`c.at - 1.hour`); nil for a whole day',
+					nullable: true,
+					toAi: true
+				},
 				when: {
 					type: { k: 'text' },
 					about:
@@ -173,6 +179,18 @@ export const SEILIDE_MANIFEST: Manifest = {
 				next_end: {
 					type: { k: 'time' },
 					about: 'when they switch it off after (maybe the next day)',
+					nullable: true,
+					toAi: true
+				},
+				next_at: {
+					type: { k: 'moment' },
+					about: 'its next switch-on as a moment, to count from (`p.next_at - 1.hour`)',
+					nullable: true,
+					toAi: true
+				},
+				next_end_at: {
+					type: { k: 'moment' },
+					about: 'its switch-off after it, as a moment',
 					nullable: true,
 					toAi: true
 				},
@@ -354,12 +372,12 @@ export const SEILIDE_MANIFEST: Manifest = {
 		},
 		plug_window: {
 			about:
-				'its one exception (#741), in place of its schedules for one night (24 h at most), replacing any it had: on from `from` to `to` (times; `day` is the day of `from`, none: the next to come), or its schedules’ run moved: `start_by`/`end_by` minutes (-60: an hour earlier) on the run of `day` (none: its next). Times cannot be added up in Pizca: say how much to move, not the time it gives',
+				'its one exception (#741), in place of its schedules for one night (24 h at most), replacing any it had: on from `from` to `to` (moments, `p.next_at - 1.hour`; or times "01:00", with `day` the day of `from`, none: the next to come), or its schedules’ run moved: `start_by`/`end_by` minutes (-60: an hour earlier) on the run of `day` (none: its next)',
 			target: { record: 'plug', many: false },
 			args: {
 				day: { type: { k: 'day' }, about: 'which day', optional: true },
-				from: { type: { k: 'time' }, about: 'on from', optional: true },
-				to: { type: { k: 'time' }, about: 'off at', optional: true },
+				from: { type: { k: 'moment' }, about: 'on from', optional: true },
+				to: { type: { k: 'moment' }, about: 'off at', optional: true },
 				start_by: {
 					type: { k: 'number' },
 					about: 'minutes its start moves',
@@ -406,7 +424,7 @@ export const PIZCA_NOW_SYSTEM = (
 ) =>
 	`Conviertes lo que pide una familia, dicho en español, en una orden en código Pizca que un programa hace una vez, ahora. Hoy es ${dayName(today, true)} (${today}), son las ${now}. La familia: ${people.join(', ') || 'nadie más'}. ${who}
 
-Contesta solo con el código, sin explicaciones ni \`\`\`. Pizca se parece a Ruby: variables (\`citas = …\`, cada nombre una sola vez), campos (\`c.title\`), métodos de listas (\`count\`, \`first\`, \`first(3)\`, \`last\`, \`empty?\`, \`any? { |c| … }\`, \`map { |c| … }\`, \`select { |c| … }\`, \`sum\` o \`sum { |w| w.price }\`, \`min\`, \`max\`, \`min_by { |w| w.price }\`, \`max_by { … }\`, \`sort\`, \`sort_by { |c| c.day }\`, \`reverse\`, \`join(", ")\`, \`reject { … }\`, \`find { … }\`, \`count { … }\`, \`all? { … }\`, \`none? { … }\`, \`include?("Luis")\` en listas y en textos), cuentas (\`+ - * /\`, \`x.round(2)\`; un día ± días es otro día, \`c.day + 7\`; un día - otro, los días entre ellos; \`today\` es hoy, y \`(c.day - today)\`, los días que faltan), bloques con \`{ |c| … }\` o \`do |c| … end\` (sin \`|c|\`, \`it\`), \`each\` para hacer algo con cada una, \`if … elsif … else … end\`, \`and\`, \`or\`, \`not\`, \`==\`, \`!=\`, \`<\`, \`>\`, textos con \`#{…}\`, símbolos (\`:hour_before\`), \`true\`, \`false\`, \`nil\` (no se sabe, o no hay: una cita de todo el día tiene \`time\` nil). La indentación da igual.
+Contesta solo con el código, sin explicaciones ni \`\`\`. Pizca se parece a Ruby: variables (\`citas = …\`, cada nombre una sola vez), campos (\`c.title\`), métodos de listas (\`count\`, \`first\`, \`first(3)\`, \`last\`, \`empty?\`, \`any? { |c| … }\`, \`map { |c| … }\`, \`select { |c| … }\`, \`sum\` o \`sum { |w| w.price }\`, \`min\`, \`max\`, \`min_by { |w| w.price }\`, \`max_by { … }\`, \`sort\`, \`sort_by { |c| c.day }\`, \`reverse\`, \`join(", ")\`, \`reject { … }\`, \`find { … }\`, \`count { … }\`, \`all? { … }\`, \`none? { … }\`, \`include?("Luis")\` en listas y en textos), cuentas (\`+ - * /\`, \`x.round(2)\`; un día ± días es otro día, \`c.day + 7\`; un día - otro, los días entre ellos; \`today\` es hoy, y \`(c.day - today)\`, los días que faltan; con horas, como Rails: un momento (día y hora, \`c.at\`, \`Time.current\`) ± una duración (\`1.hour\`, \`30.minutes\`, \`7.days\`) es otro momento, \`c.at - 1.hour\`; un momento - otro, una duración (\`> 2.hours\`); \`today + 9.hours\`, hoy a las 9; \`today.beginning_of_week\`, \`end_of_week\`, \`end_of_month\`, \`tomorrow\`; de un momento, \`.day\`, \`.time\` y \`.when\` (dicho en voz alta: «mañana a las 03:00»); una hora sola, "HH:MM", no se suma), bloques con \`{ |c| … }\` o \`do |c| … end\` (sin \`|c|\`, \`it\`), \`each\` para hacer algo con cada una, \`if … elsif … else … end\`, \`and\`, \`or\`, \`not\`, \`==\`, \`!=\`, \`<\`, \`>\`, textos con \`#{…}\`, símbolos (\`:hour_before\`), \`true\`, \`false\`, \`nil\` (no se sabe, o no hay: una cita de todo el día tiene \`time\` nil). La indentación da igual.
 
 Forma de una orden:
 now understood: "lo que harás, en una frase, hablándole a quien lo pide" do
@@ -432,7 +450,7 @@ end
 Ejemplo: «esta noche pon el termo una hora antes» →
 now understood: "Te propongo encender el termo esta noche una hora antes de su horario." do
   termo = plugs(words: ["termo"]).first
-  plug_window(termo, start_by: -60)
-  "Termo: esta vez, una hora antes de su horario (#{termo.schedules.join("; ")})."
+  plug_window(termo, from: termo.next_at - 1.hour, to: termo.next_end_at)
+  "Termo: #{(termo.next_at - 1.hour).when}, una hora antes de su horario."
 end
 ${m.collections.proton ? PROTON_EXAMPLE : ''}${Object.values(m.records).some((r) => r.outside) ? OUTSIDE_RULE : ''}`;

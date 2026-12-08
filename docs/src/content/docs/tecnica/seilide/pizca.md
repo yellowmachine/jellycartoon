@@ -232,6 +232,7 @@ Pizca {
           | false_
           | nil_
           | dateToday
+          | timeNow
           | Call
           | ident
 
@@ -285,6 +286,8 @@ Pizca {
 
   // Ruby's `Date.today`: the same as `today` (the only capital Pizca reads).
   dateToday = "Date.today" ~idChar
+  // Rails' `Time.current` (or Ruby's `Time.now`): the moment the order runs (#742).
+  timeNow = ("Time.current" | "Time.now") ~idChar
 
   assign = "=" ~"="
   orOp = or_ | "||"
@@ -327,6 +330,36 @@ no se encadenan), `+`/`-`, `*`/`/`, y por último el acceso con punto (`.campo`,
 bloques). Una regla solo usa `and`, `not` y la comparación de una respuesta (`dias > 3`,
 `tipo == "trabajo"`). `or` y la aritmética son de las órdenes.
 
+### Momentos y duraciones (#742)
+
+Las órdenes hacen cuentas con horas como Rails (ActiveSupport), porque las IA ya lo escriben así. La
+gramática no tiene nada especial: `7.days` es un número seguido de `.days`, y `today.end_of_month`
+un nombre seguido de `.end_of_month`. Lo nuevo está en los tipos (`checkOrder`) y en la ejecución
+(`runOrder`).
+
+- **Momento** (`moment`): día y hora juntos, «2026-12-09 04:00», en la hora de la familia. Lo dan
+  los campos del anfitrión (`event.at`, `plug.next_at`) y `Time.current` (o `Time.now`). Tiene
+  `.day`, `.time` y `.when` (como se dice en voz alta: «mañana a las 04:00»).
+- **Duración**: `7.days`, `1.week`, `1.hour`, `30.minutes` (y sus singulares). Tiene `.in_minutes`
+  e `.in_hours`. Escrita en un texto, «1 h 30 min».
+- **Días**: `today.beginning_of_week`, `end_of_week` (de lunes a domingo), `beginning_of_month`,
+  `end_of_month`, `tomorrow`, `yesterday`.
+
+| Cuenta                            | Da       | Ejemplo                                   |
+| --------------------------------- | -------- | ----------------------------------------- |
+| momento ± duración                | momento  | `c.at - 1.hour`, `Time.current + 3.hours` |
+| momento − momento                 | duración | `c.at - Time.now > 2.hours`               |
+| día ± días (`n` o `n.days`)       | día      | `today + 7.days`, `c.day + 7`             |
+| día ± horas o minutos             | momento  | `today + 9.hours` (desde las 00:00)       |
+| duración ± duración, × o ÷ número | duración | `1.hour + 30.minutes`, `2 * 1.hour`       |
+
+Un momento más una duración cuenta el tiempo que pasa, así que cruza bien la medianoche y el cambio
+de hora. Una hora sola («HH:MM») no se suma: se compara. Lo que no encaja (un momento más un
+número, dos momentos sumados) es un error que propone `1.hour` o `30.minutes`.
+
+Para la ejecución, `checkOrder` deja en cada expresión qué ha visto que es (`ty`: `day`, `moment`,
+`duration` o `days`), y `runOrder` lo usa para sumar y para escribirla en un texto.
+
 ### Dónde depende del contexto
 
 - **`-` delante de un número.** `NUMBER` acepta un `-` delante, pero en `Sum` se prueba antes el
@@ -350,7 +383,8 @@ cuando, y es mejor leerlo que pedir otro intento:
 - coma opcional antes de un `clave:`, y coma al final de las listas;
 - un disparador sin su `on` (`daily(time: "08:00")`) arriba del todo;
 - `else, said: "…"`, que se lee y se tira (un `else` no es un paso);
-- `Date.today` como `today`, `||` como `or` y `for x in xs` como `xs.each`.
+- `Date.today` como `today`, `Time.now` como `Time.current`, `||` como `or` y `for x in xs` como
+  `xs.each`.
 
 ## Los mensajes de error
 

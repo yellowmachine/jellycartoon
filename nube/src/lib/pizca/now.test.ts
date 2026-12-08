@@ -12,6 +12,7 @@ const M: Manifest = {
 				title: { type: { k: 'text' }, about: 'its title', toAi: true },
 				day: { type: { k: 'day' }, about: 'its day', toAi: true },
 				time: { type: { k: 'time' }, about: 'its time', nullable: true, toAi: true },
+				at: { type: { k: 'moment' }, about: 'its day and time', nullable: true, toAi: true },
 				notes: { type: { k: 'text' }, about: 'its notes', nullable: true },
 				reminder: {
 					type: { k: 'symbol', oneOf: ['hour_before', 'day_before', 'none'] },
@@ -56,7 +57,14 @@ const M: Manifest = {
 const ev = (id: string, title: string, time: string | null = '10:00'): Rec => ({
 	record: 'event',
 	id,
-	fields: { title, day: '2026-12-10', time, notes: null, reminder: 'none' }
+	fields: {
+		title,
+		day: '2026-12-10',
+		time,
+		at: time ? `2026-12-10 ${time}` : null,
+		notes: null,
+		reminder: 'none'
+	}
 });
 const EVENTS = [
 	ev('1', 'Dentista'),
@@ -209,7 +217,7 @@ test('checked against the manifest (#711): what does not exist, where, and why',
 	expect(fails('x = events()\nx = events()')).toContain('`x` already has a value');
 	expect(fails('if true\n  x = 1\nend\nnotify("#{x}")')).toContain('`x` has no value here');
 	expect(fails('c = events().first\nnotify(c.colour)')).toContain(
-		'an event has no `colour`; it has `title`, `day`, `time`, `notes`, `reminder`'
+		'an event has no `colour`; it has `title`, `day`, `time`, `at`, `notes`, `reminder`'
 	);
 	expect(fails('x = events().title')).toContain('a list has no `title`: each of its items has');
 	expect(fails('events().reminder = :none')).toContain('a list has no `reminder` to set');
@@ -827,20 +835,75 @@ test('«esta noche pon el termo una hora antes» (#741): one exception, always o
 	const termo = {
 		record: 'plug',
 		id: 'p1',
-		fields: { name: 'Termo', schedules: ['L a V, de 4:00 a 7:00'] }
+		fields: {
+			name: 'Termo',
+			schedules: ['L a V, de 4:00 a 7:00'],
+			next_at: '2026-12-09 04:00',
+			next_end_at: '2026-12-09 07:00'
+		}
 	};
 	const plan = await runOrder(o, SEILIDE_MANIFEST, {
 		read: async (c) => (c === 'plugs' ? [termo] : []),
 		askMany: async () => []
 	});
 	expect(plan.effects).toMatchObject([
-		{ effect: 'plug_window', targets: [termo], args: { start_by: -60 }, supervised: true }
+		{
+			effect: 'plug_window',
+			targets: [termo],
+			args: { from: '2026-12-09 03:00', to: '2026-12-09 07:00' },
+			supervised: true
+		}
 	]);
-	// Times are not added up: how much it moves is said instead.
+	// A time alone is not added up: a moment is.
 	expect(() =>
 		checkOrder(
 			readOrder('now do\n  t = plugs().first\n  plug_window(t, from: t.next_start - 60)\nend'),
 			SEILIDE_MANIFEST
 		)
 	).toThrow();
+});
+
+test('moments and durations, as Rails (#742): `x.at - 1.hour`, `today.beginning_of_week`, written as said', async () => {
+	const h: Host = {
+		...host().h,
+		today: () => '2026-12-09',
+		now: () => '2026-12-09 22:00'
+	};
+	const answer = async (body: string) => (await runOrder(order(body), M, h)).value?.v;
+	// The first event (Dentista, tomorrow at 10:00), an hour before.
+	expect(await answer('c = events(days: 7).first\nreturn "#{(c.at - 1.hour).when}"')).toBe(
+		'mañana a las 09:00'
+	);
+	expect(await answer('return "#{30.minutes + 1.hour}"')).toBe('1 h 30 min');
+	expect(await answer('return "#{2.days}"')).toBe('2 días');
+	expect(await answer('return today.beginning_of_week')).toBe('2026-12-07');
+	expect(await answer('return today.end_of_week')).toBe('2026-12-13');
+	expect(await answer('return today.end_of_month')).toBe('2026-12-31');
+	expect(await answer('return today.tomorrow')).toBe('2026-12-10');
+	expect(await answer('return today + 7.days')).toBe('2026-12-16');
+	expect(await answer('return Date.today - 1.week')).toBe('2026-12-02');
+	// A day ± hours, a moment from its start; across midnight.
+	expect(await answer('return today + 9.hours')).toBe('2026-12-09 09:00');
+	expect(await answer('return Time.current + 3.hours')).toBe('2026-12-10 01:00');
+	expect(await answer('return (Time.now - 30.minutes).time')).toBe('21:30');
+	// A moment - a moment, a duration; durations compare.
+	expect(await answer('c = events(days: 7).first\nreturn (c.at - Time.now).in_hours')).toBe(12);
+	expect(await answer('c = events(days: 7).first\nreturn c.at - Time.now > 2.hours')).toBe(true);
+	expect(
+		await answer(
+			'return events(days: 7).select { |c| c.at != nil and c.at < Time.now + 1.day }.count'
+		)
+	).toBe(5);
+	// The week's events, from the snippet in #742.
+	expect(
+		await answer(
+			'lunes = today.beginning_of_week\nreturn events(days: 7).count { |c| c.day >= lunes and c.day < lunes + 7.days }'
+		)
+	).toBe(6);
+	// What is not: said so, pointing to the durations.
+	expect(fails('c = events(days: 7).first\nreturn c.time - 60')).toContain('a moment ± a duration');
+	expect(fails('return Time.now + Time.now')).toContain('cannot `+`');
+	expect(fails('return Time.now + 5')).toContain('`1.hour`');
+	expect(fails('return 1.hour.when')).toContain('has no `when`');
+	expect(fails('return today.days(3)')).toContain('has no `days`');
 });

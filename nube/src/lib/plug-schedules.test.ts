@@ -146,6 +146,21 @@ describe('one exception in their place (#741)', () => {
 			to: { day: '2026-12-09', time: '02:00' }
 		});
 	});
+	test('moments as they are (#742): `p.next_at - 1.hour` to `p.next_end_at`', () => {
+		expect(windowFor(termo, { from: '2026-12-09 03:00', to: '2026-12-09 07:00' }, now)).toEqual({
+			from: { day: '2026-12-09', time: '03:00' },
+			to: { day: '2026-12-09', time: '07:00' },
+			skipFrom: { day: '2026-12-09', time: '03:00' }
+		});
+		expect(windowFor(termo, { from: '2026-12-09 05:00', to: '07:30' }, now)).toEqual({
+			from: { day: '2026-12-09', time: '05:00' },
+			to: { day: '2026-12-09', time: '07:30' },
+			skipFrom: { day: '2026-12-09', time: '04:00' }
+		});
+		expect(windowFor(termo, { from: '2026-12-08 21:00', to: '23:00' }, now)).toEqual({
+			problem: 'esa hora ya ha pasado'
+		});
+	});
 	test('across midnight, on a given day, and what is refused', () => {
 		const late = [{ days: [6], start: '00:30', end: '02:00' }];
 		expect(windowFor(late, { day: '2026-12-12', start_by: -60 }, now)).toMatchObject({

@@ -121,6 +121,7 @@ Pizca {
           | false_
           | nil_
           | dateToday
+          | timeNow
           | Call
           | ident
 
@@ -174,6 +175,8 @@ Pizca {
 
   // Ruby's `Date.today`: the same as `today` (the only capital Pizca reads).
   dateToday = "Date.today" ~idChar
+  // Rails' `Time.current` (or Ruby's `Time.now`): the moment the order runs (#742).
+  timeNow = ("Time.current" | "Time.now") ~idChar
 
   assign = "=" ~"="
   orOp = or_ | "||"

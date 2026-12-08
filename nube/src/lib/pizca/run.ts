@@ -1,5 +1,6 @@
 import { MAX_ALONE, type Manifest } from './manifest.ts';
-import type { BinOp, Expr, NowStmt, Order } from './now.ts';
+import { DURATIONS, type BinOp, type Expr, type Kind, type NowStmt, type Order } from './now.ts';
+import { dayName } from 'comun/agenda.ts';
 
 /**
  * An order evaluated (#711, phase 5): its collections read from the host, its questions to the AI
@@ -30,6 +31,8 @@ export interface Host {
 	): Promise<(boolean | number | string | null)[]>;
 	/** The family's day (`YYYY-MM-DD`), for `today`; without it, the day in UTC. */
 	today?(): string;
+	/** The family's moment now (#742), «YYYY-MM-DD HH:MM», for `Time.now`; without it, the process's. */
+	now?(): string;
 }
 
 export interface PlannedEffect {
@@ -172,7 +175,9 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 									? v.map(asText).join(', ')
 									: isRec(v)
 										? v.id
-										: asText(v);
+										: p.ty === 'duration' || p.ty === 'days'
+											? durationText(Number(v))
+											: asText(v);
 					}
 				}
 				return T0(s, o);
@@ -187,6 +192,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			case 'var':
 				// The day the order runs: written in the order, as a literal is.
 				if (e.name === 'today') return T0(host.today?.() ?? new Date().toISOString().slice(0, 10));
+				if (e.name === 'Time.now') return T0(host.now?.() ?? momentOf(new Date()));
 				return lookup(e.name, ctx);
 			case 'field':
 			case 'method': {
@@ -198,6 +204,14 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						(of.v.fields[e.name] ?? null) as Val,
 						mayLeave(of.v, e.name) ? FROM.shared : of.o | fieldFrom(of.v, e.name)
 					);
+				// A number's, a day's, a moment's or a duration's own (#742), as the check found it.
+				const own = ownOf(
+					e.name,
+					e.of.ty,
+					of.v,
+					host.today?.() ?? momentOf(new Date()).slice(0, 10)
+				);
+				if (own !== undefined) return T0(own, of.o);
 				if (e.name === 'round' && e.k === 'method') {
 					if (of.v === null) return T0(null, of.o);
 					const d = e.args[0] ? await value(e.args[0], ctx) : T0(0);
@@ -267,7 +281,13 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				const a = await value(e.a, ctx);
 				const b = await value(e.b, ctx);
 				if ((a as unknown) === ASKING || (b as unknown) === ASKING) return ASKING as unknown as T;
-				if (['+', '-', '*', '/'].includes(e.op)) return arithmetic(e.op, a, b);
+				if (['+', '-', '*', '/'].includes(e.op)) {
+					// Moments and durations (#742): what the check found them to be.
+					const kinds = [e.a.ty, e.b.ty];
+					if (kinds.some((k) => k === 'moment' || k === 'duration' || k === 'days'))
+						return timed(e.op, a, b, e.a.ty, e.b.ty, e.ty);
+					return arithmetic(e.op, a, b);
+				}
 				const o = a.o | b.o | (isRec(a.v) || isRec(b.v) ? FROM.family : 0);
 				// nil compared with nil: whether it is none; with a value, not known.
 				if (a.v === null || b.v === null) {
@@ -723,4 +743,113 @@ function addDays(day: string, n: number): string {
 /** Days from `from` to `to` (YYYY-MM-DD): negative if `to` is before. */
 function daysBetween(from: string, to: string): number {
 	return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
+}
+
+// ——— Moments and durations (#742) ———
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** A Date as the family's moment, «YYYY-MM-DD HH:MM» (the process's time zone is the family's). */
+export function momentOf(d: Date): string {
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+/** A moment as a Date: its wall clock, in the process's time zone. */
+const dateOf = (m: string) => new Date(`${m.slice(0, 10)}T${m.slice(11, 16)}:00`);
+/** So many minutes after (or before) a moment, as time passes: across midnight and the clock change. */
+function momentPlus(m: string, minutes: number): string {
+	return momentOf(new Date(dateOf(m).getTime() + Math.round(minutes) * 60_000));
+}
+
+/** «1 h 30 min», «2 días», «45 min», «0 min». */
+export function durationText(minutes: number): string {
+	const sign = minutes < 0 ? '-' : '';
+	let left = Math.round(Math.abs(minutes));
+	const days = Math.floor(left / 1440);
+	left -= days * 1440;
+	const h = Math.floor(left / 60);
+	const min = left - h * 60;
+	const parts = [
+		...(days ? [`${days} ${days === 1 ? 'día' : 'días'}`] : []),
+		...(h ? [`${h} h`] : []),
+		...(min || (!days && !h) ? [`${min} min`] : [])
+	];
+	return sign + parts.join(' ');
+}
+
+/** «hoy a las 04:00», «mañana a las 04:00», «el jueves 10 a las 04:00». */
+function whenOf(m: string, today: string): string {
+	const day = m.slice(0, 10);
+	const at = `a las ${m.slice(11, 16)}`;
+	if (day === today) return `hoy ${at}`;
+	if (day === addDays(today, 1)) return `mañana ${at}`;
+	if (day === addDays(today, -1)) return `ayer ${at}`;
+	return `el ${dayName(day)} ${at}`;
+}
+
+/** Monday (as here) of a day's week. */
+function weekStart(day: string): string {
+	const wd = new Date(`${day}T12:00:00Z`).getUTCDay();
+	return addDays(day, -((wd + 6) % 7));
+}
+
+/** A value's own (`7.days`, `today.end_of_month`, `x.at.when`); undefined, none of those. */
+function ownOf(name: string, kind: Kind | undefined, v: Val, today: string): Val | undefined {
+	if (v === null) return undefined;
+	const d = DURATIONS[name];
+	if (typeof v === 'number' && d && kind === undefined) return v * d.minutes;
+	if (kind === 'day' && typeof v === 'string') {
+		const month = v.slice(0, 8);
+		switch (name) {
+			case 'beginning_of_week':
+				return weekStart(v);
+			case 'end_of_week':
+				return addDays(weekStart(v), 6);
+			case 'beginning_of_month':
+				return `${month}01`;
+			case 'end_of_month':
+				return addDays(`${addDays(`${month}28`, 4).slice(0, 8)}01`, -1);
+			case 'tomorrow':
+				return addDays(v, 1);
+			case 'yesterday':
+				return addDays(v, -1);
+		}
+	}
+	if (kind === 'moment' && typeof v === 'string') {
+		if (name === 'day') return v.slice(0, 10);
+		if (name === 'time') return v.slice(11, 16);
+		if (name === 'when') return whenOf(v, today);
+	}
+	if ((kind === 'duration' || kind === 'days') && typeof v === 'number') {
+		if (name === 'in_minutes') return v;
+		if (name === 'in_hours') return Math.round((v / 60) * 100) / 100;
+	}
+	return undefined;
+}
+
+const t0 = (v: Val, o: number): T => ({ v, o });
+
+/** `+ - * /` with moments, days and durations, as the check let them (#742); nil gives nil. */
+function timed(
+	op: BinOp,
+	a: T,
+	b: T,
+	ka: Kind | undefined,
+	kb: Kind | undefined,
+	k: Kind | undefined
+): T {
+	const o = a.o | b.o;
+	if (a.v === null || b.v === null) return t0(null, o);
+	const dur = (x: Kind | undefined) => x === 'duration' || x === 'days';
+	const sign = op === '-' ? -1 : 1;
+	if (ka === 'moment' && kb === 'moment')
+		return t0((dateOf(String(a.v)).getTime() - dateOf(String(b.v)).getTime()) / 60_000, o);
+	if (ka === 'moment' && dur(kb)) return t0(momentPlus(String(a.v), sign * Number(b.v)), o);
+	if (dur(ka) && kb === 'moment') return t0(momentPlus(String(b.v), Number(a.v)), o);
+	if (ka === 'day' && dur(kb))
+		return k === 'day'
+			? t0(addDays(String(a.v), (sign * Number(b.v)) / 1440), o)
+			: t0(momentPlus(`${String(a.v)} 00:00`, sign * Number(b.v)), o);
+	const x = Number(a.v);
+	const y = Number(b.v);
+	if (op === '/' && y === 0) return t0(null, o);
+	return t0(op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : x / y, o);
 }

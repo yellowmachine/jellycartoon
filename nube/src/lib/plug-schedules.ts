@@ -206,12 +206,23 @@ export function windowFor(
 	if (ask.from !== undefined || ask.to !== undefined) {
 		if (ask.start_by || ask.end_by)
 			return { problem: 'o de qué hora a qué hora, o cuánto moverlo: las dos cosas no' };
-		if (!ask.from || !ask.to || !time.test(ask.from) || !time.test(ask.to))
+		// A moment (#742, `p.next_at - 1.hour`) as it is; a time alone, on its day.
+		const moment = /^(\d{4}-\d{2}-\d{2}) (([01]\d|2[0-3]):[0-5]\d)$/;
+		const fm = ask.from?.match(moment);
+		const tm = ask.to?.match(moment);
+		const fits = (v: string | undefined, m: RegExpMatchArray | null | undefined) =>
+			!!v && (!!m || time.test(v));
+		if (!fits(ask.from, fm) || !fits(ask.to, tm))
 			return { problem: 'falta de qué hora a qué hora («01:00» y «05:00»)' };
-		from = { day: ask.day ?? now.day, time: ask.from };
-		// «Esta noche de 1:00 a 5:00», said at 22:00: tomorrow's 1:00.
-		if (!ask.day && stamp(from) <= stamp(now)) from = { day: nextDay(now.day), time: ask.from };
-		to = { day: ask.to > ask.from ? from.day : nextDay(from.day), time: ask.to };
+		if (fm) from = { day: fm[1]!, time: fm[2]! };
+		else {
+			from = { day: ask.day ?? now.day, time: ask.from! };
+			// «Esta noche de 1:00 a 5:00», said at 22:00: tomorrow's 1:00.
+			if (!ask.day && stamp(from) <= stamp(now)) from = { day: nextDay(now.day), time: ask.from! };
+		}
+		to = tm
+			? { day: tm[1]!, time: tm[2]! }
+			: { day: ask.to! > from.time ? from.day : nextDay(from.day), time: ask.to! };
 	} else {
 		if (!ask.start_by && !ask.end_by)
 			return { problem: 'falta de qué hora a qué hora, o cuánto mover su horario' };

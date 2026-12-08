@@ -97,6 +97,7 @@ async function readEvents(k: Kitchen, args: Record<string, unknown>): Promise<Re
 				title: e.title,
 				day: o.day,
 				time: o.startTime,
+				at: o.startTime ? `${o.day} ${o.startTime}` : null,
 				when: `${dayName(o.day)}${o.startTime ? `, a las ${o.startTime}` : ''}`,
 				people: names,
 				repeats: o.repeats,
@@ -320,6 +321,8 @@ async function readPlugs(k: Kitchen, args: Record<string, unknown>): Promise<Rec
 					next_day: run?.from.day ?? null,
 					next_start: run?.from.time ?? null,
 					next_end: run?.to.time ?? null,
+					next_at: run ? `${run.from.day} ${run.from.time}` : null,
+					next_end_at: run ? `${run.to.day} ${run.to.time}` : null,
 					exception: exceptionSaid(p)
 				}
 			};
@@ -398,6 +401,7 @@ function hostOf(
 	};
 	return {
 		today: () => localDay(),
+		now: () => `${localDay()} ${localTime()}`,
 		read: (collection, args) => {
 			stopped();
 			if (collection === 'events') return counted(collection, () => readEvents(k, args));

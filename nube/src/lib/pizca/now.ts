@@ -18,7 +18,10 @@ import { typeSaid, type FieldType, type Manifest } from './manifest.ts';
 
 export type { Pos };
 
-export type Expr =
+/** What the check found a value to be, for the run (#742): how to add it up, how to write it. */
+export type Kind = 'day' | 'moment' | 'duration' | 'days';
+
+export type Expr = (
 	| { k: 'lit'; v: string | number | boolean | null; sym?: boolean; at: Pos }
 	| { k: 'str'; parts: (string | Expr)[]; at: Pos }
 	| { k: 'list'; items: Expr[]; at: Pos }
@@ -31,7 +34,8 @@ export type Expr =
 	/** `if c then a elsif d then b else e end` as a value, as Ruby: without `else`, nil. */
 	| { k: 'ifx'; cond: Expr; then: Expr; else: Expr | null; at: Pos }
 	/** A branch of an `if` that gives a value: names given first, then its value (its last line). */
-	| { k: 'seq'; lets: { name: string; value: Expr; at: Pos }[]; value: Expr; at: Pos };
+	| { k: 'seq'; lets: { name: string; value: Expr; at: Pos }[]; value: Expr; at: Pos }
+) & { ty?: Kind };
 
 export type { BinOp } from './syntax.ts';
 import type { BinOp } from './syntax.ts';
@@ -107,7 +111,27 @@ const BLOCK_VALUE = new Set([
 	'sort_by'
 ]);
 /** What can be put in order (`<`, `sort`, `min`): numbers, days, times, texts. */
-const ORDERED = ['number', 'day', 'time', 'text'];
+const ORDERED = ['number', 'day', 'time', 'text', 'moment', 'duration'];
+/** Rails' durations (#742): `7.days`, `1.hour`, `30.minutes`, in minutes; days only, a day's. */
+export const DURATIONS: Record<string, { minutes: number; days: boolean }> = {
+	day: { minutes: 1440, days: true },
+	days: { minutes: 1440, days: true },
+	week: { minutes: 7 * 1440, days: true },
+	weeks: { minutes: 7 * 1440, days: true },
+	hour: { minutes: 60, days: false },
+	hours: { minutes: 60, days: false },
+	minute: { minutes: 1, days: false },
+	minutes: { minutes: 1, days: false }
+};
+/** A day's own (#742, as ActiveSupport): another day. */
+export const DAY_METHODS = [
+	'beginning_of_week',
+	'end_of_week',
+	'beginning_of_month',
+	'end_of_month',
+	'tomorrow',
+	'yesterday'
+] as const;
 const WORDS = new Set([
 	'now',
 	'if',
@@ -396,7 +420,12 @@ export function readOrder(text: string): Order {
 
 /** A value's type: a field's, a record, a list of something, or what nil is. */
 export type Type =
-	FieldType | { k: 'record'; name: string } | { k: 'list'; of: Type } | { k: 'nil' };
+	| FieldType
+	| { k: 'record'; name: string }
+	| { k: 'list'; of: Type }
+	| { k: 'nil' }
+	/** `1.hour`, `fin - inicio` (#742); `days`, made only of days (`7.days`): a day ± it is a day. */
+	| { k: 'duration'; days: boolean };
 type Typed = { t: Type; nullable: boolean };
 
 const typeName = (t: Type): string =>
@@ -406,7 +435,9 @@ const typeName = (t: Type): string =>
 			? `a list of ${typeName(t.of).replace(/^an? /, '')}s`
 			: t.k === 'nil'
 				? 'nil'
-				: typeSaid(t);
+				: t.k === 'duration'
+					? 'a duration'
+					: typeSaid(t);
 
 /** At most this many questions to the AI in an order: each, one request (a loop's, all in one). */
 export const MAX_ORDER_ASKS = 2;
@@ -439,7 +470,8 @@ export function checkOrder(order: Order, m: Manifest) {
 		}
 	};
 	// A day or a time is written as text: `c.day == "2026-12-10"`, `c.time > "09:00"`.
-	const dated = (a: Type, b: Type) => a.k === 'text' && (b.k === 'day' || b.k === 'time');
+	const dated = (a: Type, b: Type) =>
+		a.k === 'text' && (b.k === 'day' || b.k === 'time' || b.k === 'moment');
 	const same = (a: Type, b: Type) =>
 		a.k === b.k || (a.k === 'symbol' && b.k === 'symbol') || dated(a, b) || dated(b, a);
 	/** `v` fits where `want` goes (a symbol of its list, a record of its kind). */
@@ -454,14 +486,44 @@ export function checkOrder(order: Order, m: Manifest) {
 			return;
 		}
 		if (want.k === 'record' && v.t.k === 'record' && want.name === v.t.name) return;
-		if ((want.k === 'day' || want.k === 'time') && v.t.k === 'text') return;
+		if ((want.k === 'day' || want.k === 'time' || want.k === 'moment') && v.t.k === 'text') return;
 		if (want.k === 'texts' && v.t.k === 'list' && v.t.of.k === 'text') return;
 		if (want.k === 'list' && v.t.k === 'list' && same(want.of, v.t.of)) return;
 		if (want.k !== v.t.k || want.k === 'record' || want.k === 'list')
 			fail(at, `${what} is ${typeName(want as Type)}, not ${typeName(v.t)}`);
 	};
 
+	/** Each value checked, and what it is kept on it for the run (#742). */
 	const expr = (e: Expr, inBlock: boolean): Typed => {
+		const r = exprOf(e, inBlock);
+		const k = r.t.k;
+		if (k === 'day' || k === 'moment') e.ty = k;
+		if (r.t.k === 'duration') e.ty = r.t.days ? 'days' : 'duration';
+		return r;
+	};
+
+	/** A day's, a moment's, a number's or a duration's own (#742); null, none of those. */
+	const member = (e: Expr & { k: 'field' | 'method' }, of: Typed): Typed | null => {
+		const args = e.k === 'method' ? e.args.length + (e.block ? 1 : 0) : 0;
+		const own = (t: Type): Typed => {
+			if (args) fail(e.at, `\`${e.name}\` takes nothing`);
+			return { t, nullable: of.nullable };
+		};
+		const d = DURATIONS[e.name];
+		if (of.t.k === 'number' && d) return own({ k: 'duration', days: d.days });
+		if (of.t.k === 'day' && (DAY_METHODS as readonly string[]).includes(e.name))
+			return own({ k: 'day' });
+		if (of.t.k === 'moment') {
+			if (e.name === 'day') return own({ k: 'day' });
+			if (e.name === 'time') return own({ k: 'time' });
+			if (e.name === 'when') return own({ k: 'text' });
+		}
+		if (of.t.k === 'duration' && (e.name === 'in_minutes' || e.name === 'in_hours'))
+			return own({ k: 'number' });
+		return null;
+	};
+
+	const exprOf = (e: Expr, inBlock: boolean): Typed => {
 		switch (e.k) {
 			case 'lit':
 				if (e.v === null) return { t: { k: 'nil' }, nullable: true };
@@ -490,6 +552,7 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'var': {
 				if (e.name === 'today') return { t: { k: 'day' }, nullable: false };
+				if (e.name === 'Time.now') return { t: { k: 'moment' }, nullable: false };
 				const v = lookup(e.name);
 				if (!v)
 					fail(
@@ -503,6 +566,8 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'field': {
 				const of = expr(e.of, inBlock);
 				if (of.t.k === 'list' || of.t.k === 'texts') return listMethod(e, of, inBlock);
+				const mine = member(e, of);
+				if (mine) return mine;
 				if (of.t.k !== 'record') fail(e.at, `${typeName(of.t)} has no \`${e.name}\``);
 				const rec = m.records[of.t.name]!;
 				const f = rec.fields[e.name];
@@ -518,6 +583,8 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'method': {
 				const of = expr(e.of, inBlock);
 				if (of.t.k === 'list' || of.t.k === 'texts') return listMethod(e, of, inBlock);
+				const mine = member(e, of);
+				if (mine) return mine;
 				if (of.t.k === 'number' && e.name === 'round') {
 					if (e.args.length > 1) fail(e.at, '`round` takes how many decimals');
 					if (e.args[0])
@@ -638,11 +705,34 @@ export function checkOrder(order: Order, m: Manifest) {
 		if (x === 'day' && y === 'number' && (e.op === '+' || e.op === '-'))
 			return { t: { k: 'day' }, nullable };
 		if (x === 'day' && y === 'day' && e.op === '-') return { t: { k: 'number' }, nullable };
+		// Moments and durations (#742), as Rails: `x.at - 1.hour`, `fin - inicio`, `today + 9.hours`.
+		const sum = e.op === '+' || e.op === '-';
+		const dur = (t: Type) => t.k === 'duration';
+		const days = (t: Type) => t.k === 'duration' && t.days;
+		if (sum && x === 'moment' && dur(b.t)) return { t: { k: 'moment' }, nullable };
+		if (e.op === '+' && dur(a.t) && y === 'moment') return { t: { k: 'moment' }, nullable };
+		if (e.op === '-' && x === 'moment' && y === 'moment')
+			return { t: { k: 'duration', days: false }, nullable };
+		// A day ± days is a day; ± hours or minutes, a moment from its start.
+		if (sum && x === 'day' && dur(b.t))
+			return { t: days(b.t) ? { k: 'day' } : { k: 'moment' }, nullable };
+		if (sum && dur(a.t) && dur(b.t))
+			return { t: { k: 'duration', days: days(a.t) && days(b.t) }, nullable };
+		if (
+			(e.op === '*' && dur(a.t) && y === 'number') ||
+			(e.op === '*' && x === 'number' && dur(b.t))
+		)
+			return { t: { k: 'duration', days: false }, nullable };
+		if (e.op === '/' && dur(a.t) && y === 'number')
+			return { t: { k: 'duration', days: false }, nullable };
+		const timed = [x, y].some((k) => k === 'moment' || k === 'time' || k === 'duration');
 		fail(
 			e.at,
 			e.op === '+' && (x === 'text' || y === 'text')
 				? `\`${e.op}\` with texts: put them together inside one text, "#{a} #{b}"`
-				: `cannot \`${e.op}\` ${typeName(a.t)} and ${typeName(b.t)}: numbers with numbers, a day ± a number of days, a day - a day`
+				: timed
+					? `cannot \`${e.op}\` ${typeName(a.t)} and ${typeName(b.t)}: a moment ± a duration (\`1.hour\`, \`30.minutes\`), a moment - a moment, durations together; a time alone ("HH:MM") is not added to, use a moment`
+					: `cannot \`${e.op}\` ${typeName(a.t)} and ${typeName(b.t)}: numbers with numbers, a day ± a number of days, a day - a day`
 		);
 	};
 
