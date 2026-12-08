@@ -12,6 +12,8 @@ export type FieldType =
 	| { k: 'bool' }
 	| { k: 'day' }
 	| { k: 'time' }
+	/** A day and a time together (#742), «2026-12-09 04:00», in the family's time. */
+	| { k: 'moment' }
 	| { k: 'texts' }
 	| { k: 'symbol'; oneOf: readonly string[] };
 
@@ -97,6 +99,8 @@ export function typeSaid(t: FieldType): string {
 			return 'day "YYYY-MM-DD"';
 		case 'time':
 			return 'time "HH:MM"';
+		case 'moment':
+			return 'moment "YYYY-MM-DD HH:MM"';
 		case 'texts':
 			return 'list of texts';
 		case 'symbol':

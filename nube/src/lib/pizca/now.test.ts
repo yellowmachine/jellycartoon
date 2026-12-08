@@ -12,6 +12,7 @@ const M: Manifest = {
 				title: { type: { k: 'text' }, about: 'its title', toAi: true },
 				day: { type: { k: 'day' }, about: 'its day', toAi: true },
 				time: { type: { k: 'time' }, about: 'its time', nullable: true, toAi: true },
+				at: { type: { k: 'moment' }, about: 'its day and time', nullable: true, toAi: true },
 				notes: { type: { k: 'text' }, about: 'its notes', nullable: true },
 				reminder: {
 					type: { k: 'symbol', oneOf: ['hour_before', 'day_before', 'none'] },
@@ -56,7 +57,14 @@ const M: Manifest = {
 const ev = (id: string, title: string, time: string | null = '10:00'): Rec => ({
 	record: 'event',
 	id,
-	fields: { title, day: '2026-12-10', time, notes: null, reminder: 'none' }
+	fields: {
+		title,
+		day: '2026-12-10',
+		time,
+		at: time ? `2026-12-10 ${time}` : null,
+		notes: null,
+		reminder: 'none'
+	}
 });
 const EVENTS = [
 	ev('1', 'Dentista'),
@@ -209,7 +217,7 @@ test('checked against the manifest (#711): what does not exist, where, and why',
 	expect(fails('x = events()\nx = events()')).toContain('`x` already has a value');
 	expect(fails('if true\n  x = 1\nend\nnotify("#{x}")')).toContain('`x` has no value here');
 	expect(fails('c = events().first\nnotify(c.colour)')).toContain(
-		'an event has no `colour`; it has `title`, `day`, `time`, `notes`, `reminder`'
+		'an event has no `colour`; it has `title`, `day`, `time`, `at`, `notes`, `reminder`'
 	);
 	expect(fails('x = events().title')).toContain('a list has no `title`: each of its items has');
 	expect(fails('events().reminder = :none')).toContain('a list has no `reminder` to set');
@@ -815,4 +823,212 @@ test('as Ruby (#711): a last `if` whose branches do something and end with the a
 	expect(() =>
 		readOrder('now do\n  x = if true\n    notify("a")\n    "b"\n  else\n    "c"\n  end\n  x\nend')
 	).toThrow('only names and its value');
+});
+
+test('«esta noche pon el termo una hora antes» (#741): one exception, always offered', async () => {
+	const { SEILIDE_MANIFEST, PIZCA_NOW_SYSTEM } = await import('#lib/pizca-seilide.ts');
+	// The prompt's own example, as written there.
+	const prompt = PIZCA_NOW_SYSTEM('2026-12-08', '22:00', ['Ana'], '');
+	const code = prompt.slice(prompt.indexOf('now understood: "Te propongo encender el termo'));
+	const o = readOrder(code.slice(0, code.indexOf('\nend') + 4));
+	checkOrder(o, SEILIDE_MANIFEST);
+	const termo = {
+		record: 'plug',
+		id: 'p1',
+		fields: {
+			name: 'Termo',
+			schedules: ['L a V, de 4:00 a 7:00'],
+			next_at: '2026-12-09 04:00',
+			next_end_at: '2026-12-09 07:00'
+		}
+	};
+	const plan = await runOrder(o, SEILIDE_MANIFEST, {
+		read: async (c) => (c === 'plugs' ? [termo] : []),
+		askMany: async () => []
+	});
+	expect(plan.effects).toMatchObject([
+		{
+			effect: 'plug_window',
+			targets: [termo],
+			args: { from: '2026-12-09 03:00', to: '2026-12-09 07:00' },
+			supervised: true
+		}
+	]);
+	// A time alone is not added up: a moment is.
+	expect(() =>
+		checkOrder(
+			readOrder('now do\n  t = plugs().first\n  plug_window(t, from: t.next_start - 60)\nend'),
+			SEILIDE_MANIFEST
+		)
+	).toThrow();
+});
+
+test('moments and durations, as Rails (#742): `x.at - 1.hour`, `today.beginning_of_week`, written as said', async () => {
+	const h: Host = {
+		...host().h,
+		today: () => '2026-12-09',
+		now: () => '2026-12-09 22:00'
+	};
+	const answer = async (body: string) => (await runOrder(order(body), M, h)).value?.v;
+	// The first event (Dentista, tomorrow at 10:00), an hour before.
+	expect(await answer('c = events(days: 7).first\nreturn "#{(c.at - 1.hour).when}"')).toBe(
+		'mañana a las 09:00'
+	);
+	expect(await answer('return "#{30.minutes + 1.hour}"')).toBe('1 h 30 min');
+	expect(await answer('return "#{2.days}"')).toBe('2 días');
+	expect(await answer('return today.beginning_of_week')).toBe('2026-12-07');
+	expect(await answer('return today.end_of_week')).toBe('2026-12-13');
+	expect(await answer('return today.end_of_month')).toBe('2026-12-31');
+	expect(await answer('return today.tomorrow')).toBe('2026-12-10');
+	expect(await answer('return today + 7.days')).toBe('2026-12-16');
+	expect(await answer('return Date.today - 1.week')).toBe('2026-12-02');
+	// A day ± hours, a moment from its start; across midnight.
+	expect(await answer('return today + 9.hours')).toBe('2026-12-09 09:00');
+	expect(await answer('return Time.current + 3.hours')).toBe('2026-12-10 01:00');
+	expect(await answer('return (Time.now - 30.minutes).time')).toBe('21:30');
+	// A moment - a moment, a duration; durations compare.
+	expect(await answer('c = events(days: 7).first\nreturn (c.at - Time.now).in_hours')).toBe(12);
+	expect(await answer('c = events(days: 7).first\nreturn c.at - Time.now > 2.hours')).toBe(true);
+	expect(
+		await answer(
+			'return events(days: 7).select { |c| c.at != nil and c.at < Time.now + 1.day }.count'
+		)
+	).toBe(5);
+	// The week's events, from the snippet in #742.
+	expect(
+		await answer(
+			'lunes = today.beginning_of_week\nreturn events(days: 7).count { |c| c.day >= lunes and c.day < lunes + 7.days }'
+		)
+	).toBe(6);
+	// What is not: said so, pointing to the durations.
+	expect(fails('c = events(days: 7).first\nreturn c.time - 60')).toContain('a moment ± a duration');
+	expect(fails('return Time.now + Time.now')).toContain('cannot `+`');
+	expect(fails('return Time.now + 5')).toContain('`1.hour`');
+	expect(fails('return 1.hour.when')).toContain('has no `when`');
+	expect(fails('return today.days(3)')).toContain('has no `days`');
+});
+
+test('more of Rails’ days and moments (#742): from_now, ago, past?, between?, saturday?, Date.tomorrow', async () => {
+	const h: Host = {
+		...host().h,
+		today: () => '2026-12-09',
+		now: () => '2026-12-09 22:00'
+	};
+	const answer = async (body: string) => (await runOrder(order(body), M, h)).value?.v;
+	expect(await answer('return 2.hours.from_now')).toBe('2026-12-10 00:00');
+	expect(await answer('return 3.days.ago')).toBe('2026-12-06 22:00');
+	expect(await answer('return Date.tomorrow')).toBe('2026-12-10');
+	expect(await answer('return Date.yesterday')).toBe('2026-12-08');
+	expect(await answer('c = events(days: 7).first\nreturn c.at.future?')).toBe(true);
+	expect(await answer('return 1.hour.ago.past?')).toBe(true);
+	expect(await answer('return today.today?')).toBe(true);
+	expect(await answer('return Date.tomorrow.past?')).toBe(false);
+	// Wednesday the 9th.
+	expect(await answer('return today.wednesday?')).toBe(true);
+	expect(await answer('return today.saturday? or today.sunday?')).toBe(false);
+	expect(await answer('return today.beginning_of_day')).toBe('2026-12-09 00:00');
+	expect(await answer('return today.end_of_day')).toBe('2026-12-09 23:59');
+	expect(
+		await answer(
+			'lunes = today.beginning_of_week\nreturn events(days: 7).count { |c| c.day.between?(lunes, lunes.end_of_week) }'
+		)
+	).toBe(6);
+	expect(await answer('return 5.between?(1, 10)')).toBe(true);
+	expect(
+		await answer('c = events(days: 7).first\nreturn c.at.between?(Time.now, 1.day.from_now)')
+	).toBe(true);
+	expect(fails('return today.between?(1, 2)')).toContain('`between?`’s ends are day');
+	expect(fails('return today.between?(today)')).toContain('takes the two ends');
+	expect(fails('return 5.from_now')).toContain('has no `from_now`');
+});
+
+test('Ruby as the AI writes it (#743): if/unless at the end, unless, ?:, &., ||, present?, size, uniq, texts', async () => {
+	const answer = async (body: string) => (await runOrder(order(body), M, host().h)).value?.v;
+	const effects = async (body: string) =>
+		(await runOrder(order(body), M, host().h)).effects.map((e) => e.args.text);
+	// An `if` of one step, at the end of its line; `unless`, its opposite.
+	expect(
+		await effects(
+			'notify("Hay citas") if events(days: 7).any?\nnotify("Nada") unless events(days: 7).any?'
+		)
+	).toEqual(['Hay citas']);
+	expect(
+		await answer(
+			'citas = events(days: 7, words: ["zzz"])\nreturn "No hay citas" if citas.empty?\n"Hay #{citas.count}"'
+		)
+	).toBe('No hay citas');
+	expect(
+		await answer(
+			'unless events(days: 7).empty?\n  notify("Sí")\nelse\n  notify("No")\nend\nreturn "ok"'
+		)
+	).toBe('ok');
+	expect(
+		await effects('unless events(days: 7).empty? then notify("Sí") else notify("No") end')
+	).toEqual(['Sí']);
+	// `a ? b : c`, also after a name that ends in `?`.
+	expect(await answer('return events(days: 7).empty? ? "nada" : "algo"')).toBe('algo');
+	expect(await answer('n = events(days: 7).count\nreturn n > 3 ? "muchas" : "pocas"')).toBe(
+		'muchas'
+	);
+	// `&.` and `||`: nil gives nil, then what goes after.
+	expect(
+		await answer('c = events(days: 7, words: ["zzz"]).first\nreturn c&.title || "ninguna"')
+	).toBe('ninguna');
+	expect(
+		await answer('c = events(days: 7).find { |x| x.time == nil }\nreturn c.time || "todo el día"')
+	).toBe('todo el día');
+	expect(await answer('return events(days: 7).first.time || "todo el día"')).toBe('10:00');
+	// `present?`, `blank?`, `size`, `length`, `uniq`.
+	expect(await answer('return events(days: 7).first.notes.present?')).toBe(false);
+	expect(await answer('return events(days: 7).blank?')).toBe(false);
+	expect(await answer('return events(days: 7).size + events(days: 7).length')).toBe(12);
+	expect(await answer('return events(days: 7).map { |c| c.day }.uniq.count')).toBe(1);
+	// Texts.
+	expect(await answer('return events(days: 7).first.title.upcase')).toBe('DENTISTA');
+	expect(await answer('return "pEDIATRA de luis".capitalize')).toBe('Pediatra de luis');
+	expect(await answer('return events(days: 7).count { |c| c.title.start_with?("pedi") }')).toBe(1);
+	// What is not: said so.
+	expect(fails('return 1 || "x"')).toContain('`||` gives number or what goes after it');
+	expect(fails('return events(days: 7).size(2)')).toContain('`size` takes nothing');
+	expect(fails('return "x".start_with?')).toContain('takes its text');
+});
+
+test('more of Ruby’s core (#743, group A): puts, compact, flat_map, take, drop, count(x), max(n), sample, numbers, texts, %', async () => {
+	const answer = async (body: string) => (await runOrder(order(body), M, host().h)).value?.v;
+	// `puts`: each a line of the answer; the last line after it, too.
+	expect(
+		await answer(
+			'citas = events(days: 7)\nputs "Tienes #{citas.count} citas"\nputs "La primera: #{citas.first.title}" if citas.any?'
+		)
+	).toBe('Tienes 6 citas\nLa primera: Dentista');
+	expect(await answer('puts "Hola"\n"adiós"')).toBe('Hola\nadiós');
+	expect(await answer('puts 2.hours')).toBe('2 h');
+	// Lists.
+	expect(
+		await answer('e = events(days: 7)\nreturn e.count - e.map { |c| c.time }.compact.count')
+	).toBe(1);
+	expect(await answer('return [[1, 2], [3]].flat_map { |x| x }.sum')).toBe(6);
+	expect(await answer('return [1, 2, 3, 4].take(2).sum + [1, 2, 3, 4].drop(3).sum')).toBe(7);
+	expect(await answer('return ["a", "b", "a"].count("a")')).toBe(2);
+	expect(await answer('return [5, 1, 9, 7].max(2).join(", ")')).toBe('9, 7');
+	expect(await answer('return [5, 1, 9, 7].min(2).join(", ")')).toBe('1, 5');
+	expect(await answer('return [4, 4].sample')).toBe(4);
+	expect(await answer('return [1, 2, 3].filter { |n| n > 1 }.count')).toBe(2);
+	expect(await answer('return [1, 2, 3].detect { |n| n > 1 }')).toBe(2);
+	expect(await answer('return [1, 2, 3].map { |n| n * 2 }.join(", ")')).toBe('2, 4, 6');
+	// Numbers.
+	expect(await answer('return (0 - 3).abs + 2.5.floor + 2.1.ceil')).toBe(8);
+	expect(await answer('return 15.clamp(0, 10)')).toBe(10);
+	expect(await answer('return 7 % 3')).toBe(1);
+	expect(await answer('return 4.even? and 3.odd? and 0.zero? and 2.positive?')).toBe(true);
+	// Texts.
+	expect(await answer('return "pan, leche ,huevos".split(",").join("|")')).toBe('pan|leche|huevos');
+	expect(await answer('return "12,5 €".to_f + "3".to_i')).toBe(15.5);
+	expect(await answer('return "una frase bastante larga".truncate(10)')).toBe('una frase…');
+	// What is not: said so.
+	expect(fails('puts events(days: 7)')).toContain('`puts` says a text or a number');
+	expect(fails('return [1].take')).toContain('`take` takes how many');
+	expect(fails('return 3.clamp(1)')).toContain('`clamp` takes the two ends');
+	expect(fails('return "a" % 2')).toContain('`%` is the remainder');
+	expect(fails('return [1].flat_map { |x| x }')).toContain('gives a list');
 });

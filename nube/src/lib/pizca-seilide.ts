@@ -42,6 +42,12 @@ export const SEILIDE_MANIFEST: Manifest = {
 					nullable: true,
 					toAi: true
 				},
+				at: {
+					type: { k: 'moment' },
+					about: 'its day and time together, to count from (`c.at - 1.hour`); nil for a whole day',
+					nullable: true,
+					toAi: true
+				},
 				when: {
 					type: { k: 'text' },
 					about:
@@ -145,6 +151,55 @@ export const SEILIDE_MANIFEST: Manifest = {
 				category: { type: { k: 'text' }, about: 'its category, as in an expense', toAi: true },
 				total: { type: { k: 'number' }, about: 'what was spent, in euros', toAi: true },
 				count: { type: { k: 'number' }, about: 'how many expenses', toAi: true }
+			}
+		},
+		plug: {
+			about: 'a plug of Enchufes (a water heater, a lamp…), with its schedules',
+			fields: {
+				name: { type: { k: 'text' }, about: 'its name, as written', toAi: true },
+				kind: { type: { k: 'text' }, about: 'what it is («Termo», «Lámpara»…)', toAi: true },
+				on: { type: { k: 'bool' }, about: 'whether it is on now', toAi: true },
+				schedules: {
+					type: { k: 'texts' },
+					about: 'its schedules, each said («L a V, de 4:00 a 7:00»)',
+					toAi: true
+				},
+				next_day: {
+					type: { k: 'day' },
+					about: 'the day its schedules switch it on next; nil, none within a week',
+					nullable: true,
+					toAi: true
+				},
+				next_start: {
+					type: { k: 'time' },
+					about: 'when they switch it on then',
+					nullable: true,
+					toAi: true
+				},
+				next_end: {
+					type: { k: 'time' },
+					about: 'when they switch it off after (maybe the next day)',
+					nullable: true,
+					toAi: true
+				},
+				next_at: {
+					type: { k: 'moment' },
+					about: 'its next switch-on as a moment, to count from (`p.next_at - 1.hour`)',
+					nullable: true,
+					toAi: true
+				},
+				next_end_at: {
+					type: { k: 'moment' },
+					about: 'its switch-off after it, as a moment',
+					nullable: true,
+					toAi: true
+				},
+				exception: {
+					type: { k: 'text' },
+					about: 'its one exception going on or to come, said; nil, none',
+					nullable: true,
+					toAi: true
+				}
 			}
 		},
 		note: {
@@ -278,6 +333,18 @@ export const SEILIDE_MANIFEST: Manifest = {
 				to: { type: { k: 'day' }, about: 'until this day', optional: true }
 			},
 			max: NOTES_MAX
+		},
+		plugs: {
+			of: 'plug',
+			about: 'the family’s plugs',
+			args: {
+				words: {
+					type: { k: 'texts' },
+					about: 'only those whose name has all these words (none: all)',
+					optional: true
+				}
+			},
+			max: 30
 		}
 	},
 	effects: {
@@ -302,6 +369,23 @@ export const SEILIDE_MANIFEST: Manifest = {
 			target: { record: 'event', many: true },
 			args: { value: { type: { k: 'symbol', oneOf: REMINDERS }, about: 'which notice' } },
 			autonomous: true
+		},
+		plug_window: {
+			about:
+				'its one exception (#741), in place of its schedules for one night (24 h at most), replacing any it had: on from `from` to `to` (moments, `p.next_at - 1.hour`; or times "01:00", with `day` the day of `from`, none: the next to come), or its schedules’ run moved: `start_by`/`end_by` minutes (-60: an hour earlier) on the run of `day` (none: its next)',
+			target: { record: 'plug', many: false },
+			args: {
+				day: { type: { k: 'day' }, about: 'which day', optional: true },
+				from: { type: { k: 'moment' }, about: 'on from', optional: true },
+				to: { type: { k: 'moment' }, about: 'off at', optional: true },
+				start_by: {
+					type: { k: 'number' },
+					about: 'minutes its start moves',
+					optional: true
+				},
+				end_by: { type: { k: 'number' }, about: 'minutes its end moves', optional: true }
+			},
+			autonomous: false
 		}
 	}
 };
@@ -340,7 +424,7 @@ export const PIZCA_NOW_SYSTEM = (
 ) =>
 	`Conviertes lo que pide una familia, dicho en español, en una orden en código Pizca que un programa hace una vez, ahora. Hoy es ${dayName(today, true)} (${today}), son las ${now}. La familia: ${people.join(', ') || 'nadie más'}. ${who}
 
-Contesta solo con el código, sin explicaciones ni \`\`\`. Pizca se parece a Ruby: variables (\`citas = …\`, cada nombre una sola vez), campos (\`c.title\`), métodos de listas (\`count\`, \`first\`, \`first(3)\`, \`last\`, \`empty?\`, \`any? { |c| … }\`, \`map { |c| … }\`, \`select { |c| … }\`, \`sum\` o \`sum { |w| w.price }\`, \`min\`, \`max\`, \`min_by { |w| w.price }\`, \`max_by { … }\`, \`sort\`, \`sort_by { |c| c.day }\`, \`reverse\`, \`join(", ")\`, \`reject { … }\`, \`find { … }\`, \`count { … }\`, \`all? { … }\`, \`none? { … }\`, \`include?("Luis")\` en listas y en textos), cuentas (\`+ - * /\`, \`x.round(2)\`; un día ± días es otro día, \`c.day + 7\`; un día - otro, los días entre ellos; \`today\` es hoy, y \`(c.day - today)\`, los días que faltan), bloques con \`{ |c| … }\` o \`do |c| … end\` (sin \`|c|\`, \`it\`), \`each\` para hacer algo con cada una, \`if … elsif … else … end\`, \`and\`, \`or\`, \`not\`, \`==\`, \`!=\`, \`<\`, \`>\`, textos con \`#{…}\`, símbolos (\`:hour_before\`), \`true\`, \`false\`, \`nil\` (no se sabe, o no hay: una cita de todo el día tiene \`time\` nil). La indentación da igual.
+Contesta solo con el código, sin explicaciones ni \`\`\`. Pizca se parece a Ruby: variables (\`citas = …\`, cada nombre una sola vez), campos (\`c.title\`), métodos de listas (\`count\`, \`first\`, \`first(3)\`, \`last\`, \`empty?\`, \`any? { |c| … }\`, \`map { |c| … }\`, \`select { |c| … }\`, \`sum\` o \`sum { |w| w.price }\`, \`min\`, \`max\`, \`min_by { |w| w.price }\`, \`max_by { … }\`, \`sort\`, \`sort_by { |c| c.day }\`, \`reverse\`, \`join(", ")\`, \`reject { … }\`, \`find { … }\`, \`count { … }\`, \`all? { … }\`, \`none? { … }\`, \`include?("Luis")\` en listas y en textos), cuentas (\`+ - * /\`, \`x.round(2)\`; un día ± días es otro día, \`c.day + 7\`; un día - otro, los días entre ellos; \`today\` es hoy, y \`(c.day - today)\`, los días que faltan; con horas, como Rails: un momento (día y hora, \`c.at\`, \`Time.current\`) ± una duración (\`1.hour\`, \`30.minutes\`, \`7.days\`) es otro momento, \`c.at - 1.hour\`; un momento - otro, una duración (\`> 2.hours\`); \`today + 9.hours\`, hoy a las 9; \`today.beginning_of_week\`, \`end_of_week\`, \`end_of_month\`, \`tomorrow\`, \`Date.tomorrow\`; \`2.hours.from_now\`, \`3.days.ago\`; \`past?\`, \`future?\`, \`today?\`, \`saturday?\` (de un día o un momento); \`c.day.between?(a, b)\`; de un momento, \`.day\`, \`.time\` y \`.when\` (dicho en voz alta: «mañana a las 03:00»); una hora sola, "HH:MM", no se suma), bloques con \`{ |c| … }\` o \`do |c| … end\` (sin \`|c|\`, \`it\`), \`each\` para hacer algo con cada una, \`if … elsif … else … end\` (y \`unless\`, \`return "…" if x\` al final de la línea, \`a ? b : c\`), \`x || "por defecto"\`, \`c&.title\`, \`present?\`, \`blank?\`, \`size\`, \`uniq\`, \`compact\`, \`flat_map\`, \`take(n)\`, \`max(n)\`, \`sample\`, \`n % 2\`, \`clamp(a, b)\`, en textos \`upcase\`, \`capitalize\`, \`start_with?("…")\`, \`split(",")\`, \`to_i\`, \`truncate(n)\`; \`puts "…"\` añade una línea a la respuesta (no avisa: para avisar, \`notify\`), \`and\`, \`or\`, \`not\`, \`==\`, \`!=\`, \`<\`, \`>\`, textos con \`#{…}\`, símbolos (\`:hour_before\`), \`true\`, \`false\`, \`nil\` (no se sabe, o no hay: una cita de todo el día tiene \`time\` nil). La indentación da igual.
 
 Forma de una orden:
 now understood: "lo que harás, en una frase, hablándole a quien lo pide" do
@@ -361,5 +445,12 @@ now understood: "Pondré un aviso una hora antes a las citas médicas de los pr�
   medicas = citas.select { |c| ask("¿Es una cita médica (médico, dentista, pediatra, análisis…)?", about: c, as: :yes_no) }
   medicas.each { it.reminder = :hour_before }
   return "Aviso una hora antes en #{medicas.count} citas médicas: #{medicas.map { |c| "#{c.title} (#{c.when})" }.join(", ")}"
+end
+
+Ejemplo: «esta noche pon el termo una hora antes» →
+now understood: "Te propongo encender el termo esta noche una hora antes de su horario." do
+  termo = plugs(words: ["termo"]).first
+  plug_window(termo, from: termo.next_at - 1.hour, to: termo.next_end_at)
+  "Termo: #{(termo.next_at - 1.hour).when}, una hora antes de su horario."
 end
 ${m.collections.proton ? PROTON_EXAMPLE : ''}${Object.values(m.records).some((r) => r.outside) ? OUTSIDE_RULE : ''}`;

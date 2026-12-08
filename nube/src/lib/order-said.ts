@@ -22,6 +22,9 @@ export function effectSaid(e: {
 					: 'quitar el aviso';
 		return `${what} en ${on(e.targets)}`;
 	}
+	// A plug's exception (#741): «Termo: encendido de esta noche a las 03:00 a …».
+	if (e.effect === 'plug_window')
+		return `${e.targets[0]?.label ?? 'enchufe'}: encendido ${String(e.args.said ?? '')}, en vez de su horario`;
 	return `avisar: «${String(e.args.text ?? '')}»`;
 }
 

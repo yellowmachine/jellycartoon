@@ -1,5 +1,14 @@
 import { MAX_ALONE, type Manifest } from './manifest.ts';
-import type { BinOp, Expr, NowStmt, Order } from './now.ts';
+import {
+	DURATIONS,
+	WEEKDAY_ASKS,
+	type BinOp,
+	type Expr,
+	type Kind,
+	type NowStmt,
+	type Order
+} from './now.ts';
+import { dayName } from 'comun/agenda.ts';
 
 /**
  * An order evaluated (#711, phase 5): its collections read from the host, its questions to the AI
@@ -30,6 +39,8 @@ export interface Host {
 	): Promise<(boolean | number | string | null)[]>;
 	/** The family's day (`YYYY-MM-DD`), for `today`; without it, the day in UTC. */
 	today?(): string;
+	/** The family's moment now (#742), «YYYY-MM-DD HH:MM», for `Time.now`; without it, the process's. */
+	now?(): string;
 }
 
 export interface PlannedEffect {
@@ -99,6 +110,8 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 	const effects: PlannedEffect[] = [];
 	/** What the order comes to (`return`), with where it came from: for whoever runs it. */
 	let returned: T | null = null;
+	/** What `puts` said (#743), each a line of the answer. */
+	const lines: T[] = [];
 	/** The order's reads, through one queue: nested blocks never ask more at once. */
 	const reading = limiter(READS_AT_ONCE);
 	const lookup = (name: string, ctx: Ctx) => {
@@ -106,6 +119,12 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		throw new RunError('unknown', `\`${name}\` has no value`);
 	};
 	const T0 = (v: Val, o = 0): T => ({ v, o });
+	/** The family's moment now (#742): with its day as `today` says it. */
+	const nowOf = () => {
+		const now = host.now?.() ?? momentOf(new Date());
+		const today = host.today?.();
+		return today && today !== now.slice(0, 10) ? `${today} ${now.slice(11, 16)}` : now;
+	};
 	const withName = (env: Env, name: string, value: T): Env => ({ name, value, up: env });
 	const unknown: (what: string) => never = (what) => {
 		throw new RunError('unknown', `${what} is not known`);
@@ -172,7 +191,9 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 									? v.map(asText).join(', ')
 									: isRec(v)
 										? v.id
-										: asText(v);
+										: p.ty === 'duration' || p.ty === 'days'
+											? durationText(Number(v))
+											: asText(v);
 					}
 				}
 				return T0(s, o);
@@ -187,10 +208,21 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			case 'var':
 				// The day the order runs: written in the order, as a literal is.
 				if (e.name === 'today') return T0(host.today?.() ?? new Date().toISOString().slice(0, 10));
+				if (e.name === 'Time.now') return T0(nowOf());
 				return lookup(e.name, ctx);
 			case 'field':
 			case 'method': {
 				const of = await value(e.of, ctx);
+				// Rails' `present?` and `blank?` (#743): not nil nor empty («», []).
+				if (e.name === 'present?' || e.name === 'blank?') {
+					const full =
+						of.v !== null &&
+						!(typeof of.v === 'string' && !of.v.trim()) &&
+						!(Array.isArray(of.v) && !of.v.length);
+					return T0(e.name === 'present?' ? full : !full, of.o);
+				}
+				// After `&.` (#743): nil gives nil.
+				if (of.v === null && e.safe) return T0(null, of.o);
 				if (of.v === null) unknown(`what has \`${e.name}\``);
 				if (Array.isArray(of.v)) return listMethod(e, of as T & { v: Val[] }, ctx);
 				if (isRec(of.v))
@@ -198,11 +230,53 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						(of.v.fields[e.name] ?? null) as Val,
 						mayLeave(of.v, e.name) ? FROM.shared : of.o | fieldFrom(of.v, e.name)
 					);
+				// A number's, a day's, a moment's or a duration's own (#742), as the check found it.
+				const now = nowOf();
+				// `between?(a, b)` (#742): its ends included; any of them nil, not known.
+				if (e.name === 'between?' && e.k === 'method' && e.args.length === 2) {
+					const [lo, hi] = await Promise.all(e.args.map((x) => value(x, ctx)));
+					const o = of.o | lo!.o | hi!.o;
+					if (lo!.v === null || hi!.v === null) return T0(null, o);
+					return T0(compare(of.v, lo!.v) >= 0 && compare(of.v, hi!.v) <= 0, o);
+				}
+				// With what they take (#743): `clamp(0, 10)`, `split(",")`, `truncate(80)`.
+				if (e.k === 'method' && typeof of.v === 'number' && e.name === 'clamp') {
+					const [lo, hi] = await Promise.all(e.args.map((x) => value(x, ctx)));
+					return T0(Math.min(Number(hi!.v), Math.max(Number(lo!.v), of.v)), of.o | lo!.o | hi!.o);
+				}
+				if (typeof of.v === 'string' && e.name === 'split') {
+					const sep = e.k === 'method' && e.args[0] ? await value(e.args[0], ctx) : null;
+					const parts =
+						sep && sep.v !== null && sep.v !== ''
+							? of.v.split(String(sep.v))
+							: of.v.trim().split(/\s+/);
+					return T0(parts.map((p) => p.trim()).filter(Boolean), of.o | (sep?.o ?? 0));
+				}
+				if (e.k === 'method' && typeof of.v === 'string' && e.name === 'truncate') {
+					const n = await value(e.args[0]!, ctx);
+					const most = Math.max(1, Math.floor(Number(n.v) || 0));
+					return T0(
+						of.v.length <= most ? of.v : `${of.v.slice(0, most - 1).trimEnd()}…`,
+						of.o | n.o
+					);
+				}
+				const own = ownOf(e.name, e.of.ty, of.v, now);
+				if (own !== undefined) return T0(own, of.o);
 				if (e.name === 'round' && e.k === 'method') {
 					if (of.v === null) return T0(null, of.o);
 					const d = e.args[0] ? await value(e.args[0], ctx) : T0(0);
 					const p = 10 ** Math.max(0, Math.min(6, Number(d.v) || 0));
 					return T0(Math.round(Number(of.v) * p) / p, of.o | d.o);
+				}
+				if (
+					typeof of.v === 'string' &&
+					(e.name === 'start_with?' || e.name === 'end_with?') &&
+					e.k === 'method'
+				) {
+					const w = await value(e.args[0]!, ctx);
+					if (w.v === null) return T0(null, of.o | w.o);
+					const [a, b] = [of.v.toLowerCase(), String(w.v).toLowerCase()];
+					return T0(e.name === 'start_with?' ? a.startsWith(b) : a.endsWith(b), of.o | w.o);
 				}
 				if (typeof of.v === 'string' && e.name === 'include?' && e.k === 'method') {
 					const w = await value(e.args[0]!, ctx);
@@ -247,6 +321,13 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				return T0(got.slice(0, c.max), o);
 			}
 			case 'bin': {
+				// `x || "por defecto"` (#743): the first that is not nil nor false; which one, from `a`.
+				if (e.op === 'or' && e.value) {
+					const a = await value(e.a, ctx);
+					if (a.v !== null && a.v !== false) return a;
+					const b = await value(e.b, ctx);
+					return T0(b.v, a.o | b.o);
+				}
 				if (e.op === 'and' || e.op === 'or') {
 					const a = await value(e.a, ctx);
 					if (e.op === 'and' && a.v === false) return a;
@@ -267,7 +348,13 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				const a = await value(e.a, ctx);
 				const b = await value(e.b, ctx);
 				if ((a as unknown) === ASKING || (b as unknown) === ASKING) return ASKING as unknown as T;
-				if (['+', '-', '*', '/'].includes(e.op)) return arithmetic(e.op, a, b);
+				if (['+', '-', '*', '/', '%'].includes(e.op)) {
+					// Moments and durations (#742): what the check found them to be.
+					const kinds = [e.a.ty, e.b.ty];
+					if (kinds.some((k) => k === 'moment' || k === 'duration' || k === 'days'))
+						return timed(e.op, a, b, e.a.ty, e.b.ty, e.ty);
+					return arithmetic(e.op, a, b);
+				}
 				const o = a.o | b.o | (isRec(a.v) || isRec(b.v) ? FROM.family : 0);
 				// nil compared with nil: whether it is none; with a value, not known.
 				if (a.v === null || b.v === null) {
@@ -368,9 +455,18 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		const o = a.o | b.o;
 		if (a.v === null || b.v === null) return T0(null, o);
 		if (typeof a.v === 'number' && typeof b.v === 'number') {
-			if (op === '/' && b.v === 0) return T0(null, o);
+			if ((op === '/' || op === '%') && b.v === 0) return T0(null, o);
 			return T0(
-				op === '+' ? a.v + b.v : op === '-' ? a.v - b.v : op === '*' ? a.v * b.v : a.v / b.v,
+				op === '+'
+					? a.v + b.v
+					: op === '-'
+						? a.v - b.v
+						: op === '*'
+							? a.v * b.v
+							: op === '%'
+								? // As Ruby: the sign of what divides.
+									((a.v % b.v) + b.v) % b.v
+								: a.v / b.v,
 				o
 			);
 		}
@@ -392,6 +488,11 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				if (e.k === 'method' && e.block) {
 					const got = await eachValue(e, of, ctx);
 					return T0(got.filter((x) => x.v === true).length, joined(got));
+				}
+				if (e.k === 'method' && e.args[0]) {
+					const w = await value(e.args[0], ctx);
+					const key = (v: Val) => (isRec(v) ? `r:${v.record}:${v.id}` : JSON.stringify(v));
+					return T0(of.v.filter((v) => key(v) === key(w.v)).length, of.o | w.o);
 				}
 				return T0(of.v.length, of.o);
 			case 'first':
@@ -417,8 +518,14 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			case 'min':
 			case 'max': {
 				const known = of.v.filter((v) => v !== null);
-				if (!known.length) return T0(null, of.o);
 				const sorted = [...known].sort(compare);
+				// `max(3)`: the three greatest, the greatest first.
+				if (e.k === 'method' && e.args[0]) {
+					const n = await value(e.args[0], ctx);
+					const many = Math.max(0, Math.floor(Number(n.v) || 0));
+					return T0((e.name === 'min' ? sorted : sorted.reverse()).slice(0, many), of.o | n.o);
+				}
+				if (!known.length) return T0(null, of.o);
 				return T0((e.name === 'min' ? sorted[0] : sorted.at(-1))!, of.o);
 			}
 			case 'sort':
@@ -428,6 +535,42 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				);
 			case 'reverse':
 				return T0([...of.v].reverse(), of.o);
+			case 'size':
+			case 'length':
+				return T0(of.v.length, of.o);
+			case 'compact':
+				return T0(
+					of.v.filter((v) => v !== null),
+					of.o
+				);
+			case 'take':
+			case 'drop': {
+				const n = await value((e as Expr & { k: 'method' }).args[0]!, ctx);
+				const many = Math.max(0, Math.floor(Number(n.v) || 0));
+				return T0(e.name === 'take' ? of.v.slice(0, many) : of.v.slice(many), of.o | n.o);
+			}
+			case 'sample':
+				return T0(of.v.length ? of.v[Math.floor(Math.random() * of.v.length)]! : null, of.o);
+			case 'flat_map': {
+				const got = await eachValue(e as Expr & { k: 'method' }, of, ctx);
+				return T0(
+					got.flatMap((x) => (Array.isArray(x.v) ? x.v : [])),
+					joined(got)
+				);
+			}
+			case 'uniq': {
+				// Records by which one; the rest by their value.
+				const seen = new Set<string>();
+				return T0(
+					of.v.filter((v) => {
+						const key = isRec(v) ? `r:${v.record}:${v.id}` : JSON.stringify(v);
+						if (seen.has(key)) return false;
+						seen.add(key);
+						return true;
+					}),
+					of.o
+				);
+			}
 			case 'min_by':
 			case 'max_by':
 			case 'sort_by': {
@@ -608,6 +751,20 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				case 'supervised':
 					await run(s.body, env, true, loop, pc);
 					break;
+				case 'puts': {
+					const got = await value(s.value, at());
+					// As Ruby: nil is an empty line; here, none.
+					if (got.v !== null)
+						lines.push(
+							T0(
+								s.value.ty === 'duration' || s.value.ty === 'days'
+									? durationText(Number(got.v))
+									: asText(got.v),
+								got.o | pc
+							)
+						);
+					break;
+				}
 				case 'return': {
 					// Within a last `if`'s branch: which one, chosen by its condition, comes along.
 					const got = await value(s.value, at());
@@ -621,7 +778,19 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 	};
 	await run(order.body, null, false, 0, 0);
 	// Set inside `run`, which TypeScript does not follow.
-	return { effects: merged(effects), value: returned as T | null };
+	// What `puts` said, and the answer after it if there is one: all of it the answer.
+	const last = returned as T | null;
+	if (lines.length) {
+		const all = last && last.v !== null ? [...lines, T0(asText(last.v), last.o)] : lines;
+		return {
+			effects: merged(effects),
+			value: T0(
+				all.map((x) => String(x.v)).join('\n'),
+				all.reduce((o, x) => o | x.o, 0)
+			)
+		};
+	}
+	return { effects: merged(effects), value: last };
 }
 
 /** At most `n` at once; the rest wait their turn, each going in as another comes out. */
@@ -723,4 +892,153 @@ function addDays(day: string, n: number): string {
 /** Days from `from` to `to` (YYYY-MM-DD): negative if `to` is before. */
 function daysBetween(from: string, to: string): number {
 	return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
+}
+
+// ——— Moments and durations (#742) ———
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** A Date as the family's moment, «YYYY-MM-DD HH:MM» (the process's time zone is the family's). */
+export function momentOf(d: Date): string {
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+/** A moment as a Date: its wall clock, in the process's time zone. */
+const dateOf = (m: string) => new Date(`${m.slice(0, 10)}T${m.slice(11, 16)}:00`);
+/** So many minutes after (or before) a moment, as time passes: across midnight and the clock change. */
+function momentPlus(m: string, minutes: number): string {
+	return momentOf(new Date(dateOf(m).getTime() + Math.round(minutes) * 60_000));
+}
+
+/** «1 h 30 min», «2 días», «45 min», «0 min». */
+export function durationText(minutes: number): string {
+	const sign = minutes < 0 ? '-' : '';
+	let left = Math.round(Math.abs(minutes));
+	const days = Math.floor(left / 1440);
+	left -= days * 1440;
+	const h = Math.floor(left / 60);
+	const min = left - h * 60;
+	const parts = [
+		...(days ? [`${days} ${days === 1 ? 'día' : 'días'}`] : []),
+		...(h ? [`${h} h`] : []),
+		...(min || (!days && !h) ? [`${min} min`] : [])
+	];
+	return sign + parts.join(' ');
+}
+
+/** «hoy a las 04:00», «mañana a las 04:00», «el jueves 10 a las 04:00». */
+function whenOf(m: string, today: string): string {
+	const day = m.slice(0, 10);
+	const at = `a las ${m.slice(11, 16)}`;
+	if (day === today) return `hoy ${at}`;
+	if (day === addDays(today, 1)) return `mañana ${at}`;
+	if (day === addDays(today, -1)) return `ayer ${at}`;
+	return `el ${dayName(day)} ${at}`;
+}
+
+/** Monday (as here) of a day's week. */
+function weekStart(day: string): string {
+	const wd = new Date(`${day}T12:00:00Z`).getUTCDay();
+	return addDays(day, -((wd + 6) % 7));
+}
+
+/** A value's own (`7.days`, `today.end_of_month`, `x.at.when`); undefined, none of those. */
+function ownOf(name: string, kind: Kind | undefined, v: Val, now: string): Val | undefined {
+	if (v === null) return undefined;
+	const today = now.slice(0, 10);
+	const d = DURATIONS[name];
+	if (typeof v === 'number' && d && kind === undefined) return v * d.minutes;
+	if ((kind === 'duration' || kind === 'days') && typeof v === 'number') {
+		if (name === 'from_now') return momentPlus(now, v);
+		if (name === 'ago') return momentPlus(now, -v);
+	}
+	if ((kind === 'day' || kind === 'moment') && typeof v === 'string') {
+		const day = v.slice(0, 10);
+		// A day is past once it is over, future before it starts; a moment, against now.
+		if (name === 'past?') return kind === 'day' ? day < today : v < now;
+		if (name === 'future?') return kind === 'day' ? day > today : v > now;
+		if (name === 'today?') return day === today;
+		const wd = (WEEKDAY_ASKS as readonly string[]).indexOf(name);
+		if (wd >= 0) return new Date(`${day}T12:00:00Z`).getUTCDay() === wd;
+		if (name === 'beginning_of_day') return `${day} 00:00`;
+		if (name === 'end_of_day') return `${day} 23:59`;
+	}
+	if (kind === 'day' && typeof v === 'string') {
+		const month = v.slice(0, 8);
+		switch (name) {
+			case 'beginning_of_week':
+				return weekStart(v);
+			case 'end_of_week':
+				return addDays(weekStart(v), 6);
+			case 'beginning_of_month':
+				return `${month}01`;
+			case 'end_of_month':
+				return addDays(`${addDays(`${month}28`, 4).slice(0, 8)}01`, -1);
+			case 'tomorrow':
+				return addDays(v, 1);
+			case 'yesterday':
+				return addDays(v, -1);
+		}
+	}
+	if (kind === 'moment' && typeof v === 'string') {
+		if (name === 'day') return v.slice(0, 10);
+		if (name === 'time') return v.slice(11, 16);
+		if (name === 'when') return whenOf(v, today);
+	}
+	// A number's own (#743).
+	if (kind === undefined && typeof v === 'number') {
+		if (name === 'abs') return Math.abs(v);
+		if (name === 'floor') return Math.floor(v);
+		if (name === 'ceil') return Math.ceil(v);
+		if (name === 'even?') return Number.isInteger(v) && v % 2 === 0;
+		if (name === 'odd?') return Number.isInteger(v) && Math.abs(v % 2) === 1;
+		if (name === 'zero?') return v === 0;
+		if (name === 'positive?') return v > 0;
+		if (name === 'negative?') return v < 0;
+	}
+	// A text's own (#743).
+	if (kind === undefined && typeof v === 'string') {
+		// As Ruby: the number it starts with, else 0 («12,5 €» is 12.5, as written here).
+		if (name === 'to_i' || name === 'to_f') {
+			const n = Number.parseFloat(v.trim().replace(',', '.'));
+			return Number.isFinite(n) ? (name === 'to_i' ? Math.trunc(n) : n) : 0;
+		}
+		if (name === 'upcase') return v.toLocaleUpperCase('es');
+		if (name === 'downcase') return v.toLocaleLowerCase('es');
+		if (name === 'capitalize')
+			return v.charAt(0).toLocaleUpperCase('es') + v.slice(1).toLocaleLowerCase('es');
+		if (name === 'strip') return v.trim();
+	}
+	if ((kind === 'duration' || kind === 'days') && typeof v === 'number') {
+		if (name === 'in_minutes') return v;
+		if (name === 'in_hours') return Math.round((v / 60) * 100) / 100;
+	}
+	return undefined;
+}
+
+const t0 = (v: Val, o: number): T => ({ v, o });
+
+/** `+ - * /` with moments, days and durations, as the check let them (#742); nil gives nil. */
+function timed(
+	op: BinOp,
+	a: T,
+	b: T,
+	ka: Kind | undefined,
+	kb: Kind | undefined,
+	k: Kind | undefined
+): T {
+	const o = a.o | b.o;
+	if (a.v === null || b.v === null) return t0(null, o);
+	const dur = (x: Kind | undefined) => x === 'duration' || x === 'days';
+	const sign = op === '-' ? -1 : 1;
+	if (ka === 'moment' && kb === 'moment')
+		return t0((dateOf(String(a.v)).getTime() - dateOf(String(b.v)).getTime()) / 60_000, o);
+	if (ka === 'moment' && dur(kb)) return t0(momentPlus(String(a.v), sign * Number(b.v)), o);
+	if (dur(ka) && kb === 'moment') return t0(momentPlus(String(b.v), Number(a.v)), o);
+	if (ka === 'day' && dur(kb))
+		return k === 'day'
+			? t0(addDays(String(a.v), (sign * Number(b.v)) / 1440), o)
+			: t0(momentPlus(`${String(a.v)} 00:00`, sign * Number(b.v)), o);
+	const x = Number(a.v);
+	const y = Number(b.v);
+	if (op === '/' && y === 0) return t0(null, o);
+	return t0(op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : x / y, o);
 }

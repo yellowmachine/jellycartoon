@@ -5,5 +5,5 @@
 		"types": ["$app/types", "node", "bun"]
 	},
 	"include": ["src", "scripts", "vite.config.ts", "drizzle.config.ts"],
-	"exclude": ["src/service-worker"]
+	"exclude": ["src/service-worker", "src/**/*.ohm-bundle.js"]
 }

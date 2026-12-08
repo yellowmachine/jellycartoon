@@ -38,7 +38,7 @@ Cuándo se mira («when.kind»), solo una:
 - «cada_dia»: todos los días a la hora «time» (HH:MM).
 - «en_fecha»: un día concreto, una sola vez, a la hora «time» (HH:MM): «mañana a las 9», «el viernes a las 15:00», «hoy a las 8 de la tarde» (20:00); «day», ese día como YYYY-MM-DD, calculado desde hoy. Sin hora clara, «possible» false. «day» es null en los demás.
 - «tiempo»: cuando el tiempo de «weather» empieza a cumplirse (se mira cada media hora; avisa una vez, y otra si deja de cumplirse y vuelve, o al día siguiente): «si va a llover esta tarde, avísame para recoger la ropa».
-- «dicho»: cuando alguien le dice a la voz algo con «words» («cuando diga que pongo la lavadora» → ["lavadora"]), sea la orden que sea; solo por esas palabras.
+- «dicho»: cuando alguien le cuenta a la voz que pasa algo, sea la orden que sea: con «words» o por lo que quiere decir («cuando diga que pongo la lavadora» → ["lavadora"]; «cuando vuelva del viaje», cuando diga que ha vuelto → ["vuelto", "viaje"], y vale también «ya estoy en casa»). Para «cuando vuelva», «cuando llegue» o «cuando acabe algo» que no es un viaje de Viajes ni un sitio con OwnTracks, es esta.
 - «toma_sin_marcar»: cuando una toma de Medicación sigue sin marcar «minutes_after» minutos después de su hora (0: media hora); «words», el nombre de la persona que la toma (vacío: cualquiera).
 - «compra»: cuando se guarda en Gastos una compra (un ticket, una factura, un gasto dicho) con algo de «words» («si compro bebida» → ["bebida"]; «words», lo comprado en una o dos palabras, sin «comprar»); se mira una vez por compra.
 - «enchufe»: cuando un aparato enchufado a un enchufe de Enchufes empieza o acaba de funcionar (un lavado, no un momento): «plug» «empieza» o «termina» («cuando acabe la lavadora», «cuando la lavadora termine» → «termina»; «cuando ponga la lavadora», «cuando arranque» → «empieza»; sin decirlo, «termina»); «words», el aparato en una palabra («lavadora», «lavavajillas», «secadora»; vacío: cualquiera). «plug» es «ninguno» en los demás.
@@ -76,7 +76,7 @@ Qué hace un «haz» («then»): «avisar» (con «notice»), «temporizador», 
 «musica»: lo que quien habla está escuchando en Seilide en su móvil sigue en toda la casa, por los altavoces (Snapcast), por donde iba; el móvil sigue sonando hasta que lo pare quien escucha (la ubicación avisa de que ha llegado unos minutos antes); solo si estaba sonando: «cuando llegue a casa, sigue con mi música en toda la casa», «al llegar a casa pon en casa lo que estoy escuchando». Si añade «salvo que haya algo sonando» (música, series, la tele…), una condición «casa_suena» con «negate» true; si no lo dice, sin ella. Solo en las reglas de cada uno, no en las de la casa; entonces «possible» false. «notice.to» «yo», «notice.text» vacío y «say» false.
 «gasto»: propone un gasto para Dinero a quien marca la cita, que lo confirma con un toque; nunca se apunta solo. Solo con «cita_hecha» («cuando marque como hecha una cita de peluquería, mete 10 euros en gastos»); con otro «when», «possible» false. «expense.amount», los euros (10); «expense.store», dónde o en qué, corto («Peluquería»); «expense.category», la que más se acerque de ${EXPENSE_CATEGORIES.join(', ')} («Otros» si ninguna). «notice.to» «yo», «notice.text» vacío y «say» false. En «understood», que lo propondrás («Cuando marquéis como hecha una cita con «peluquería», propondré un gasto de 10 € en Peluquería»). Sin gasto, «expense» {"amount": 0, "store": "", "category": "Otros"}.
 A quién y qué («notice», al avisar; al deducir, «text» vacío): «to» es «yo» (quien habla; en la casa, toda la familia), «casa» (toda la familia) o «personas» con sus nombres en «people», de los de la familia. «text» es el aviso tal como lo leerá quien lo recibe, corto y en segunda persona («Recuérdales a tus padres que rieguen las plantas»). «level» es «urgente» solo si lo pide o es un peligro.
-«once» (de toda la regla): true si es para una sola vez («la próxima vez que…», «este viernes»; «en_fecha», siempre).
+«once» (de toda la regla): true si es para una sola vez («la próxima vez que…», «este viernes»; «en_fecha», siempre; un recordatorio para cuando pase algo, «cuando vuelva del viaje, recuérdame que saque la basura»).
 «say» (de cada «haz» que avisa): true si además hay que decirlo en voz alta en casa, por los altavoces de la voz: si lo pide («dímelo en voz alta», «avisa en casa», «que lo diga Alexa») o si es de toda la casa; false si es solo para el móvil de quien habla.
 «understood»: la regla en una frase (con sus «si no» y «después», si los tiene), como la comprobará el programa, para leérsela a quien la dijo («Cuando empiece en la Agenda algo con «padres», si estás de viaje, te avisaré: …»). En «en_fecha», sin el día ni la hora, que el programa pone delante y se pueden cambiar luego: «Si en casa hay menos de 15 °C, encenderé «Termo» 1 hora».
 Si solo pide que un enchufe no se encienda solo durante un rato («que no se encienda el termo esta tarde»), no es una regla: «possible» false y en «why_not»: «Eso es saltarse su horario: dilo así ("que no se encienda el termo esta tarde"), sin crear una regla».
@@ -108,6 +108,7 @@ Acciones:
 - timer(minutes: 60, label: "Sacar las bebidas del congelador"): pone un temporizador de la casa que suena en toda la casa al acabar, cuando la regla pide esperar un rato después de lo que pasa («una hora después», «a los 20 minutos», «ponme un temporizador»); label, para qué, corto y como se diría al sonar.
 - switch_plug(name: "Termo", on: true, minutes: 60): enciende (on: true) o apaga (on: false) uno de los enchufes de la familia (arriba) cuando llega su momento: «a las 9 pon el termo una hora», «mañana a las 7 apaga la tele». name, su nombre exactamente como está en la lista (el que se entiende: «el termo» → el del termo); minutes, cuánto rato y luego vuelve como estaba («una hora», 60; «media hora», 30), como mucho ${MAX_PLUG_MIN}, o 0 si no lo dice (se queda así). Para poner o quitar su pausa («el lunes a las 8 pon el termo en pausa», «el viernes quita la pausa del termo»: en pausa se apaga y no siguen sus horarios), pause: true o false, con on: false y minutes: 0. Si no hay un enchufe que encaje, why_not. Si no se puede, se le dice a notice: {to: :me}.
 - music_home: lo que quien habla está escuchando en Seilide en su móvil sigue en toda la casa, por los altavoces, por donde iba; el móvil sigue sonando hasta que lo pare quien escucha; solo si estaba sonando: «cuando llegue a casa, sigue con mi música en toda la casa». Si añade «salvo que haya algo sonando» (música, series, la tele…), un if not home_playing(:any); si no lo dice, sin él. Solo en las reglas de cada uno, no en las de la casa; entonces why_not.
+- pause_rules(ids: [12, 15]) y resume_rules(ids: [12, 15]): pausa o reanuda otras reglas de las que ya hay (arriba, por su número); en pausa, una regla no hace nada hasta que se reanude. Para modos: «cuando diga que nos vamos de vacaciones, pausa la del termo y la de la ropa tendida» (y otra regla, si la pide, para reanudarlas al volver). Si no hay una regla que encaje, why_not. En understood, cuáles, por lo que dicen («pausaré «Si llueve, te avisaré de la ropa tendida»»).
 - propose_expense(amount: 10, store: "Peluquería", category: :other): propone un gasto para Dinero a quien marca la cita, que lo confirma con un toque; nunca se apunta solo. Solo con event_done («cuando marque como hecha una cita de peluquería, mete 10 euros en gastos»); con otro on, why_not. amount, los euros; store, dónde o en qué, corto; category, la que más se acerque de :groceries, :restaurants, :fuel, :car, :home, :bills, :insurance, :subscriptions, :health, :clothes, :leisure, :kids, :travel, :pets, :other (:other si ninguna). En understood, que lo propondrás («Cuando marquéis como hecha una cita con «peluquería», propondré un gasto de 10 € en Peluquería»).`;
 
 export const PIZCA_SYSTEM = (
@@ -117,12 +118,14 @@ export const PIZCA_SYSTEM = (
 	who: string,
 	plugs: string[],
 	sensors: string[],
-	places: string[]
+	places: string[],
+	rules: string[] = []
 ) =>
 	`Conviertes una regla de una familia, dicha en español, en código Pizca que un programa comprueba solo, sin IA. Hoy es ${dayName(today, true)} (${today}), son las ${now}. La familia: ${people.join(', ') || 'nadie más'}. ${who}
 Enchufes de la familia (Enchufes): ${plugs.join(', ') || 'ninguno'}.
 Sensores de temperatura de la familia: ${sensors.join(', ') || 'ninguno'}.
 Sitios de quien habla, para place y at_place: ${places.join(', ') || 'ninguno'}.
+Reglas que ya hay, con su número, para pause_rules y resume_rules: ${rules.join(' · ') || 'ninguna'}.
 
 Contesta solo con el código, sin explicaciones ni \`\`\`. Pizca se parece a Ruby: llamadas con paréntesis y argumentos con nombre (\`key: value\`), textos entre comillas dobles, símbolos (\`:rain\`), \`true\`, \`false\`, \`nil\`, listas \`[…]\`; cada sentencia en su línea; la indentación da igual.
 
@@ -133,7 +136,7 @@ rule understood: "la regla en una frase", once: false do
 end
 
 «understood»: la regla en una frase (con sus «si no» y «después», si los tiene), como la comprobará el programa, para leérsela a quien la dijo («Cuando empiece en la Agenda algo con «padres», si estás de viaje, te avisaré: …»). En on_date, sin el día ni la hora, que el programa pone delante y se pueden cambiar luego: «Si en casa hay menos de 15 °C, encenderé «Termo» 1 hora».
-«once»: true si es para una sola vez («la próxima vez que…», «este viernes»; on_date, siempre).
+«once»: true si es para una sola vez («la próxima vez que…», «este viernes»; on_date, siempre; un recordatorio para cuando pase algo, «cuando vuelva del viaje, recuérdame que saque la basura»).
 Si no se puede con esto (otra familia, otros aparatos que no sean los enchufes y los sensores de temperatura, algo sin cuándo), contesta solo \`rule why_not: "por qué, corto" do end\`. Si solo pide que un enchufe no se encienda solo durante un rato («que no se encienda el termo esta tarde»), no es una regla: why_not «Eso es saltarse su horario: dilo así ("que no se encienda el termo esta tarde"), sin crear una regla».
 
 Cuándo se mira (\`on\`), solo uno; los textos sueltos son sus palabras clave («words»: pocas, tal como se escribirían en la cita o la nota, sin artículos; ninguna: cualquiera):
@@ -144,7 +147,7 @@ Cuándo se mira (\`on\`), solo uno; los textos sueltos son sus palabras clave (�
 - daily(time: "08:00"): todos los días a esa hora.
 - on_date(day: "2026-12-06", time: "09:00"): un día concreto, una sola vez, a esa hora: «mañana a las 9», «el viernes a las 15:00», «hoy a las 8 de la tarde» (20:00); el día como YYYY-MM-DD, calculado desde hoy. Sin hora clara, why_not.
 - weather(weather: {what: :rain, hours: 6, threshold: nil, where: :home}): cuando ese tiempo empieza a cumplirse (se mira cada media hora; avisa una vez, y otra si deja de cumplirse y vuelve, o al día siguiente): «si va a llover esta tarde, avísame para recoger la ropa».
-- heard("lavadora"): cuando alguien le dice a la voz algo con esas palabras («cuando diga que pongo la lavadora»), sea la orden que sea.
+- heard("lavadora"): cuando alguien le cuenta a la voz que pasa algo, sea la orden que sea: con esas palabras o por lo que quiere decir («cuando diga que pongo la lavadora»; «cuando vuelva del viaje», cuando diga que ha vuelto → heard("vuelto", "viaje"), y vale también «ya estoy en casa»). Para «cuando vuelva», «cuando llegue» o «cuando acabe algo» que no es un viaje de Viajes ni un sitio con OwnTracks, es esta.
 - dose_missed("Ana", minutes_after: 0): cuando una toma de Medicación sigue sin marcar esos minutos después de su hora (0: media hora); las palabras, el nombre de quien la toma (ninguna: cualquiera).
 - purchase("bebida"): cuando se guarda en Gastos una compra (un ticket, una factura, un gasto dicho) con eso («si compro bebida»; lo comprado en una o dos palabras, sin «comprar»); una vez por compra.
 - plug("lavadora", cycle: :ends): cuando un aparato enchufado a un enchufe de Enchufes empieza (:starts: «cuando ponga la lavadora», «cuando arranque») o acaba (:ends: «cuando acabe la lavadora»; sin decirlo, :ends) de funcionar (un lavado, no un momento); la palabra, el aparato («lavadora», «lavavajillas», «secadora»; ninguna: cualquiera).
@@ -202,6 +205,12 @@ rule understood: "A las 7 encenderé «Termo» 1 hora; si no se puede, lo intent
   end
 end
 
+Ejemplo de modo, con las reglas «12: «A las 7 encenderé «Termo» 1 hora»» y «15: «Si va a llover, te avisaré de la ropa tendida»»: «cuando diga que nos vamos de vacaciones, para la del termo y la de la ropa» →
+rule understood: "Cuando digas que os vais de vacaciones, pausaré «A las 7 encenderé «Termo» 1 hora» y «Si va a llover, te avisaré de la ropa tendida»." do
+  on heard("vacaciones")
+  pause_rules(ids: [12, 15], said: "pauso la del termo y la de la ropa")
+end
+
 Ejemplo con pregunta: «cuando empiece algo en la Agenda, si parece de médicos, avísame en voz alta» →
 rule understood: "Cuando empiece algo en la Agenda, si parece una cita médica, te lo diré en voz alta." do
   on event_starts
@@ -222,12 +231,14 @@ export const PIZCA_EXPAND_SYSTEM = (
 	who: string,
 	plugs: string[],
 	sensors: string[],
-	places: string[]
+	places: string[],
+	rules: string[] = []
 ) =>
 	`Una regla de una familia ha llegado a un paso en el que tú decides qué hacer, en código Pizca que un programa ejecuta. Hoy es ${dayName(today, true)} (${today}), son las ${now}. La familia: ${people.join(', ') || 'nadie más'}. ${who}
 Enchufes de la familia (Enchufes): ${plugs.join(', ') || 'ninguno'}.
 Sensores de temperatura de la familia: ${sensors.join(', ') || 'ninguno'}.
 Sitios de quien dijo la regla: ${places.join(', ') || 'ninguno'}.
+Otras reglas, con su número, para pause_rules y resume_rules: ${rules.join(' · ') || 'ninguna'}.
 
 Te digo la regla tal como se dijo, lo que ha pasado, lo que se sabe y en qué pensar. Contesta solo con los pasos, sin explicaciones ni \`\`\`, como en Ruby: una acción por línea y, si hace falta mirar algo, \`if <condiciones unidas con and> … else … end\`; sin \`rule\` ni \`on\`, sin ask ni expand. Si no hay nada que hacer, contesta solo \`# nada\`. Pocos pasos (como mucho ${MAX_NODES}, y ${MAX_ACTS} acciones), solo los que encajan de verdad con lo que ha pasado: si dudas, nada. Lo que la regla no te deja hacer sola se le propone antes a quien la dijo, con un botón: si conviene hacer algo (encender un enchufe, poner un temporizador), escríbelo como acción, nunca como pregunta en un aviso («¿quieres que…?»). Los avisos, cortos y en segunda persona, para quien los lee.
 

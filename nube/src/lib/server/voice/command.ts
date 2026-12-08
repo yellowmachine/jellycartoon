@@ -131,6 +131,7 @@ import { HEARD_MIN_CHARS } from '#lib/server/learn.ts';
 import { keepHeard } from '#lib/server/heard.ts';
 import {
 	deleteRule,
+	setRulePaused,
 	describeErrands,
 	listRules,
 	moveErrand,
@@ -199,6 +200,8 @@ const ASKED_TO_KEEP = new Set([
 	'note_on_event',
 	'create_rule',
 	'delete_rule',
+	'pause_rule',
+	'resume_rule',
 	'do_now',
 	'move_errand',
 	'leave_message'
@@ -710,7 +713,7 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 		),
 		fn(
 			'set_alarm',
-			'Pone una alarma a una hora: una vez («mañana a las 8», «recuérdame a las 12 que llame al restaurante») o los días que se repite («de lunes a viernes a las 7:30»). Es también la forma de recordarle algo a una hora: ponla sin preguntar, con lo que hay que hacer como nombre. Suena en toda la casa o, si se habla desde un satélite, donde contesta, con un «din-don» y su nombre, hasta que la paren; o, si pide despertarse con una canción («despiértame con…»), con esa canción y su disco, subiendo poco a poco («song» y «artist»). Con «briefing», al pararla dice los buenos días (hora, tiempo, agenda y titulares); sin canción ni din-don si solo pide eso («a las 7:05 cuéntame las noticias», «dame los buenos días a las 7»). Para «avísame en 10 minutos», set_timer.',
+			'Pone una alarma a una hora: una vez («mañana a las 8», «recuérdame a las 12 que llame al restaurante») o los días que se repite («de lunes a viernes a las 7:30»). Es también la forma de recordarle algo a una hora que ha dicho: ponla sin preguntar, con lo que hay que hacer como nombre. Nunca te inventes la hora: si es para cuando pase algo («cuando vuelva del viaje», «cuando llegue», «cuando acabe…»), no es una alarma, es create_rule. Suena en toda la casa o, si se habla desde un satélite, donde contesta, con un «din-don» y su nombre, hasta que la paren; o, si pide despertarse con una canción («despiértame con…»), con esa canción y su disco, subiendo poco a poco («song» y «artist»). Con «briefing», al pararla dice los buenos días (hora, tiempo, agenda y titulares); sin canción ni din-don si solo pide eso («a las 7:05 cuéntame las noticias», «dame los buenos días a las 7»). Para «avísame en 10 minutos», set_timer.',
 			{
 				time: { type: 'string', description: 'HH:MM, en 24 horas: «07:30», «20:00».' },
 				days: {
@@ -1107,7 +1110,7 @@ function ruleTools(satellite: boolean): Tool[] {
 	return [
 		tool(
 			'create_rule',
-			'Crea una regla que se comprueba sola y avisa: «cuando vengan mis padres, recuérdame que les diga lo de las plantas», «si pongo leche en la lista y estoy de viaje, avísame», «todos los días a las diez, si no hay nada en la agenda, dime que descanse». También un encargo de una vez para un día y una hora, que enciende o apaga un enchufe o lleva condición: «mañana a las 9 pon el termo una hora», «el sábado a las 8 avísame si va a llover». No para un aviso a una hora fija sin condición (set_alarm), ni para recordar algo (remember). Si en una frase pide varias cosas, una llamada por cada una, cada una con su día y su hora. Contesta con cómo la has entendido.',
+			'Crea una regla que se comprueba sola y avisa: «cuando vengan mis padres, recuérdame que les diga lo de las plantas», «cuando vuelva del viaje, recuérdame que saque la basura» (una vez, cuando diga que ha vuelto), «si pongo leche en la lista y estoy de viaje, avísame», «todos los días a las diez, si no hay nada en la agenda, dime que descanse». También un encargo de una vez para un día y una hora, que enciende o apaga un enchufe o lleva condición: «mañana a las 9 pon el termo una hora», «el sábado a las 8 avísame si va a llover». No para un aviso a una hora fija sin condición (set_alarm), ni para recordar algo (remember). Si en una frase pide varias cosas, una llamada por cada una, cada una con su día y su hora. Contesta con cómo la has entendido.',
 			{
 				text: {
 					type: 'string',
@@ -1147,6 +1150,18 @@ function ruleTools(satellite: boolean): Tool[] {
 		tool(
 			'delete_rule',
 			'Borra una regla, o cancela un encargo, por su número (de «list_rules» o «list_errands»): «cancela lo del termo».',
+			{ id: { type: 'integer' } },
+			['id']
+		),
+		tool(
+			'pause_rule',
+			'Pausa una regla por su número (de «list_rules»): no hace nada hasta que se reanude, sin borrarla: «para la regla de la ropa tendida».',
+			{ id: { type: 'integer' } },
+			['id']
+		),
+		tool(
+			'resume_rule',
+			'Reanuda una regla en pausa por su número (de «list_rules»): «vuelve a poner la del termo».',
 			{ id: { type: 'integer' } },
 			['id']
 		),
@@ -1615,7 +1630,7 @@ async function runTool(
 				await offerSaidRule(ctx.k, ctx.order.satellite.id, id).catch((err) =>
 					console.warn('[reglas] Al satélite', err)
 				);
-			return `Regla ${id} creada, ${whose ? 'solo de quien habla' : 'de toda la casa'}. Así la ha entendido: «${ruleSaid(made)}». Díselo corto, para que pueda corregirla.`;
+			return `Regla ${id} creada, ${whose ? 'solo de quien habla' : 'de toda la casa'}${made.spec.once ? ', para una sola vez' : ''}. Así la ha entendido: «${ruleSaid(made)}». Díselo corto con tus palabras, cuándo será y qué harás («Vale, cuando me digas que has vuelto te recuerdo sacar la basura»), para que pueda corregirla.`;
 		}
 		case 'do_now': {
 			const said = typeof args.text === 'string' ? args.text.slice(0, MAX_RULE) : '';
@@ -1646,6 +1661,22 @@ async function runTool(
 					console.warn('[reglas] Al satélite', err)
 				);
 			return `Borrada: «${gone}».`;
+		}
+		case 'pause_rule':
+		case 'resume_rule': {
+			const id = Number(args.id);
+			const paused = name === 'pause_rule';
+			const said = Number.isInteger(id)
+				? await setRulePaused(ctx.k, ctx.memoryOf, id, paused)
+				: null;
+			if (!said) return `No hay ninguna regla con el número ${args.id} que pueda ver quien habla.`;
+			ctx.outcome.done++;
+			// Paused, out of the satellite's rules; back, in again (it takes either just after an order).
+			if (ctx.order.satellite)
+				await offerSaidRule(ctx.k, ctx.order.satellite.id, id).catch((err) =>
+					console.warn('[reglas] Al satélite', err)
+				);
+			return `${paused ? 'En pausa' : 'Reanudada'}: «${said}».`;
 		}
 		case 'list_errands':
 			return describeErrands(ctx.k, ctx.memoryOf);
@@ -2795,7 +2826,9 @@ async function voiceTurn(
 			);
 		if (!kid) {
 			// The rules that wait for what is said (#331, phase 4): «cuando diga que pongo la lavadora».
-			ruleEvent(k, 'dicho', request.text, satellite ? null : k.userId);
+			// Not the order that makes a rule: «cuando vuelva del viaje…» is not «ya he vuelto».
+			if (!timing.rounds.some((r) => r.tools.includes('create_rule')))
+				ruleEvent(k, 'dicho', request.text, satellite ? null : k.userId);
 			// Kept two weeks, to see what repeats (#331, phase 7); and, if the family has it on, queued to
 			// learn from once the voice is quiet (phase 6, learn.ts), unless the order itself kept or
 			// forgot something.

@@ -77,6 +77,16 @@ export const plug = pgTable(
 		skipFrom: timestamp('skip_from'),
 		skipUntil: timestamp('skip_until'),
 		/**
+		 * «Esta noche de 1:00 a 5:00 en vez de su horario» (#741): through its skip, on, by two jobs
+		 * of the plug's own for that day; false, a plain skip. A night at most (`MAX_WINDOW_MS`).
+		 */
+		skipOn: boolean('skip_on').notNull().default(false),
+		/**
+		 * On from then, if after its skip starts (#741, «una hora más tarde»): the skip starts with its
+		 * schedule's run, or that run would switch it on first; null, from the skip's start.
+		 */
+		windowFrom: timestamp('window_from'),
+		/**
 		 * «Con candado»: not switched on or off from Seilide (the card, the voice), nor paused, nor
 		 * given new schedules, against a slip (an office computer, measured only). Its schedules keep
 		 * going: they were set on purpose.

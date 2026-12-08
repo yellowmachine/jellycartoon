@@ -1,4 +1,12 @@
-import { lex, PizcaError, type Tok } from './parse.ts';
+import { PizcaError, type Pos } from './error.ts';
+import {
+	readExprSyntax,
+	readOrderSyntax,
+	type SArg,
+	type SExpr,
+	type SIf,
+	type SStmt
+} from './syntax.ts';
 import { typeSaid, type FieldType, type Manifest } from './manifest.ts';
 
 /**
@@ -8,27 +16,31 @@ import { typeSaid, type FieldType, type Manifest } from './manifest.ts';
  * effects it has. Anything else, a `PizcaError` saying where, for the AI to write it again.
  */
 
-export interface Pos {
-	line: number;
-	col: number;
-}
+export type { Pos };
 
-export type Expr =
+/** What the check found a value to be, for the run (#742): how to add it up, how to write it. */
+export type Kind = 'day' | 'moment' | 'duration' | 'days';
+
+export type Expr = (
 	| { k: 'lit'; v: string | number | boolean | null; sym?: boolean; at: Pos }
 	| { k: 'str'; parts: (string | Expr)[]; at: Pos }
 	| { k: 'list'; items: Expr[]; at: Pos }
 	| { k: 'var'; name: string; at: Pos }
-	| { k: 'field'; of: Expr; name: string; at: Pos }
-	| { k: 'method'; of: Expr; name: string; args: Expr[]; block?: Block; at: Pos }
+	/** `safe`: after `&.` (#743), nil gives nil. */
+	| { k: 'field'; of: Expr; name: string; safe?: true; at: Pos }
+	| { k: 'method'; of: Expr; name: string; args: Expr[]; block?: Block; safe?: true; at: Pos }
 	| { k: 'call'; name: string; args: Expr[]; kw: Record<string, Expr>; at: Pos }
-	| { k: 'bin'; op: BinOp; a: Expr; b: Expr; at: Pos }
+	/** `value`: an `or` of values, not of yes or no (#743): `c.time || "todo el día"`. */
+	| { k: 'bin'; op: BinOp; a: Expr; b: Expr; value?: true; at: Pos }
 	| { k: 'not'; a: Expr; at: Pos }
 	/** `if c then a elsif d then b else e end` as a value, as Ruby: without `else`, nil. */
 	| { k: 'ifx'; cond: Expr; then: Expr; else: Expr | null; at: Pos }
 	/** A branch of an `if` that gives a value: names given first, then its value (its last line). */
-	| { k: 'seq'; lets: { name: string; value: Expr; at: Pos }[]; value: Expr; at: Pos };
+	| { k: 'seq'; lets: { name: string; value: Expr; at: Pos }[]; value: Expr; at: Pos }
+) & { ty?: Kind };
 
-export type BinOp = '==' | '!=' | '<' | '>' | '<=' | '>=' | 'and' | 'or' | '+' | '-' | '*' | '/';
+export type { BinOp } from './syntax.ts';
+import type { BinOp } from './syntax.ts';
 
 /** `{ |c| … }` or `do |c| … end`; without `|c|`, Ruby's `it`. */
 export interface Block {
@@ -50,6 +62,8 @@ export type NowStmt =
 	 * written or said, a notice): once, at its end. Not an effect: it does nothing by itself.
 	 */
 	| { k: 'return'; value: Expr; at: Pos }
+	/** `puts "…"` (#743): a line more of the answer, as a Ruby script's output; it tells no one else. */
+	| { k: 'puts'; value: Expr; at: Pos }
 	/** A block's value (`select { |c| … }`): its one expression. */
 	| { k: 'expr'; e: Expr; at: Pos };
 
@@ -83,7 +97,15 @@ const LIST_METHODS = new Set([
 	'max_by',
 	'sort',
 	'sort_by',
-	'reverse'
+	'reverse',
+	'size',
+	'length',
+	'uniq',
+	'compact',
+	'flat_map',
+	'take',
+	'drop',
+	'sample'
 ]);
 const BLOCK_VALUE = new Set([
 	'map',
@@ -101,7 +123,44 @@ const BLOCK_VALUE = new Set([
 	'sort_by'
 ]);
 /** What can be put in order (`<`, `sort`, `min`): numbers, days, times, texts. */
-const ORDERED = ['number', 'day', 'time', 'text'];
+const ORDERED = ['number', 'day', 'time', 'text', 'moment', 'duration'];
+/** Rails' durations (#742): `7.days`, `1.hour`, `30.minutes`, in minutes; days only, a day's. */
+export const DURATIONS: Record<string, { minutes: number; days: boolean }> = {
+	day: { minutes: 1440, days: true },
+	days: { minutes: 1440, days: true },
+	week: { minutes: 7 * 1440, days: true },
+	weeks: { minutes: 7 * 1440, days: true },
+	hour: { minutes: 60, days: false },
+	hours: { minutes: 60, days: false },
+	minute: { minutes: 1, days: false },
+	minutes: { minutes: 1, days: false }
+};
+/** A day's own (#742, as ActiveSupport): another day. */
+export const DAY_METHODS = [
+	'beginning_of_week',
+	'end_of_week',
+	'beginning_of_month',
+	'end_of_month',
+	'tomorrow',
+	'yesterday'
+] as const;
+/** `today.saturday?` (#742): Sunday first, as Ruby's `wday`. */
+export const WEEKDAY_ASKS = [
+	'sunday?',
+	'monday?',
+	'tuesday?',
+	'wednesday?',
+	'thursday?',
+	'friday?',
+	'saturday?'
+] as const;
+/** A number's own (#743): another number, or yes or no. */
+const NUMBER_METHODS = ['abs', 'floor', 'ceil'];
+const NUMBER_ASKS = ['even?', 'odd?', 'zero?', 'positive?', 'negative?'];
+/** A text's own (#743), another text. */
+const TEXT_METHODS = ['upcase', 'downcase', 'capitalize', 'strip'];
+/** Asked of a day or a moment against now (#742): `c.at.past?`, `c.day.today?`. */
+const NOW_ASKS = ['past?', 'future?', 'today?'];
 const WORDS = new Set([
 	'now',
 	'if',
@@ -128,406 +187,224 @@ const WORDS = new Set([
 	'retry'
 ]);
 
-const shown = (t: Tok) =>
-	t.t === 'eof' ? 'the end' : t.t === 'nl' ? 'the end of the line' : `\`${String(t.v)}\``;
+/**
+ * An order's syntax tree as its statements: what only an order has (variables, fields, blocks)
+ * read into `NowStmt` and `Expr`, with where each is. What a rule has and an order does not
+ * (`on`, `begin`, `said:`) is said where it is written.
+ */
+class OrderRead {
+	constructor(private pos: (at: number) => Pos) {}
 
-class NowParser {
-	private i = 0;
-	constructor(
-		private toks: Tok[],
-		private shift: Pos = { line: 0, col: 0 }
-	) {}
-
-	private get tok() {
-		return this.toks[this.i]!;
-	}
-	private pos(t: Tok = this.tok): Pos {
-		return { line: t.line + this.shift.line, col: t.col + (t.line === 1 ? this.shift.col : 0) };
-	}
-	private fail(why: string, t: Tok = this.tok): never {
-		const p = this.pos(t);
+	private fail(why: string, at: number): never {
+		const p = this.pos(at);
 		throw new PizcaError(p.line, p.col, why);
 	}
-	private is(t: Tok['t'], v?: string) {
-		return this.tok.t === t && (v === undefined || this.tok.v === v);
-	}
-	private word(v: string) {
-		return this.is('ident', v);
-	}
-	private eat(t: Tok['t'], v?: string, why?: string) {
-		if (!this.is(t, v)) this.fail(why ?? `expected \`${v ?? t}\`, found ${shown(this.tok)}`);
-		return this.toks[this.i++]!;
-	}
-	private skipNl() {
-		while (this.is('nl') || this.is('punct', ';')) this.i++;
-	}
 
-	order(): Order {
-		this.skipNl();
-		this.eat('ident', 'now', `an order starts with \`now\`, found ${shown(this.tok)}`);
+	order(keys: { label: string; text: string; at: number }[], body: SStmt[]): Order {
 		const out: Order = { body: [] };
-		while (this.is('label')) {
-			const l = this.eat('label');
-			const v = this.eat('string', undefined, `\`${l.v}\` is a quoted string`).v as string;
-			if (l.v === 'understood') out.understood = v;
-			else if (l.v === 'why_not') out.whyNot = v;
-			else this.fail(`\`now\` does not take \`${l.v}\``, l);
-			if (this.is('punct', ',')) this.i++;
+		for (const k of keys) {
+			if (k.label === 'understood') out.understood = k.text;
+			else if (k.label === 'why_not') out.whyNot = k.text;
+			else this.fail(`\`now\` does not take \`${k.label}\``, k.at);
 		}
-		const brace = this.is('punct', '{');
-		if (brace) this.i++;
-		else this.eat('ident', 'do', `expected \`do\` or \`{\`, found ${shown(this.tok)}`);
-		out.body = this.stmts([brace ? '}' : 'end']);
-		this.eat(brace ? 'punct' : 'ident', brace ? '}' : 'end', `missing \`${brace ? '}' : 'end'}\``);
+		out.body = this.stmts(body);
 		// As Ruby: its last line, if a value, is what it comes to; a last `if`, each branch's last.
 		tail(out.body);
-		this.skipNl();
-		if (!this.is('eof')) this.fail(`unexpected ${shown(this.tok)} after the end of the order`);
 		return out;
 	}
 
-	/** One expression and nothing else: what goes in `#{…}`. */
-	exprOnly(): Expr {
-		const e = this.expr();
-		if (!this.is('eof')) this.fail(`unexpected ${shown(this.tok)} inside \`#{…}\``);
-		return e;
+	private stmts(list: SStmt[]): NowStmt[] {
+		return guarded(list).map((s) => this.stmt(s));
 	}
 
-	private stmts(until: string[]): NowStmt[] {
-		const out: NowStmt[] = [];
-		for (;;) {
-			this.skipNl();
-			if (this.is('eof')) this.fail(`missing \`${until[0]}\``);
-			if ((this.is('ident') || this.is('punct')) && until.includes(String(this.tok.v))) return out;
-			out.push(this.stmt());
-			if (
-				!this.is('nl') &&
-				!this.is('punct', ';') &&
-				!this.is('eof') &&
-				!((this.is('ident') || this.is('punct')) && until.includes(String(this.tok.v)))
-			)
-				this.fail(`expected the end of the line, found ${shown(this.tok)}`);
-		}
-	}
-
-	private stmt(): NowStmt {
-		const t = this.tok;
-		const at = this.pos(t);
-		if (this.word('if')) return this.ifStmt();
-		if (this.word('return')) {
-			this.i++;
-			return { k: 'return', value: this.expr(), at };
-		}
-		if (this.word('supervised')) {
-			this.i++;
-			const brace = this.is('punct', '{');
-			if (brace) this.i++;
-			else this.eat('ident', 'do', 'expected `do` or `{` after `supervised`');
-			const body = this.stmts([brace ? '}' : 'end']);
-			this.eat(brace ? 'punct' : 'ident', brace ? '}' : 'end', '`supervised` needs its end');
-			if (!body.length) this.fail('`supervised` needs something to do inside', t);
-			return { k: 'supervised', body, at };
-		}
-		// `for c in citas do … end`, as Ruby has it: read as `citas.each do |c| … end`.
-		if (this.word('for')) {
-			this.i++;
-			const param = this.name('the loop variable');
-			this.eat('ident', 'in', 'expected `in` after the loop variable');
-			const of = this.expr();
-			if (this.word('do')) this.i++;
-			const body = this.stmts(['end']);
-			this.eat('ident', 'end', 'missing `end` of the `for`');
-			return { k: 'each', of, param, body, at };
-		}
-		for (const w of ['begin', 'rescue', 'retry', 'on', 'rule'])
-			if (this.word(w)) this.fail(`\`${w}\` is not available in an order`, t);
-		if (
-			this.is('ident') &&
-			this.toks[this.i + 1]?.t === 'punct' &&
-			this.toks[this.i + 1]?.v === '='
-		) {
-			const name = this.name('a variable');
-			this.i++;
-			return { k: 'let', name, value: this.expr(), at };
-		}
-		// An effect without brackets: `notify "Hecho"`.
-		if (this.is('ident') && !WORDS.has(String(t.v)) && this.argStarts(this.toks[this.i + 1])) {
-			const name = this.eat('ident').v as string;
-			const { args, kw } = this.bareArgs();
-			return { k: 'effect', name, args, kw, at };
-		}
-		const e = this.expr();
-		if (this.is('punct', '=')) {
-			if (e.k !== 'field')
-				this.fail('only a variable or a field (`x.reminder = …`) can be given a value', t);
-			this.i++;
-			return { k: 'set', target: e, value: this.expr(), at };
-		}
-		if (e.k === 'method' && e.name === 'each') {
-			if (!e.block) this.fail('`each` needs its block: `each do |x| … end` or `each { … }`', t);
-			return { k: 'each', of: e.of, param: e.block.param, body: e.block.body, at };
-		}
-		if (e.k === 'call') return { k: 'effect', name: e.name, args: e.args, kw: e.kw, at };
-		// A value alone: only as the order's last line, its answer (the check says so elsewhere).
-		return { k: 'expr', e, at };
-	}
-
-	/** Whether `t` starts a bracketless argument: a value, not an operator. */
-	private argStarts(t: Tok | undefined) {
-		return (
-			!!t &&
-			(t.t === 'string' ||
-				t.t === 'number' ||
-				t.t === 'symbol' ||
-				t.t === 'label' ||
-				(t.t === 'punct' && t.v === '[') ||
-				(t.t === 'ident' && !['do', 'and', 'or', 'then'].includes(t.v)))
-		);
-	}
-
-	private name(what: string) {
-		const t = this.eat('ident', undefined, `expected ${what}`);
-		const v = t.v as string;
-		if (WORDS.has(v) || v.endsWith('?')) this.fail(`\`${v}\` cannot name ${what}`, t);
+	private name(v: string, what: string, at: number) {
+		if (WORDS.has(v) || v.endsWith('?')) this.fail(`\`${v}\` cannot name ${what}`, at);
 		return v;
 	}
 
-	private ifStmt(): NowStmt {
-		const at = this.pos();
-		this.eat('ident');
-		const cond = this.expr();
-		if (this.word('then')) this.i++;
-		const then = this.stmts(['elsif', 'else', 'end']);
-		let other: NowStmt[] = [];
-		if (this.word('elsif')) return { k: 'if', cond, then, else: [this.ifStmt()], at };
-		if (this.word('else')) {
-			this.i++;
-			other = this.stmts(['end']);
+	private noSaid(s: SIf) {
+		const said = s.said ?? s.elseSaid;
+		if (said) this.fail('`said:` goes in a rule, not in an order', said.at);
+	}
+
+	private stmt(s: SStmt): NowStmt {
+		const at = this.pos(s.at);
+		switch (s.k) {
+			case 'if':
+				this.noSaid(s);
+				return {
+					k: 'if',
+					cond: this.expr(s.cond),
+					then: this.stmts(s.then),
+					else: this.stmts(s.else),
+					at
+				};
+			case 'return':
+				return { k: 'return', value: this.expr(s.value), at };
+			case 'supervised': {
+				const body = this.stmts(s.body);
+				if (!body.length) this.fail('`supervised` needs something to do inside', s.at);
+				return { k: 'supervised', body, at };
+			}
+			// `for c in citas do … end`, as Ruby has it: read as `citas.each do |c| … end`.
+			case 'for':
+				return {
+					k: 'each',
+					of: this.expr(s.of),
+					param: this.name(s.param, 'the loop variable', s.paramAt),
+					body: this.stmts(s.body),
+					at
+				};
+			case 'on':
+			case 'begin':
+			case 'retry':
+				this.fail(`\`${s.k}\` is not available in an order`, s.at);
+			// eslint-disable-next-line no-fallthrough
+			case 'assign': {
+				if (s.target.k === 'var')
+					return {
+						k: 'let',
+						name: this.name(s.target.name, 'a variable', s.target.at),
+						value: this.expr(s.value),
+						at
+					};
+				if (s.target.k !== 'field')
+					this.fail('only a variable or a field (`x.reminder = …`) can be given a value', s.at);
+				const target = this.expr(s.target) as Expr & { k: 'field' };
+				return { k: 'set', target, value: this.expr(s.value), at };
+			}
+			case 'expr': {
+				const e = s.e;
+				// A name alone (`x`, `music_home`): a value.
+				if (e.k === 'call' && e.bare && !e.args.length)
+					return { k: 'expr', e: this.expr({ k: 'var', name: e.name, at: e.at }), at };
+				if (e.k === 'call' && e.name === 'puts') {
+					const a = this.args(e.args);
+					if (a.args.length !== 1 || Object.keys(a.kw).length)
+						this.fail('`puts` takes one value: `puts "…"`', e.at);
+					return { k: 'puts', value: a.args[0]!, at };
+				}
+				if (e.k === 'call') return { k: 'effect', name: e.name, ...this.args(e.args), at };
+				if (e.k === 'method' && e.name === 'each') {
+					if (!e.block)
+						this.fail('`each` needs its block: `each do |x| … end` or `each { … }`', s.at);
+					const block = this.block('each', e.block);
+					return { k: 'each', of: this.expr(e.of), param: block.param, body: block.body, at };
+				}
+				// A value alone: only as the order's last line, its answer (the check says so elsewhere).
+				return { k: 'expr', e: this.expr(e), at };
+			}
 		}
-		this.eat('ident', 'end', 'missing `end` of the `if`');
-		return { k: 'if', cond, then, else: other, at };
+	}
+
+	private args(list: SArg[]) {
+		const args: Expr[] = [];
+		const kw: Record<string, Expr> = {};
+		for (const a of list) {
+			if (a.key !== null) {
+				if (a.key in kw) this.fail(`\`${a.key}\` given twice`, a.at);
+				kw[a.key] = this.expr(a.value);
+			} else {
+				if (Object.keys(kw).length)
+					this.fail('a value without its name goes before the named ones', a.at);
+				args.push(this.expr(a.value));
+			}
+		}
+		return { args, kw };
+	}
+
+	private block(method: string, b: NonNullable<Extract<SExpr, { k: 'method' }>['block']>): Block {
+		const param = b.param === null ? 'it' : this.name(b.param, 'the block variable', b.at);
+		if (!BLOCK_VALUE.has(method)) return { param, body: this.stmts(b.body) };
+		// A block that gives a value (`select { |c| … }`): its one expression.
+		const [only, ...more] = b.body;
+		if (!only || more.length || only.k !== 'expr')
+			this.fail(`\`${method}\`’s block is one value: \`${method} { |x| … }\``, b.at);
+		const e =
+			only.e.k === 'call' && only.e.bare && !only.e.args.length
+				? ({ k: 'var', name: only.e.name, at: only.e.at } as const)
+				: only.e;
+		return { param, body: [{ k: 'expr', e: this.expr(e), at: this.pos(only.at) }] };
+	}
+
+	private expr(e: SExpr): Expr {
+		const at = this.pos(e.at);
+		switch (e.k) {
+			case 'lit':
+				if (typeof e.v === 'string' && e.dq && e.v.includes('#{'))
+					return this.interpolated(e.v, at);
+				return { k: 'lit', v: e.v, ...(e.sym ? { sym: true } : {}), at };
+			case 'list':
+				return { k: 'list', items: e.items.map((x) => this.expr(x)), at };
+			case 'hash':
+				this.fail('expected a value, found `{`', e.at);
+			// eslint-disable-next-line no-fallthrough
+			case 'var':
+				if (WORDS.has(e.name) && e.name !== 'ask' && e.name !== 'it' && e.name !== 'today')
+					this.fail(`unexpected \`${e.name}\``, e.at);
+				return { k: 'var', name: e.name, at };
+			case 'field':
+				return {
+					k: 'field',
+					of: this.expr(e.of),
+					name: e.name,
+					...(e.safe ? { safe: true as const } : {}),
+					at
+				};
+			case 'method':
+				return {
+					k: 'method',
+					of: this.expr(e.of),
+					// Ruby's other names (#743): `filter` is `select`, `detect` is `find`.
+					name: ({ filter: 'select', detect: 'find' } as Record<string, string>)[e.name] ?? e.name,
+					args: e.args ? this.args(e.args).args : [],
+					...(e.block ? { block: this.block(e.name, e.block) } : {}),
+					...(e.safe ? { safe: true as const } : {}),
+					at
+				};
+			case 'call':
+				return { k: 'call', name: e.name, ...this.args(e.args), at };
+			case 'bin':
+				return { k: 'bin', op: e.op, a: this.expr(e.a), b: this.expr(e.b), at };
+			case 'not':
+				return { k: 'not', a: this.expr(e.a), at };
+			case 'if':
+				return this.ifExpr(e);
+		}
 	}
 
 	/**
 	 * `if c then a else b end` as a value (`x = if …`, `return if …`): each branch, its value as
 	 * its last line, maybe after names given for it (`c = citas.first`); nothing done inside.
 	 */
-	private ifExpr(): Expr {
-		const at = this.pos();
-		this.i++;
-		const cond = this.expr();
-		if (this.word('then')) this.i++;
-		const then = this.branch(['elsif', 'else', 'end']);
-		// Its `elsif`: an `if` of its own, which takes the one `end`.
-		if (this.word('elsif')) return { k: 'ifx', cond, then, else: this.ifExpr(), at };
-		let other: Expr | null = null;
-		if (this.word('else')) {
-			this.i++;
-			other = this.branch(['end']);
-		}
-		this.eat('ident', 'end', 'missing `end` of the `if`');
+	private ifExpr(s: SIf): Expr {
+		this.noSaid(s);
+		const at = this.pos(s.at);
+		const cond = this.expr(s.cond);
+		const then = this.branch(s.then, s.at);
+		// Its `elsif`: an `if` of its own.
+		const other = s.elsif
+			? this.ifExpr(s.else[0] as SIf)
+			: s.hasElse
+				? this.branch(s.else, s.at)
+				: null;
 		return { k: 'ifx', cond, then, else: other, at };
 	}
-	private branch(until: string[]): Expr {
-		const t = this.tok;
-		const list = this.stmts(until);
-		const last = list.at(-1);
+
+	private branch(list: SStmt[], at: number): Expr {
+		const stmts = this.stmts(list);
+		const last = stmts.at(-1);
 		if (!last || last.k !== 'expr')
-			this.fail('each branch of an `if` that gives a value ends with its value', t);
-		const lets = list.slice(0, -1).map((x) => {
+			this.fail('each branch of an `if` that gives a value ends with its value', list[0]?.at ?? at);
+		const lets = stmts.slice(0, -1).map((x) => {
 			if (x.k !== 'let')
 				this.fail(
 					'inside an `if` that gives a value, only names and its value: to do something, an `if` on its own line',
-					t
+					list[0]!.at
 				);
 			return { name: x.name, value: x.value, at: x.at };
 		});
 		return lets.length ? { k: 'seq', lets, value: last.e, at: last.at } : last.e;
-	}
-
-	private expr(): Expr {
-		let a = this.and();
-		while (this.word('or') || (this.is('punct', '|') && this.toks[this.i + 1]?.v === '|')) {
-			const at = this.pos();
-			this.i += this.word('or') ? 1 : 2;
-			a = { k: 'bin', op: 'or', a, b: this.and(), at };
-		}
-		return a;
-	}
-	private and(): Expr {
-		let a = this.not();
-		while (this.word('and')) {
-			const at = this.pos();
-			this.i++;
-			a = { k: 'bin', op: 'and', a, b: this.not(), at };
-		}
-		return a;
-	}
-	private not(): Expr {
-		if (this.word('not')) {
-			const at = this.pos();
-			this.i++;
-			return { k: 'not', a: this.not(), at };
-		}
-		return this.compare();
-	}
-	private compare(): Expr {
-		const a = this.sum();
-		const t = this.tok;
-		if (t.t === 'punct' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) {
-			this.i++;
-			return { k: 'bin', op: t.v as BinOp, a, b: this.sum(), at: this.pos(t) };
-		}
-		return a;
-	}
-	/** `a + b - c`, before comparing; `*` and `/` before them, as in arithmetic. */
-	private sum(): Expr {
-		let a = this.product();
-		while (this.is('punct', '+') || this.is('punct', '-')) {
-			const t = this.eat('punct');
-			a = { k: 'bin', op: t.v as BinOp, a, b: this.product(), at: this.pos(t) };
-		}
-		return a;
-	}
-	private product(): Expr {
-		let a = this.postfix();
-		while (this.is('punct', '*') || this.is('punct', '/')) {
-			const t = this.eat('punct');
-			a = { k: 'bin', op: t.v as BinOp, a, b: this.postfix(), at: this.pos(t) };
-		}
-		return a;
-	}
-
-	private postfix(): Expr {
-		let e = this.primary();
-		while (this.is('punct', '.')) {
-			this.i++;
-			const t = this.eat('ident', undefined, 'expected a field or a method after `.`');
-			const name = t.v as string;
-			const at = this.pos(t);
-			const args = this.is('punct', '(') ? this.callArgs().args : null;
-			const block =
-				this.is('punct', '{') || (this.word('do') && name === 'each')
-					? this.block(name)
-					: undefined;
-			e =
-				args || block
-					? { k: 'method', of: e, name, args: args ?? [], block, at }
-					: { k: 'field', of: e, name, at };
-		}
-		return e;
-	}
-
-	private block(method: string): Block {
-		const brace = this.is('punct', '{');
-		this.i++;
-		let param = 'it';
-		if (this.is('punct', '|')) {
-			this.i++;
-			param = this.name('the block variable');
-			this.eat('punct', '|', 'expected `|` after the block variable');
-		}
-		let body: NowStmt[];
-		if (BLOCK_VALUE.has(method)) {
-			this.skipNl();
-			const at = this.pos();
-			body = [{ k: 'expr', e: this.expr(), at }];
-			this.skipNl();
-		} else body = this.stmts([brace ? '}' : 'end']);
-		this.eat(
-			brace ? 'punct' : 'ident',
-			brace ? '}' : 'end',
-			`missing \`${brace ? '}' : 'end'}\` of the block`
-		);
-		return { param, body };
-	}
-
-	private callArgs() {
-		this.eat('punct', '(');
-		const args: Expr[] = [];
-		const kw: Record<string, Expr> = {};
-		for (;;) {
-			this.skipNl();
-			if (this.is('punct', ')')) break;
-			if (this.is('label')) {
-				const l = this.eat('label').v as string;
-				if (l in kw) this.fail(`\`${l}\` given twice`);
-				kw[l] = this.expr();
-			} else {
-				if (Object.keys(kw).length)
-					this.fail('a value without its name goes before the named ones');
-				args.push(this.expr());
-			}
-			this.skipNl();
-			if (!this.is('punct', ',')) break;
-			this.i++;
-		}
-		this.eat('punct', ')', `expected \`)\`, found ${shown(this.tok)}`);
-		return { args, kw };
-	}
-
-	/** Without brackets, until the end of the line. */
-	private bareArgs() {
-		const args: Expr[] = [];
-		const kw: Record<string, Expr> = {};
-		while (!this.is('nl') && !this.is('eof') && !this.is('punct', ';') && !this.is('punct', '}')) {
-			if (this.is('label')) kw[this.eat('label').v as string] = this.expr();
-			else args.push(this.expr());
-			if (!this.is('punct', ',')) break;
-			this.i++;
-		}
-		return { args, kw };
-	}
-
-	private primary(): Expr {
-		const t = this.tok;
-		const at = this.pos(t);
-		if (t.t === 'number') {
-			this.i++;
-			return { k: 'lit', v: t.v, at };
-		}
-		if (t.t === 'symbol') {
-			this.i++;
-			return { k: 'lit', v: t.v, sym: true, at };
-		}
-		if (t.t === 'string') {
-			this.i++;
-			return t.dq && t.v.includes('#{') ? this.interpolated(t.v, at) : { k: 'lit', v: t.v, at };
-		}
-		if (this.is('punct', '[')) {
-			this.i++;
-			const items: Expr[] = [];
-			while (!this.is('punct', ']')) {
-				items.push(this.expr());
-				if (!this.is('punct', ',')) break;
-				this.i++;
-			}
-			this.eat('punct', ']', 'missing `]`');
-			return { k: 'list', items, at };
-		}
-		if (this.is('punct', '(')) {
-			this.i++;
-			const e = this.expr();
-			this.eat('punct', ')', 'missing `)`');
-			return e;
-		}
-		if (t.t === 'ident' && t.v === 'if') return this.ifExpr();
-		if (t.t === 'ident') {
-			if (t.v === 'true' || t.v === 'false') {
-				this.i++;
-				return { k: 'lit', v: t.v === 'true', at };
-			}
-			if (t.v === 'nil') {
-				this.i++;
-				return { k: 'lit', v: null, at };
-			}
-			if (WORDS.has(t.v) && t.v !== 'ask' && t.v !== 'it' && t.v !== 'today')
-				this.fail(`unexpected \`${t.v}\``);
-			this.i++;
-			if (this.is('punct', '(')) return { k: 'call', name: t.v, ...this.callArgs(), at };
-			return { k: 'var', name: t.v, at };
-		}
-		this.fail(`expected a value, found ${shown(t)}`);
 	}
 
 	/** `"Hay #{citas.count} citas"`: its text, and each `#{…}` read as a value. */
@@ -539,7 +416,8 @@ class NowParser {
 			const end = closing(rest, i + 1);
 			if (end < 0) throw new PizcaError(at.line, at.col, 'missing `}` of `#{…}`');
 			const inner = rest.slice(i + 2, end);
-			parts.push(new NowParser(lex(inner), { line: at.line - 1, col: at.col }).exprOnly());
+			const read = readExprSyntax(inner, { line: at.line - 1, col: at.col });
+			parts.push(new OrderRead(read.pos).expr(read.tree));
 			rest = rest.slice(end + 1);
 		}
 		if (rest) parts.push(rest);
@@ -577,14 +455,33 @@ function tail(list: NowStmt[]) {
 }
 
 export function readOrder(text: string): Order {
-	return new NowParser(lex(text)).order();
+	const { tree, pos } = readOrderSyntax(text);
+	return new OrderRead(pos).order(tree.keys, tree.body);
+}
+
+/**
+ * Ruby's guard (#743): `return "No hay citas" if citas.empty?` and the lines after it are an `if`
+ * whose `else` is those lines; so `return` stays the last of each branch.
+ */
+function guarded(list: SStmt[]): SStmt[] {
+	const i = list.findIndex(
+		(s, j) => s.k === 'if' && !s.hasElse && s.then.at(-1)?.k === 'return' && j < list.length - 1
+	);
+	if (i < 0) return list;
+	const s = list[i] as SIf;
+	return [...list.slice(0, i), { ...s, else: guarded(list.slice(i + 1)), hasElse: true }];
 }
 
 // ——— Checked against the manifest ———
 
 /** A value's type: a field's, a record, a list of something, or what nil is. */
 export type Type =
-	FieldType | { k: 'record'; name: string } | { k: 'list'; of: Type } | { k: 'nil' };
+	| FieldType
+	| { k: 'record'; name: string }
+	| { k: 'list'; of: Type }
+	| { k: 'nil' }
+	/** `1.hour`, `fin - inicio` (#742); `days`, made only of days (`7.days`): a day ± it is a day. */
+	| { k: 'duration'; days: boolean };
 type Typed = { t: Type; nullable: boolean };
 
 const typeName = (t: Type): string =>
@@ -594,7 +491,9 @@ const typeName = (t: Type): string =>
 			? `a list of ${typeName(t.of).replace(/^an? /, '')}s`
 			: t.k === 'nil'
 				? 'nil'
-				: typeSaid(t);
+				: t.k === 'duration'
+					? 'a duration'
+					: typeSaid(t);
 
 /** At most this many questions to the AI in an order: each, one request (a loop's, all in one). */
 export const MAX_ORDER_ASKS = 2;
@@ -627,7 +526,8 @@ export function checkOrder(order: Order, m: Manifest) {
 		}
 	};
 	// A day or a time is written as text: `c.day == "2026-12-10"`, `c.time > "09:00"`.
-	const dated = (a: Type, b: Type) => a.k === 'text' && (b.k === 'day' || b.k === 'time');
+	const dated = (a: Type, b: Type) =>
+		a.k === 'text' && (b.k === 'day' || b.k === 'time' || b.k === 'moment');
 	const same = (a: Type, b: Type) =>
 		a.k === b.k || (a.k === 'symbol' && b.k === 'symbol') || dated(a, b) || dated(b, a);
 	/** `v` fits where `want` goes (a symbol of its list, a record of its kind). */
@@ -642,14 +542,110 @@ export function checkOrder(order: Order, m: Manifest) {
 			return;
 		}
 		if (want.k === 'record' && v.t.k === 'record' && want.name === v.t.name) return;
-		if ((want.k === 'day' || want.k === 'time') && v.t.k === 'text') return;
+		if ((want.k === 'day' || want.k === 'time' || want.k === 'moment') && v.t.k === 'text') return;
 		if (want.k === 'texts' && v.t.k === 'list' && v.t.of.k === 'text') return;
 		if (want.k === 'list' && v.t.k === 'list' && same(want.of, v.t.of)) return;
 		if (want.k !== v.t.k || want.k === 'record' || want.k === 'list')
 			fail(at, `${what} is ${typeName(want as Type)}, not ${typeName(v.t)}`);
 	};
 
+	/** Each value checked, and what it is kept on it for the run (#742). */
 	const expr = (e: Expr, inBlock: boolean): Typed => {
+		const r = exprOf(e, inBlock);
+		const k = r.t.k;
+		if (k === 'day' || k === 'moment') e.ty = k;
+		if (r.t.k === 'duration') e.ty = r.t.days ? 'days' : 'duration';
+		return r;
+	};
+
+	/** A day's, a moment's, a number's or a duration's own (#742); null, none of those. */
+	const member = (e: Expr & { k: 'field' | 'method' }, of: Typed): Typed | null => {
+		const args = e.k === 'method' ? e.args.length + (e.block ? 1 : 0) : 0;
+		const own = (t: Type): Typed => {
+			if (args) fail(e.at, `\`${e.name}\` takes nothing`);
+			return { t, nullable: of.nullable };
+		};
+		// `c.day.between?(lunes, domingo)`: both ends included, of its kind.
+		if (e.name === 'between?' && ORDERED.includes(of.t.k) && of.t.k !== 'text') {
+			if (e.k !== 'method' || e.args.length !== 2 || e.block)
+				fail(e.at, '`between?` takes the two ends: `between?(a, b)`');
+			for (const a of e.args) {
+				const v = expr(a, false);
+				if (v.t.k !== 'nil' && !same(v.t, of.t))
+					fail(a.at, `\`between?\`’s ends are ${typeName(of.t)}, not ${typeName(v.t)}`);
+			}
+			return { t: { k: 'bool' }, nullable: of.nullable };
+		}
+		// Rails' `present?` and `blank?` (#743): not nil nor empty, of anything.
+		if (e.name === 'present?' || e.name === 'blank?') {
+			if (args) fail(e.at, `\`${e.name}\` takes nothing`);
+			return { t: { k: 'bool' }, nullable: false };
+		}
+		if (of.t.k === 'text') {
+			if (TEXT_METHODS.includes(e.name)) return own({ k: 'text' });
+			if (e.name === 'start_with?' || e.name === 'end_with?') {
+				if (e.k !== 'method' || e.args.length !== 1 || e.block)
+					fail(e.at, `\`${e.name}\` takes its text: \`${e.name}("…")\``);
+				fits(expr(e.args[0]!, false), { k: 'text' }, false, e.args[0]!.at, `\`${e.name}\`’s text`);
+				return { t: { k: 'bool' }, nullable: of.nullable };
+			}
+		}
+		if (of.t.k === 'number') {
+			if (NUMBER_METHODS.includes(e.name)) return own({ k: 'number' });
+			if (NUMBER_ASKS.includes(e.name)) return own({ k: 'bool' });
+			if (e.name === 'clamp') {
+				if (e.k !== 'method' || e.args.length !== 2 || e.block)
+					fail(e.at, '`clamp` takes the two ends: `clamp(0, 10)`');
+				for (const a of e.args)
+					fits(expr(a, false), { k: 'number' }, false, a.at, '`clamp`’s ends');
+				return { t: { k: 'number' }, nullable: of.nullable };
+			}
+		}
+		if (of.t.k === 'text') {
+			if (e.name === 'to_i' || e.name === 'to_f') return own({ k: 'number' });
+			if (e.name === 'split') {
+				if (e.k === 'method' && (e.args.length > 1 || e.block))
+					fail(e.at, '`split` takes what goes between: `split(",")`');
+				const sep = e.k === 'method' ? e.args[0] : undefined;
+				if (sep) fits(expr(sep, false), { k: 'text' }, false, sep.at, '`split`’s text');
+				return { t: { k: 'texts' }, nullable: of.nullable };
+			}
+			if (e.name === 'truncate') {
+				if (e.k !== 'method' || e.args.length !== 1 || e.block)
+					fail(e.at, '`truncate` takes how many letters: `truncate(80)`');
+				fits(
+					expr(e.args[0]!, false),
+					{ k: 'number' },
+					false,
+					e.args[0]!.at,
+					'`truncate`’s letters'
+				);
+				return { t: { k: 'text' }, nullable: of.nullable };
+			}
+		}
+		const d = DURATIONS[e.name];
+		if (of.t.k === 'number' && d) return own({ k: 'duration', days: d.days });
+		// `2.hours.from_now`, `3.days.ago`: from the moment the order runs.
+		if (of.t.k === 'duration' && (e.name === 'from_now' || e.name === 'ago'))
+			return own({ k: 'moment' });
+		if (of.t.k === 'day' || of.t.k === 'moment') {
+			if (NOW_ASKS.includes(e.name) || (WEEKDAY_ASKS as readonly string[]).includes(e.name))
+				return own({ k: 'bool' });
+			if (e.name === 'beginning_of_day' || e.name === 'end_of_day') return own({ k: 'moment' });
+		}
+		if (of.t.k === 'day' && (DAY_METHODS as readonly string[]).includes(e.name))
+			return own({ k: 'day' });
+		if (of.t.k === 'moment') {
+			if (e.name === 'day') return own({ k: 'day' });
+			if (e.name === 'time') return own({ k: 'time' });
+			if (e.name === 'when') return own({ k: 'text' });
+		}
+		if (of.t.k === 'duration' && (e.name === 'in_minutes' || e.name === 'in_hours'))
+			return own({ k: 'number' });
+		return null;
+	};
+
+	const exprOf = (e: Expr, inBlock: boolean): Typed => {
 		switch (e.k) {
 			case 'lit':
 				if (e.v === null) return { t: { k: 'nil' }, nullable: true };
@@ -678,6 +674,7 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'var': {
 				if (e.name === 'today') return { t: { k: 'day' }, nullable: false };
+				if (e.name === 'Time.now') return { t: { k: 'moment' }, nullable: false };
 				const v = lookup(e.name);
 				if (!v)
 					fail(
@@ -690,7 +687,14 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'field': {
 				const of = expr(e.of, inBlock);
-				if (of.t.k === 'list' || of.t.k === 'texts') return listMethod(e, of, inBlock);
+				if (
+					(of.t.k === 'list' || of.t.k === 'texts') &&
+					e.name !== 'present?' &&
+					e.name !== 'blank?'
+				)
+					return listMethod(e, of, inBlock);
+				const mine = member(e, of);
+				if (mine) return mine;
 				if (of.t.k !== 'record') fail(e.at, `${typeName(of.t)} has no \`${e.name}\``);
 				const rec = m.records[of.t.name]!;
 				const f = rec.fields[e.name];
@@ -705,7 +709,14 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'method': {
 				const of = expr(e.of, inBlock);
-				if (of.t.k === 'list' || of.t.k === 'texts') return listMethod(e, of, inBlock);
+				if (
+					(of.t.k === 'list' || of.t.k === 'texts') &&
+					e.name !== 'present?' &&
+					e.name !== 'blank?'
+				)
+					return listMethod(e, of, inBlock);
+				const mine = member(e, of);
+				if (mine) return mine;
 				if (of.t.k === 'number' && e.name === 'round') {
 					if (e.args.length > 1) fail(e.at, '`round` takes how many decimals');
 					if (e.args[0])
@@ -763,7 +774,14 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'bin': {
 				const a = expr(e.a, inBlock);
 				const b = expr(e.b, inBlock);
-				if (['+', '-', '*', '/'].includes(e.op)) return arithmetic(e, a, b);
+				if (['+', '-', '*', '/', '%'].includes(e.op)) return arithmetic(e, a, b);
+				// `x || "por defecto"` (#743): the first that is not nil (nor false), as Ruby.
+				if (e.op === 'or' && a.t.k !== 'bool' && a.t.k !== 'nil') {
+					if (b.t.k !== 'nil' && !same(a.t, b.t))
+						fail(e.at, `\`||\` gives ${typeName(a.t)} or what goes after it: not ${typeName(b.t)}`);
+					e.value = true;
+					return { t: a.t, nullable: b.nullable || b.t.k === 'nil' };
+				}
 				if (e.op === 'and' || e.op === 'or') {
 					fits(a, { k: 'bool' }, true, e.a.at, `\`${e.op}\``);
 					fits(b, { k: 'bool' }, true, e.b.at, `\`${e.op}\``);
@@ -822,15 +840,39 @@ export function checkOrder(order: Order, m: Manifest) {
 		const x = a.t.k;
 		const y = b.t.k;
 		if (x === 'number' && y === 'number') return { t: { k: 'number' }, nullable };
+		if (e.op === '%') fail(e.at, '`%` is the remainder of numbers: `n % 2`');
 		if (e.op === '+' && x === 'text' && y === 'text') return { t: { k: 'text' }, nullable };
 		if (x === 'day' && y === 'number' && (e.op === '+' || e.op === '-'))
 			return { t: { k: 'day' }, nullable };
 		if (x === 'day' && y === 'day' && e.op === '-') return { t: { k: 'number' }, nullable };
+		// Moments and durations (#742), as Rails: `x.at - 1.hour`, `fin - inicio`, `today + 9.hours`.
+		const sum = e.op === '+' || e.op === '-';
+		const dur = (t: Type) => t.k === 'duration';
+		const days = (t: Type) => t.k === 'duration' && t.days;
+		if (sum && x === 'moment' && dur(b.t)) return { t: { k: 'moment' }, nullable };
+		if (e.op === '+' && dur(a.t) && y === 'moment') return { t: { k: 'moment' }, nullable };
+		if (e.op === '-' && x === 'moment' && y === 'moment')
+			return { t: { k: 'duration', days: false }, nullable };
+		// A day ± days is a day; ± hours or minutes, a moment from its start.
+		if (sum && x === 'day' && dur(b.t))
+			return { t: days(b.t) ? { k: 'day' } : { k: 'moment' }, nullable };
+		if (sum && dur(a.t) && dur(b.t))
+			return { t: { k: 'duration', days: days(a.t) && days(b.t) }, nullable };
+		if (
+			(e.op === '*' && dur(a.t) && y === 'number') ||
+			(e.op === '*' && x === 'number' && dur(b.t))
+		)
+			return { t: { k: 'duration', days: false }, nullable };
+		if (e.op === '/' && dur(a.t) && y === 'number')
+			return { t: { k: 'duration', days: false }, nullable };
+		const timed = [x, y].some((k) => k === 'moment' || k === 'time' || k === 'duration');
 		fail(
 			e.at,
 			e.op === '+' && (x === 'text' || y === 'text')
 				? `\`${e.op}\` with texts: put them together inside one text, "#{a} #{b}"`
-				: `cannot \`${e.op}\` ${typeName(a.t)} and ${typeName(b.t)}: numbers with numbers, a day ± a number of days, a day - a day`
+				: timed
+					? `cannot \`${e.op}\` ${typeName(a.t)} and ${typeName(b.t)}: a moment ± a duration (\`1.hour\`, \`30.minutes\`), a moment - a moment, durations together; a time alone ("HH:MM") is not added to, use a moment`
+					: `cannot \`${e.op}\` ${typeName(a.t)} and ${typeName(b.t)}: numbers with numbers, a day ± a number of days, a day - a day`
 		);
 	};
 
@@ -845,7 +887,13 @@ export function checkOrder(order: Order, m: Manifest) {
 				// `count { |c| … }`: how many the block says yes for.
 				if (e.k === 'method' && e.block)
 					fits(blockValue(e, item), { k: 'bool' }, true, e.at, '`count`’s block');
-				else if (args.length) fail(e.at, '`count` takes a block: `count { |x| … }`');
+				// `count("Ana")`: how many are that one.
+				else if (args.length === 1) {
+					const w = expr(args[0]!, inBlock);
+					if (w.t.k !== 'nil' && !same(w.t, item.t))
+						fail(args[0]!.at, `\`count\` counts ${typeName(item.t)}s, not ${typeName(w.t)}`);
+				} else if (args.length)
+					fail(e.at, '`count` takes a block (`count { |x| … }`) or what to count (`count("Ana")`)');
 				return { t: { k: 'number' }, nullable: false };
 			case 'all?':
 			case 'none?':
@@ -866,6 +914,11 @@ export function checkOrder(order: Order, m: Manifest) {
 				fits(w, item.t, true, args[0]!.at, '`include?`’s value');
 				return { t: { k: 'bool' }, nullable: w.nullable };
 			}
+			case 'take':
+			case 'drop':
+				if (args.length !== 1 || (e.k === 'method' && e.block))
+					fail(e.at, `\`${e.name}\` takes how many: \`${e.name}(3)\``);
+			// falls through: as `first(3)`, a list.
 			case 'first':
 			case 'last':
 				// `first(3)`: a list of the first three; without it, the first one (or nil).
@@ -905,6 +958,18 @@ export function checkOrder(order: Order, m: Manifest) {
 							? `\`${e.name}\` of records: \`${e.name === 'sort' ? 'sort' : e.name}_by { |x| x.price }\``
 							: `\`${e.name}\` puts in order numbers, days, times or texts, not ${typeName(item.t)}`
 					);
+				// `max(3)`: the three greatest, the greatest first.
+				if (args.length && e.name !== 'sort') {
+					if (args.length > 1) fail(e.at, `\`${e.name}\` takes how many`);
+					fits(
+						expr(args[0]!, inBlock),
+						{ k: 'number' },
+						false,
+						args[0]!.at,
+						`\`${e.name}\`’s how many`
+					);
+					return of;
+				}
 				return e.name === 'sort' ? of : { t: item.t, nullable: true };
 			case 'min_by':
 			case 'max_by':
@@ -918,7 +983,26 @@ export function checkOrder(order: Order, m: Manifest) {
 				return e.name === 'sort_by' ? of : { t: item.t, nullable: true };
 			}
 			case 'reverse':
+			case 'uniq':
+			case 'compact':
+				if (args.length || (e.k === 'method' && e.block)) fail(e.at, `\`${e.name}\` takes nothing`);
 				return of;
+			case 'sample':
+				// One at random, chosen once when the order is planned.
+				if (args.length || (e.k === 'method' && e.block)) fail(e.at, '`sample` takes nothing');
+				return { t: item.t, nullable: true };
+			case 'flat_map': {
+				// Each one's list, all in one: `c.people` of each.
+				const v = blockValue(e, item);
+				if (v.t.k !== 'list' && v.t.k !== 'texts')
+					fail(e.at, `\`flat_map\`’s block gives a list, not ${typeName(v.t)}: else \`map\``);
+				return { t: v.t, nullable: false };
+			}
+			case 'size':
+			case 'length':
+				if (args.length || (e.k === 'method' && e.block))
+					fail(e.at, `\`${e.name}\` takes nothing; to count some, \`count { |x| … }\``);
+				return { t: { k: 'number' }, nullable: false };
 			case 'empty?':
 			case 'any?':
 				if (e.name === 'any?' && e.k === 'method' && e.block) {
@@ -1102,6 +1186,15 @@ export function checkOrder(order: Order, m: Manifest) {
 				case 'supervised':
 					stmts(s.body, true);
 					break;
+				case 'puts': {
+					const v = expr(s.value, false);
+					if (v.t.k === 'record' || v.t.k === 'list')
+						fail(
+							s.value.at,
+							`\`puts\` says a text or a number, not ${typeName(v.t)}: say what of it, as a text with #{…}`
+						);
+					break;
+				}
 				case 'return': {
 					if (!tail || s !== list.at(-1))
 						fail(

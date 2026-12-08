@@ -20,11 +20,11 @@ import {
 	type World
 } from '#lib/server/rule-check.ts';
 import { addDays, dayName } from 'comun/agenda.ts';
-import { hasWords } from '#lib/server/voice/learned.ts';
 import type { HourAhead } from 'comun/weather.ts';
 import {
 	expenseSaid,
 	musicSaid,
+	rulesSaid,
 	plugSaid,
 	ruleSaid,
 	sunsetSaid,
@@ -195,6 +195,7 @@ export interface Outcome {
 		| 'enchufe'
 		| 'gasto'
 		| 'musica'
+		| 'reglas'
 		| 'propone'
 		| 'decide'
 		| null;
@@ -388,6 +389,15 @@ export async function simulate({
 			said(r, minute, 'musica', `${capital(musicSaid('seguiría'))}, si sonaba. Porque ${why}.`);
 			return;
 		}
+		if ((a.then === 'pausar_reglas' || a.then === 'reanudar_reglas') && a.rules) {
+			said(
+				r,
+				minute,
+				'reglas',
+				`${capital(rulesSaid(a.rules, a.then === 'pausar_reglas', true))}. Porque ${why}.`
+			);
+			return;
+		}
 		if (a.then === 'gasto' && a.expense) {
 			said(r, minute, 'gasto', `${capital(expenseSaid(a.expense, 'propondría'))}. Porque ${why}.`);
 			return;
@@ -466,10 +476,13 @@ export async function simulate({
 				await attempt(r, start, from, because, []);
 				continue;
 			}
-			const fit =
-				kind === 'dicho'
-					? { ok: hasWords(r.spec.when.words, text), why: '' }
-					: await fits(start, r, r.spec.when.words, kind === 'cita_hecha' ? 'agenda' : kind, text);
+			const fit = await fits(
+				start,
+				r,
+				r.spec.when.words,
+				kind === 'cita_hecha' ? 'agenda' : kind,
+				text
+			);
 			if (!fit.ok) {
 				missed.set(r.id, { minute: from, why: `«${text}» no dice ${quoted(r.spec.when.words)}` });
 				continue;

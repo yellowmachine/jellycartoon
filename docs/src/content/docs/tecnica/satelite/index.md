@@ -277,7 +277,10 @@ una orden firmada. Leer el estado baja siempre. Además, como mucho 30 órdenes 
   los horarios suyos o de Seilide que solo encienden o apagan, y crea los nuevos. Lo que Seilide hace
   solo a su hora (acabar el calentón, el fin de «que no se encienda esta tarde»), las reglas y la
   voz siguen necesitando el permiso. Al configurar un enchufe, el satélite le pone también la zona
-  horaria de su `TZ`.
+  horaria de su `TZ`. Una noche «de 1:00 a 5:00 en vez de su horario» (#741) va en el plan como
+  `window`: dos horarios de ese día, con el día y el mes en el cron, que el satélite quita al
+  acabar. Solo se manda cuando la hay. Un satélite anterior rechaza el plan que la lleva, así que
+  hay que actualizarlo para usarla.
 - **Lo que guarda el satélite** (`/data/seguridad.json`): su propia clave, los aparatos y los
   permisos. La página `/alta` los lista. Desde su página, quitar un aparato solo se puede con el
   alta abierta. El propio aparato también puede irse, con «Quitar este aparato del satélite» en

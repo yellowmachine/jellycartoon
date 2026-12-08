@@ -53,7 +53,7 @@ export const KEYWORDS = new Set([
 
 /** What a value may be: its kinds, and for a word from a list, the list. */
 export interface KeyType {
-	types: readonly ('string' | 'number' | 'boolean' | 'nil' | 'strings' | 'hash')[];
+	types: readonly ('string' | 'number' | 'boolean' | 'nil' | 'strings' | 'numbers' | 'hash')[];
 	oneOf?: readonly string[];
 	/** For a hash: its own keys. */
 	keys?: Record<string, KeyType>;
@@ -120,6 +120,9 @@ export const ACT_FIELD: Partial<
 			pause: { types: ['boolean', 'nil'] }
 		}
 	},
+	// Other rules by their numbers (#741): the tree keeps how they read too.
+	pausar_reglas: { field: 'rules', keys: { ids: { types: ['numbers'] } } },
+	reanudar_reglas: { field: 'rules', keys: { ids: { types: ['numbers'] } } },
 	gasto: {
 		field: 'expense',
 		// In euros, as said: the tree keeps cents (`total`).
@@ -218,7 +221,9 @@ export const ACTION_NAMES = both<RuleAction>({
 	temporizador: 'timer',
 	enchufe: 'switch_plug',
 	gasto: 'propose_expense',
-	musica: 'music_home'
+	musica: 'music_home',
+	pausar_reglas: 'pause_rules',
+	reanudar_reglas: 'resume_rules'
 });
 
 /** A trigger's keys named otherwise in Pizca: `cycle: :ends`, `moment: :arrive`. */

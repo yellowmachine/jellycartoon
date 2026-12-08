@@ -48,6 +48,7 @@ const actOf = (a: RuleAct) => ({
 				pause: a.plug.pause === true ? 'poner' : a.plug.pause === false ? 'quitar' : 'ninguno'
 			}
 		: { plug: '', on: false, minutes: 0, pause: 'ninguno' },
+	rule_switch: { ids: a.rules?.ids ?? [] },
 	expense: a.expense
 		? { amount: a.expense.total / 100, store: a.expense.store, category: a.expense.category }
 		: { amount: 0, store: '', category: 'Otros' },

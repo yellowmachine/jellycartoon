@@ -102,4 +102,51 @@ describe('el plan de los horarios de un enchufe (#651, fase 5)', () => {
 		);
 		expect(validPlan({ ...plan, extra: 1 }, now)).toBe(false);
 	});
+
+	test('«esta noche de 1:00 a 5:00 en vez de su horario» (#741): sus dos trabajos de ese día, hasta que acaba', () => {
+		const from = Date.parse('2026-12-09T01:00:00+01:00');
+		const until = Date.parse('2026-12-09T05:00:00+01:00');
+		const window = { on: '0 0 1 9 12 *', off: '0 0 5 9 12 *' };
+		const night = { ...plan, skipFrom: from, skipUntil: until, window };
+		expect(validPlan(night, now)).toBe(true);
+		// Before it: all on; inside it, its own off (its «off» too: it is not cut short), the window's two on.
+		expect(planJobs(base, night, undefined, now).map((j) => [j.timespec, j.enable])).toEqual([
+			['0 0 7 * * 1', true],
+			['0 0 8 * * 1', true],
+			['0 0 1 9 12 *', true],
+			['0 0 5 9 12 *', true]
+		]);
+		expect(enables(planJobs(base, night, undefined, from + 1))).toEqual([false, false, true, true]);
+		// A plain skip leaves its «off».
+		const { window: _, ...skip } = night;
+		expect(enables(planJobs(base, skip, undefined, from + 1))).toEqual([false, true]);
+		// A skip said unsigned does not stop them; a pause does, and its own pause too.
+		const said = {
+			locked: false,
+			paused: false,
+			heatUntil: null,
+			skipFrom: from,
+			skipUntil: until
+		};
+		expect(enables(planJobs(base, night, said, from + 1))).toEqual([false, false, true, true]);
+		expect(enables(planJobs(base, night, { ...said, paused: true }, from + 1))).toEqual([
+			false,
+			false,
+			false,
+			false
+		]);
+		expect(enables(planJobs(base, { ...night, paused: true }, undefined, from))).toEqual([
+			false,
+			false,
+			false,
+			false
+		]);
+		// Over: gone, or they would come back in a year.
+		expect(planJobs(base, night, undefined, until)).toHaveLength(2);
+		// Only with a skip, a night at most, and crons for one day.
+		expect(validPlan({ ...plan, window }, now)).toBe(false);
+		expect(validPlan({ ...night, skipUntil: from + 2 * 86_400_000 }, now)).toBe(false);
+		expect(validPlan({ ...night, window: { ...window, on: '0 0 1 * * *' } }, now)).toBe(false);
+		expect(validPlan({ ...night, window: { ...window, extra: 1 } }, now)).toBe(false);
+	});
 });

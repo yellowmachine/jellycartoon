@@ -22,7 +22,7 @@ import { fold } from 'comun/music.ts';
  * that goes up, something the voice is asked to remember, a trip that starts or ends (theirs; the
  * house's, anyone's), every day at `time`; the weather that comes to be (looked at every half
  * hour), a dose still not marked `minutesAfter` its time, something said to the voice (phase 4:
- * «cuando diga que pongo la lavadora», by its words only), a purchase saved in Gastos (#451:
+ * «cuando diga que pongo la lavadora», by its words or its meaning), a purchase saved in Gastos (#451:
  * «si compro bebida», by what it has), a plug's appliance that starts or ends a cycle (#528:
  * «cuando acabe la lavadora», by the plug's name or kind), one day at one time (#557, an
  * errand: «mañana a las 9», once), or arriving at or leaving a place (#593: «cuando llegue a
@@ -313,8 +313,33 @@ const MAX_TIMER_MIN = 24 * 60;
 
 /** A deduction lasts at most this long. */
 const MAX_DEDUCED_DAYS = 30;
+/** Rules paused or resumed at once by one action (#741). */
+export const MAX_SWITCHED_RULES = 10;
 
-export const ACTIONS = ['avisar', 'deducir', 'temporizador', 'enchufe', 'gasto', 'musica'] as const;
+export const ACTIONS = [
+	'avisar',
+	'deducir',
+	'temporizador',
+	'enchufe',
+	'gasto',
+	'musica',
+	'pausar_reglas',
+	'reanudar_reglas'
+] as const;
+
+/** Rules paused or resumed by another (#741, phase 3b): by their numbers, said as they read. */
+export interface RuleSwitch {
+	ids: number[];
+	said: string[];
+}
+
+/** «pausaría «Si falta leche, avisa» y 1 más». */
+export function rulesSaid(rs: RuleSwitch, paused: boolean, would: boolean) {
+	const verb = paused ? (would ? 'pausaría' : 'pausará') : would ? 'reanudaría' : 'reanudará';
+	const shown = rs.said.slice(0, 2).map((s) => `«${s}»`);
+	const more = rs.said.length - shown.length;
+	return `${verb} ${shown.join(', ')}${more > 0 ? ` y ${more} más` : ''}`;
+}
 
 /**
  * What a rule that takes its person's music home does (#700): what their phone plays, if it was
@@ -328,7 +353,7 @@ export type RuleAction = (typeof ACTIONS)[number];
  * «avisaría»; `would`, as it would now, else as it will.
  */
 export function actSaid(
-	act: Pick<RuleAct, 'then' | 'deduce' | 'timer' | 'plug' | 'expense'>,
+	act: Pick<RuleAct, 'then' | 'deduce' | 'timer' | 'plug' | 'expense' | 'rules'>,
 	would: boolean
 ) {
 	if (act.then === 'deducir' && act.deduce)
@@ -339,6 +364,8 @@ export function actSaid(
 	if (act.then === 'gasto' && act.expense)
 		return expenseSaid(act.expense, would ? 'propondría' : 'propondrá');
 	if (act.then === 'musica') return musicSaid(would ? 'seguiría' : 'seguirá');
+	if ((act.then === 'pausar_reglas' || act.then === 'reanudar_reglas') && act.rules)
+		return rulesSaid(act.rules, act.then === 'pausar_reglas', would);
 	return would ? 'avisaría' : 'avisará';
 }
 
@@ -370,6 +397,8 @@ export interface RuleAct {
 	timer?: RuleTimer | null;
 	plug?: RulePlug | null;
 	expense?: RuleExpense | null;
+	/** For «pausar_reglas» and «reanudar_reglas» (#741): which. */
+	rules?: RuleSwitch | null;
 	notice: RuleNotice;
 	/**
 	 * Said out loud too, on the family's satellites, when one it is for is at home (not on a trip)
@@ -782,6 +811,8 @@ export interface TranslatedAct {
 	plug_switch?: { plug: string; on: boolean; minutes: number; pause?: string };
 	/** For «gasto»: in euros. */
 	expense?: { amount: number; store: string; category: string };
+	/** For «pausar_reglas» and «reanudar_reglas» (#741): the rules' numbers, as in the list. */
+	rule_switch?: { ids: number[] };
 	notice: { to: string; people: string[]; text: string; level: string };
 	say: boolean;
 	/** Pizca's `supervised` (#711): only with its person's yes. The JSON has none. */
@@ -851,6 +882,8 @@ interface SpecContext {
 	plugs: { id: string; name: string }[];
 	/** Its temperature sensors (#557), to look at one by its name. */
 	sensors: { id: string; name: string }[];
+	/** The rules who says it sees (#741), to pause or resume them by their numbers. */
+	rules: { id: number; said: string }[];
 	when: TriggerKind;
 	/** The answers its «pregunta» steps keep (#710): what each gets back. */
 	answers: Map<string, { returns: AskReturns; choices: string[] }>;
@@ -952,6 +985,19 @@ function actOf(t: TranslatedAct, ctx: SpecContext): Checked<RuleAct> {
 		if (!(total > 0) || total > MAX_CENTS) return { problem: 'Falta de cuánto es el gasto.' };
 		if (!store) return { problem: 'Falta en qué es el gasto.' };
 	}
+	// Other rules by their numbers (#741): only those who says it sees.
+	const switching = then === 'pausar_reglas' || then === 'reanudar_reglas';
+	const ids = switching
+		? [...new Set((t.rule_switch?.ids ?? []).map(Number).filter(Number.isInteger))]
+		: [];
+	const named = ids.map((id) => ctx.rules.find((r) => r.id === id));
+	if (switching && !ids.length) return { problem: 'Falta qué reglas pausar o reanudar.' };
+	if (switching && named.some((r) => !r))
+		return {
+			problem: `No hay ninguna regla con el número ${ids.filter((_, i) => !named[i]).join(', ')}.`
+		};
+	if (ids.length > MAX_SWITCHED_RULES)
+		return { problem: `Como mucho ${MAX_SWITCHED_RULES} reglas a la vez.` };
 	const text = (t.notice?.text ?? '').trim().slice(0, MAX_RULE);
 	if (then === 'avisar' && !text) return { problem: 'Falta qué avisar.' };
 	const to = isOneOf(['yo', 'casa', 'personas'] as const, t.notice?.to) ? t.notice.to : 'yo';
@@ -980,6 +1026,7 @@ function actOf(t: TranslatedAct, ctx: SpecContext): Checked<RuleAct> {
 					}
 				}
 			: {}),
+		...(switching ? { rules: { ids, said: named.map((r) => r!.said) } } : {}),
 		...(then === 'gasto'
 			? {
 					expense: {
@@ -998,7 +1045,11 @@ function actOf(t: TranslatedAct, ctx: SpecContext): Checked<RuleAct> {
 		},
 		// A timer rings in the whole house by itself; a plug only tells if it cannot.
 		say:
-			then === 'temporizador' || then === 'enchufe' || then === 'gasto' || then === 'musica'
+			then === 'temporizador' ||
+			then === 'enchufe' ||
+			then === 'gasto' ||
+			then === 'musica' ||
+			switching
 				? false
 				: t.say === true,
 		...(t.supervised === true ? { supervised: true } : {})
@@ -1144,12 +1195,15 @@ export function specOf(
 	{
 		plugs = [],
 		sensors = [],
+		rules = [],
 		now = null
 	}: {
 		/** The family's plugs (#557), to switch one by its name. */
 		plugs?: { id: string; name: string }[];
 		/** Its temperature sensors (#557), to look at one by its name. */
 		sensors?: { id: string; name: string }[];
+		/** The rules who says it sees (#741), to pause or resume them by their numbers. */
+		rules?: { id: number; said: string }[];
 		/** The wall's day and time: a moment already gone is not one to wait for. */
 		now?: { day: string; time: string } | null;
 	} = {}
@@ -1169,6 +1223,7 @@ export function specOf(
 		resolve,
 		plugs,
 		sensors,
+		rules,
 		when: t.when.kind,
 		answers: new Map()
 	});

@@ -62,6 +62,7 @@
 		enchufe: '🔌',
 		gasto: '💶',
 		musica: '🎵',
+		reglas: '⏸️',
 		propone: '✋',
 		decide: '🪄'
 	} as const;

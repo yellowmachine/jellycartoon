@@ -314,9 +314,7 @@ describe('what is not Pizca, said where', () => {
 		expect(why('rule do\n  on daily(time: "08:00")\n  notify("x")\n')).toBe(
 			'line 4, column 1: missing `end`'
 		);
-		expect(why(rule('  notify("x"'))).toBe(
-			'line 4, column 1: expected `,` or the end, found `end`'
-		);
+		expect(why(rule('  notify("x"'))).toBe('line 4, column 1: expected `,` or `)`, found `end`');
 		expect(why(rule('  notify("unterminated)'))).toBe('line 3, column 10: unterminated string');
 		expect(why('notify("x")')).toBe('line 1, column 1: a rule starts with `rule`, found `notify`');
 		expect(why('rule do\n  notify("x")\nend')).toBe(
@@ -415,16 +413,55 @@ test("the prompt's own examples (#711, phase 1) are Pizca, and rules", async () 
 	const { readRule } = await import('./parse.ts');
 	const prompt = PIZCA_SYSTEM('2026-12-05', '10:00', ['Ana'], 'Quien habla es Ana.', [], [], []);
 	const examples = [...prompt.matchAll(/→\n(rule[\s\S]*?\nend)/g)].map((m) => m[1]!);
-	expect(examples).toHaveLength(5);
+	expect(examples).toHaveLength(6);
 	for (const text of examples) {
 		const made = specOf(translatedOf(readRule(text)), () => null, {
 			plugs: [
 				{ id: 'p1', name: 'Lámpara salón' },
 				{ id: 'p2', name: 'Termo' }
+			],
+			rules: [
+				{ id: 12, said: 'A las 7 encenderé «Termo» 1 hora' },
+				{ id: 15, said: 'Si va a llover, te avisaré de la ropa tendida' }
 			]
 		});
 		expect(made).toHaveProperty('spec');
 	}
+});
+
+test('other rules paused or resumed (#741, 3b): by their numbers, only those seen, and back', async () => {
+	const { specOf, actsOf, actSaid } = await import('#lib/rules.ts');
+	const { translatedOf } = await import('./translated.ts');
+	const { readRule } = await import('./parse.ts');
+	const rules = [
+		{ id: 12, said: 'A las 7 encenderé «Termo» 1 hora' },
+		{ id: 15, said: 'Si va a llover, te avisaré de la ropa tendida' }
+	];
+	const text = (ids: string, action = 'pause_rules') =>
+		`rule understood: "Al volver de vacaciones…" do\n  on heard("vacaciones")\n  ${action}(ids: ${ids})\nend`;
+	const made = specOf(translatedOf(readRule(text('[12, 15]'))), () => null, { rules });
+	if ('problem' in made) throw new Error(made.problem);
+	const [act] = actsOf(made.spec);
+	expect(act).toMatchObject({
+		then: 'pausar_reglas',
+		rules: { ids: [12, 15], said: rules.map((r) => r.said) },
+		say: false
+	});
+	expect(actSaid(act!, true)).toBe(
+		'pausaría «A las 7 encenderé «Termo» 1 hora», «Si va a llover, te avisaré de la ropa tendida»'
+	);
+	// Printed and read again: the same text, `pause_rules(ids: [12, 15])`.
+	const printed = printRule(made.spec);
+	expect(printed).toContain('pause_rules(ids: [12, 15]');
+	expect(printRule({ ...made.spec, nodes: parseRule(printed).nodes })).toBe(printed);
+	expect(
+		specOf(translatedOf(readRule(text('[12]', 'resume_rules'))), () => null, { rules })
+	).toMatchObject({ spec: { nodes: [{ do: { then: 'reanudar_reglas' } }] } });
+	// One not seen, none, or not numbers: refused.
+	expect(specOf(translatedOf(readRule(text('[99]'))), () => null, { rules })).toEqual({
+		problem: 'No hay ninguna regla con el número 99.'
+	});
+	expect(() => readRule(text('["termo"]'))).toThrow();
 });
 
 test('asked of the AI (#711): what is not Pizca, asked again with where and why; at most twice', async () => {
@@ -445,7 +482,7 @@ test('asked of the AI (#711): what is not Pizca, asked again with where and why;
 	const never = await askPizca(async () => 'nada de Pizca', 'sistema', 'x');
 	expect(never).toEqual({
 		problem: 'No la he entendido bien: prueba a decirla de otra forma.',
-		why: 'line 1, column 9: unexpected character `P`',
+		why: 'line 1, column 1: a rule starts with `rule`, found `nada`',
 		attempts: 3
 	});
 });
@@ -513,7 +550,7 @@ end
 	expect(() => readBlock('x = ask("¿?", as: :yes_no)')).toThrow('cannot `ask`');
 	expect(() => readBlock('expand "otra vez"')).toThrow('cannot `expand` again');
 	expect(() => readBlock('on daily(time: "08:00")')).toThrow('`on` goes at the top');
-	expect(() => readBlock('rule do\nend')).toThrow('unknown action `rule`');
+	expect(() => readBlock('rule do\nend')).toThrow('unexpected `rule`');
 });
 
 test("an `expand`'s prompt (#711): its example is steps that read", async () => {
@@ -609,4 +646,25 @@ end
 	expect(wrong('notify("Termo encendido")', 'begin\n notify("x")\n rescue\n end')).toThrow(
 		'a `begin` cannot go inside another'
 	);
+});
+
+test('an `if` at the end of a line and `unless` in a rule (#743): the same tree as the long `if`', () => {
+	const long = parseRule(
+		'rule do\n  on daily(time: "08:00")\n  if night\n    notify("Hola")\n  end\nend'
+	);
+	expect(parseRule('rule do\n  on daily(time: "08:00")\n  notify("Hola") if night\nend')).toEqual(
+		long
+	);
+	expect(parseRule('rule do\n  on daily(time: "08:00")\n  notify "Hola" if night\nend')).toEqual(
+		long
+	);
+	const not = parseRule(
+		'rule do\n  on daily(time: "08:00")\n  if not night\n    notify("Hola")\n  end\nend'
+	);
+	expect(
+		parseRule('rule do\n  on daily(time: "08:00")\n  notify("Hola") unless night\nend')
+	).toEqual(not);
+	expect(
+		parseRule('rule do\n  on daily(time: "08:00")\n  unless night\n    notify("Hola")\n  end\nend')
+	).toEqual(not);
 });

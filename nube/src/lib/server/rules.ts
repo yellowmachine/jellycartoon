@@ -219,19 +219,21 @@ export async function saveRule(
 	});
 }
 
-/** «Pausar» or «Seguir», if they see it. */
+/** «Pausar» or «Seguir», if they see it. What it says; null if none. */
 export async function setRulePaused(
 	k: Kitchen,
 	userId: string | null,
 	id: number,
 	paused: boolean
 ) {
-	await k.run((tx) =>
+	const [row] = await k.run((tx) =>
 		tx
 			.update(rule)
 			.set({ paused, updatedAt: new Date() })
 			.where(and(eq(rule.familyId, k.familyId), eq(rule.id, id), visibleTo(userId)))
+			.returning({ understood: rule.understood })
 	);
+	return row?.understood ?? null;
 }
 
 /** Gone, if they see it. What it said; null if none. */
@@ -334,15 +336,18 @@ async function forgetOldErrands(k: Kitchen, rules: Rule[]) {
  * and the key and the voice's model to ask it with. `who`, who says the rule (null, the house).
  */
 async function pizcaContext(k: Kitchen, who: string | null) {
-	const [apiKey, settings, people, plugs, sensors, places] = await Promise.all([
+	const [apiKey, settings, people, plugs, sensors, places, seen] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
 		familyPeople(k),
 		plugsOf(k),
 		k.run((tx) => sensorsIn(tx, new Date(), false)),
 		// Theirs (#593), as OwnTracks has them: Casa and their saved places.
-		who && k.userId ? owntracksPlaceNames(k) : []
+		who && k.userId ? owntracksPlaceNames(k) : [],
+		// The rules they see (#741), to pause or resume by their numbers; a house's, the house's.
+		listRules(k, who ? (k.userId ?? null) : null)
 	]);
+	const rules = seen.map((r) => ({ id: r.id, said: r.understood }));
 	const context = [
 		localDay(),
 		localTime(),
@@ -350,9 +355,10 @@ async function pizcaContext(k: Kitchen, who: string | null) {
 		who ? `Quien habla es ${who}.` : 'Se dice en un satélite: es una regla de la casa.',
 		plugs.map((p) => `${p.name} (${PLUG_KINDS[p.kind].label.toLowerCase()})`),
 		sensors.map((s) => (s.home && sensors.length > 1 ? `${s.name} (el de casa)` : s.name)),
-		places
+		places,
+		rules.map((r) => `${r.id}: «${r.said}»`)
 	] as const;
-	return { apiKey, settings, people, plugs, sensors, context };
+	return { apiKey, settings, people, plugs, sensors, rules, context };
 }
 
 export async function translateRule(
@@ -362,7 +368,7 @@ export async function translateRule(
 ): Promise<{ spec: RuleSpec; understood: string } | { problem: string }> {
 	const text = said.trim().slice(0, MAX_RULE);
 	if (!text) return { problem: 'Falta la regla.' };
-	const { apiKey, settings, people, plugs, sensors, context } = await pizcaContext(k, who);
+	const { apiKey, settings, people, plugs, sensors, rules, context } = await pizcaContext(k, who);
 	if (!apiKey)
 		return { problem: 'Sin la clave de OpenRouter de la familia no sé entender reglas.' };
 	const accounts = people.filter((p) => p.userId);
@@ -400,7 +406,7 @@ export async function translateRule(
 			const p = accounts.find((a) => sameName(a.name, name));
 			return p ? { userId: p.userId!, name: p.name } : null;
 		},
-		{ plugs, sensors, now: { day: localDay(), time: localTime() } }
+		{ plugs, sensors, rules, now: { day: localDay(), time: localTime() } }
 	);
 	if ('problem' in made) return made;
 	// Sunset where the family lives (#666): without it, no time to wait for.
@@ -436,6 +442,7 @@ export async function translateCost(k: Kitchen, chars = 150) {
 		'',
 		[],
 		[],
+		[],
 		[]
 	);
 	return guessCost(settings.model, system.length + chars, 350);
@@ -462,8 +469,13 @@ const WHAT: Record<Fitted, string> = {
 	agenda: 'Cita de la Agenda',
 	nevera: 'En la nevera',
 	recuerdo: 'Lo que se pide recordar',
-	compra: 'Línea de un ticket de compra, con su tipo entre paréntesis'
+	compra: 'Línea de un ticket de compra, con su tipo entre paréntesis',
+	// The house's Ollama keeps 40 letters of it: what it means, in DICHO_ONLY below.
+	dicho: 'Lo que le acaban de decir a la voz'
 };
+/** Said to the voice: what has happened, not what is talked about («cuando vuelva» is not «ya he vuelto»). */
+const DICHO_ONLY =
+	'\nSolo si cuenta que ya pasa o ha pasado lo que espera la regla; no si solo habla de ello o lo pide para más adelante.';
 /** The house's Ollama not answering either: not asked again for a while (the clock looks every minute). */
 const HOUSE_AGAIN_MS = 10 * 60_000;
 const houseQuiet = new Map<string, number>();
@@ -483,7 +495,7 @@ const MATCH_SCHEMA = {
 	properties: { encaja: { type: 'boolean' }, porque: { type: 'string' } }
 };
 const matchPrompt = (r: Rule, kind: Fitted, text: string) =>
-	`Regla: «${r.said}».\n${WHAT[kind]}: «${text}».\n¿Es lo que espera la regla?`;
+	`Regla: «${r.said}».\n${WHAT[kind]}: «${text}».\n¿Es lo que espera la regla?${kind === 'dicho' ? DICHO_ONLY : ''}`;
 
 /**
  * By its meaning, what its words did not find: kept in `matches` from before, or asked now and
@@ -860,7 +872,7 @@ async function expandInRule(
 	const who = r.userId
 		? ((await familyPeople(k)).find((p) => p.userId === r.userId)?.name ?? null)
 		: null;
-	const { apiKey, settings, people, plugs, sensors, context } = await pizcaContext(k, who);
+	const { apiKey, settings, people, plugs, sensors, rules, context } = await pizcaContext(k, who);
 	if (!apiKey)
 		return { problem: 'sin la clave de OpenRouter de la familia la IA no puede decidir' };
 	const today = localDay();
@@ -910,7 +922,7 @@ async function expandInRule(
 				const p = accounts.find((a) => sameName(a.name, name));
 				return p ? { userId: p.userId!, name: p.name } : null;
 			},
-			{ plugs, sensors }
+			{ plugs, sensors, rules: rules.filter((x) => x.id !== r.id) }
 		);
 		if ('problem' in made) {
 			console.warn('[reglas] Lo que decide la IA no vale', { id: r.id, why: made.problem });
@@ -1157,6 +1169,24 @@ async function doStep(
 	}
 	if (act.then === 'musica') {
 		if (r.userId) musicHome(k, r, r.userId, why);
+		return null;
+	}
+	// Other rules paused or resumed (#741, a mode): those its person sees, never itself.
+	if ((act.then === 'pausar_reglas' || act.then === 'reanudar_reglas') && act.rules) {
+		const paused = act.then === 'pausar_reglas';
+		const switched: string[] = [];
+		for (const id of act.rules.ids)
+			if (id !== r.id) {
+				const said = await setRulePaused(k, r.userId, id, paused);
+				if (said) switched.push(said);
+			}
+		console.info(
+			`[reglas] «${r.understood}»: ${paused ? 'pausa' : 'reanuda'} ${switched.length}: ${why}`,
+			{
+				id: r.id,
+				rules: act.rules.ids
+			}
+		);
 		return null;
 	}
 	const { notice } = act;
@@ -1515,7 +1545,8 @@ async function missedMoment(k: Kitchen, r: Rule) {
  * Something happened that rules may wait for: a post-it or something on the list (`nevera`, for
  * every rule), something remembered or deduced (`recuerdo`: a person's, only for their rules; the
  * house's, for all), something said to the voice (`dicho`: by a person, for their rules and the
- * house's; on a satellite, the house's; by its words only, as it is every order), a purchase
+ * house's; on a satellite, the house's; by its words, else by its meaning, «ya he vuelto» for
+ * «cuando vuelva del viaje»), a purchase
  * (`compra`, #451: `onPurchase`), a plug's cycle that starts or ends (`enchufe`, #528: `onPlug`),
  * a person arriving at or leaving a place (`lugar`, #593: `onPlace`), an event marked as done
  * (`cita_hecha`, #600: `onDone`).
@@ -1542,10 +1573,7 @@ export async function onEvent(
 	const w = worldNow(k.familyId);
 	for (const r of rules) {
 		const rk = await kitchenFor(k.familyId, r.userId);
-		const fit =
-			kind === 'dicho'
-				? { ok: hasWords(r.spec.when.words, text), why: '' }
-				: await fits(w, r, r.spec.when.words, kind, text);
+		const fit = await fits(w, r, r.spec.when.words, kind, text);
 		if (!fit.ok) continue;
 		const because =
 			kind === 'nevera'

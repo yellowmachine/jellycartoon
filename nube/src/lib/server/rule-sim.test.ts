@@ -6,6 +6,7 @@ import { RULE_TEMPLATES } from '#lib/rule-templates.ts';
 import type { RuleSpec } from '#lib/rules.ts';
 import {
 	boughtWhy,
+	fits,
 	fittingAll,
 	itemsSaid,
 	minutesOf,
@@ -966,6 +967,35 @@ describe('y si…', () => {
 		);
 		expect(o!.does).toBeNull();
 		expect(o!.said).toBe('No avisaría: «pan, leche» no tiene «bebida».');
+	});
+});
+
+describe('something said, by its meaning', () => {
+	const back = ruleOf({ when: when({ kind: 'dicho', words: ['vuelto', 'viaje'] }) });
+
+	test('«ya estoy en casa» for «cuando vuelva del viaje»: asked, as the others', async () => {
+		const asked: string[] = [];
+		const w: World = {
+			...worldAt(minutesOf(DAY, '10:00'), []),
+			meaning: async (_r, kind, text) => {
+				asked.push(`${kind}:${text}`);
+				return { ok: text.includes('casa'), why: 'ha vuelto' };
+			}
+		};
+		expect(await fits(w, back, back.spec.when.words, 'dicho', 'ya estoy en casa')).toEqual({
+			ok: true,
+			why: ', que encaja con «vuelto» y «viaje» (ha vuelto)'
+		});
+		expect((await fits(w, back, back.spec.when.words, 'dicho', '¿qué hora es?')).ok).toBe(false);
+		expect(asked).toEqual(['dicho:ya estoy en casa', 'dicho:¿qué hora es?']);
+	});
+
+	test('by its words, nothing asked; not known, words only', async () => {
+		const w = worldAt(minutesOf(DAY, '10:00'), []);
+		expect((await fits(w, back, back.spec.when.words, 'dicho', 'ya he vuelto del viaje')).ok).toBe(
+			true
+		);
+		expect((await fits(w, back, back.spec.when.words, 'dicho', 'ya estoy en casa')).ok).toBe(false);
 	});
 });
 

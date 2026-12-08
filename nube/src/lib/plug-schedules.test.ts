@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	shiftMoment,
+	windowFor,
 	checkSchedule,
 	daysText,
 	jobsFor,
@@ -113,5 +115,70 @@ describe('skipping them (#557)', () => {
 			time: '10:00'
 		});
 		expect(nextStart([], { day: '2026-11-20', time: '17:00' })).toBeNull();
+	});
+});
+
+describe('one exception in their place (#741)', () => {
+	// Weekdays from 4:00 to 7:00; Monday 8 December 2026 at 22:00.
+	const termo = [{ days: [1, 2, 3, 4, 5], start: '04:00', end: '07:00' }];
+	const now = { day: '2026-12-08', time: '22:00' };
+	test('«esta noche una hora antes»: its next run moved, the skip the same', () => {
+		expect(windowFor(termo, { start_by: -60 }, now)).toEqual({
+			from: { day: '2026-12-09', time: '03:00' },
+			to: { day: '2026-12-09', time: '07:00' },
+			skipFrom: { day: '2026-12-09', time: '03:00' }
+		});
+	});
+	test('«una hora más tarde»: the skip from its run, or it would switch it on at 4:00', () => {
+		expect(windowFor(termo, { start_by: 60, end_by: 60 }, now)).toEqual({
+			from: { day: '2026-12-09', time: '05:00' },
+			to: { day: '2026-12-09', time: '08:00' },
+			skipFrom: { day: '2026-12-09', time: '04:00' }
+		});
+	});
+	test('from one time to another: tonight’s 1:00 said at 22:00 is tomorrow’s', () => {
+		expect(windowFor(termo, { from: '01:00', to: '05:00' }, now)).toMatchObject({
+			from: { day: '2026-12-09', time: '01:00' },
+			to: { day: '2026-12-09', time: '05:00' }
+		});
+		expect(windowFor(termo, { from: '23:00', to: '02:00' }, now)).toMatchObject({
+			from: { day: '2026-12-08', time: '23:00' },
+			to: { day: '2026-12-09', time: '02:00' }
+		});
+	});
+	test('moments as they are (#742): `p.next_at - 1.hour` to `p.next_end_at`', () => {
+		expect(windowFor(termo, { from: '2026-12-09 03:00', to: '2026-12-09 07:00' }, now)).toEqual({
+			from: { day: '2026-12-09', time: '03:00' },
+			to: { day: '2026-12-09', time: '07:00' },
+			skipFrom: { day: '2026-12-09', time: '03:00' }
+		});
+		expect(windowFor(termo, { from: '2026-12-09 05:00', to: '07:30' }, now)).toEqual({
+			from: { day: '2026-12-09', time: '05:00' },
+			to: { day: '2026-12-09', time: '07:30' },
+			skipFrom: { day: '2026-12-09', time: '04:00' }
+		});
+		expect(windowFor(termo, { from: '2026-12-08 21:00', to: '23:00' }, now)).toEqual({
+			problem: 'esa hora ya ha pasado'
+		});
+	});
+	test('across midnight, on a given day, and what is refused', () => {
+		const late = [{ days: [6], start: '00:30', end: '02:00' }];
+		expect(windowFor(late, { day: '2026-12-12', start_by: -60 }, now)).toMatchObject({
+			from: { day: '2026-12-11', time: '23:30' }
+		});
+		expect(windowFor(termo, { day: '2026-12-13', start_by: -60 }, now)).toEqual({
+			problem: 'ese día sus horarios no lo encienden'
+		});
+		expect(windowFor(termo, {}, now)).toHaveProperty('problem');
+		expect(windowFor(termo, { from: '01:00', to: '05:00', start_by: -60 }, now)).toHaveProperty(
+			'problem'
+		);
+		expect(windowFor(termo, { start_by: -60, end_by: 24 * 60 }, now)).toEqual({
+			problem: 'como mucho una noche (24 horas)'
+		});
+		expect(shiftMoment({ day: '2026-12-31', time: '23:30' }, 45)).toEqual({
+			day: '2027-01-01',
+			time: '00:15'
+		});
 	});
 });
