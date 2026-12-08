@@ -9,7 +9,8 @@ import { PizcaError, where, type Pos } from './error.ts';
  * and checkOrder (now.ts). A text that is not Pizca is a `PizcaError` saying where and what.
  */
 
-export type BinOp = '==' | '!=' | '<' | '>' | '<=' | '>=' | 'and' | 'or' | '+' | '-' | '*' | '/';
+export type BinOp =
+	'==' | '!=' | '<' | '>' | '<=' | '>=' | 'and' | 'or' | '+' | '-' | '*' | '/' | '%';
 
 /** An argument: `key: value` (`at`, its key) or a value alone (`at`, the value). */
 export interface SArg {

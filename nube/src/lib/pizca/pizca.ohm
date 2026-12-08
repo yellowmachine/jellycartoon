@@ -194,7 +194,7 @@ Pizca {
   orOp = or_ | "||"
   compareOp = "==" | "!=" | "<=" | ">=" | "<" | ">"
   sumOp = "+" | "-"
-  productOp = "*" | "/"
+  productOp = "*" | "/" | "%"
 
   keyword = rule_ | now_ | on_ | if_ | elsif_ | else_ | end_ | do_ | then_ | not_ | and_ | or_
           | supervised_ | return_ | true_ | false_ | nil_ | for_ | in_ | begin_ | rescue_ | retry_

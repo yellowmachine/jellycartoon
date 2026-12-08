@@ -110,6 +110,8 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 	const effects: PlannedEffect[] = [];
 	/** What the order comes to (`return`), with where it came from: for whoever runs it. */
 	let returned: T | null = null;
+	/** What `puts` said (#743), each a line of the answer. */
+	const lines: T[] = [];
 	/** The order's reads, through one queue: nested blocks never ask more at once. */
 	const reading = limiter(READS_AT_ONCE);
 	const lookup = (name: string, ctx: Ctx) => {
@@ -237,6 +239,27 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 					if (lo!.v === null || hi!.v === null) return T0(null, o);
 					return T0(compare(of.v, lo!.v) >= 0 && compare(of.v, hi!.v) <= 0, o);
 				}
+				// With what they take (#743): `clamp(0, 10)`, `split(",")`, `truncate(80)`.
+				if (e.k === 'method' && typeof of.v === 'number' && e.name === 'clamp') {
+					const [lo, hi] = await Promise.all(e.args.map((x) => value(x, ctx)));
+					return T0(Math.min(Number(hi!.v), Math.max(Number(lo!.v), of.v)), of.o | lo!.o | hi!.o);
+				}
+				if (typeof of.v === 'string' && e.name === 'split') {
+					const sep = e.k === 'method' && e.args[0] ? await value(e.args[0], ctx) : null;
+					const parts =
+						sep && sep.v !== null && sep.v !== ''
+							? of.v.split(String(sep.v))
+							: of.v.trim().split(/\s+/);
+					return T0(parts.map((p) => p.trim()).filter(Boolean), of.o | (sep?.o ?? 0));
+				}
+				if (e.k === 'method' && typeof of.v === 'string' && e.name === 'truncate') {
+					const n = await value(e.args[0]!, ctx);
+					const most = Math.max(1, Math.floor(Number(n.v) || 0));
+					return T0(
+						of.v.length <= most ? of.v : `${of.v.slice(0, most - 1).trimEnd()}…`,
+						of.o | n.o
+					);
+				}
 				const own = ownOf(e.name, e.of.ty, of.v, now);
 				if (own !== undefined) return T0(own, of.o);
 				if (e.name === 'round' && e.k === 'method') {
@@ -325,7 +348,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				const a = await value(e.a, ctx);
 				const b = await value(e.b, ctx);
 				if ((a as unknown) === ASKING || (b as unknown) === ASKING) return ASKING as unknown as T;
-				if (['+', '-', '*', '/'].includes(e.op)) {
+				if (['+', '-', '*', '/', '%'].includes(e.op)) {
 					// Moments and durations (#742): what the check found them to be.
 					const kinds = [e.a.ty, e.b.ty];
 					if (kinds.some((k) => k === 'moment' || k === 'duration' || k === 'days'))
@@ -432,9 +455,18 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		const o = a.o | b.o;
 		if (a.v === null || b.v === null) return T0(null, o);
 		if (typeof a.v === 'number' && typeof b.v === 'number') {
-			if (op === '/' && b.v === 0) return T0(null, o);
+			if ((op === '/' || op === '%') && b.v === 0) return T0(null, o);
 			return T0(
-				op === '+' ? a.v + b.v : op === '-' ? a.v - b.v : op === '*' ? a.v * b.v : a.v / b.v,
+				op === '+'
+					? a.v + b.v
+					: op === '-'
+						? a.v - b.v
+						: op === '*'
+							? a.v * b.v
+							: op === '%'
+								? // As Ruby: the sign of what divides.
+									((a.v % b.v) + b.v) % b.v
+								: a.v / b.v,
 				o
 			);
 		}
@@ -456,6 +488,11 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				if (e.k === 'method' && e.block) {
 					const got = await eachValue(e, of, ctx);
 					return T0(got.filter((x) => x.v === true).length, joined(got));
+				}
+				if (e.k === 'method' && e.args[0]) {
+					const w = await value(e.args[0], ctx);
+					const key = (v: Val) => (isRec(v) ? `r:${v.record}:${v.id}` : JSON.stringify(v));
+					return T0(of.v.filter((v) => key(v) === key(w.v)).length, of.o | w.o);
 				}
 				return T0(of.v.length, of.o);
 			case 'first':
@@ -481,8 +518,14 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			case 'min':
 			case 'max': {
 				const known = of.v.filter((v) => v !== null);
-				if (!known.length) return T0(null, of.o);
 				const sorted = [...known].sort(compare);
+				// `max(3)`: the three greatest, the greatest first.
+				if (e.k === 'method' && e.args[0]) {
+					const n = await value(e.args[0], ctx);
+					const many = Math.max(0, Math.floor(Number(n.v) || 0));
+					return T0((e.name === 'min' ? sorted : sorted.reverse()).slice(0, many), of.o | n.o);
+				}
+				if (!known.length) return T0(null, of.o);
 				return T0((e.name === 'min' ? sorted[0] : sorted.at(-1))!, of.o);
 			}
 			case 'sort':
@@ -495,6 +538,26 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			case 'size':
 			case 'length':
 				return T0(of.v.length, of.o);
+			case 'compact':
+				return T0(
+					of.v.filter((v) => v !== null),
+					of.o
+				);
+			case 'take':
+			case 'drop': {
+				const n = await value((e as Expr & { k: 'method' }).args[0]!, ctx);
+				const many = Math.max(0, Math.floor(Number(n.v) || 0));
+				return T0(e.name === 'take' ? of.v.slice(0, many) : of.v.slice(many), of.o | n.o);
+			}
+			case 'sample':
+				return T0(of.v.length ? of.v[Math.floor(Math.random() * of.v.length)]! : null, of.o);
+			case 'flat_map': {
+				const got = await eachValue(e as Expr & { k: 'method' }, of, ctx);
+				return T0(
+					got.flatMap((x) => (Array.isArray(x.v) ? x.v : [])),
+					joined(got)
+				);
+			}
 			case 'uniq': {
 				// Records by which one; the rest by their value.
 				const seen = new Set<string>();
@@ -688,6 +751,20 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				case 'supervised':
 					await run(s.body, env, true, loop, pc);
 					break;
+				case 'puts': {
+					const got = await value(s.value, at());
+					// As Ruby: nil is an empty line; here, none.
+					if (got.v !== null)
+						lines.push(
+							T0(
+								s.value.ty === 'duration' || s.value.ty === 'days'
+									? durationText(Number(got.v))
+									: asText(got.v),
+								got.o | pc
+							)
+						);
+					break;
+				}
 				case 'return': {
 					// Within a last `if`'s branch: which one, chosen by its condition, comes along.
 					const got = await value(s.value, at());
@@ -701,7 +778,19 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 	};
 	await run(order.body, null, false, 0, 0);
 	// Set inside `run`, which TypeScript does not follow.
-	return { effects: merged(effects), value: returned as T | null };
+	// What `puts` said, and the answer after it if there is one: all of it the answer.
+	const last = returned as T | null;
+	if (lines.length) {
+		const all = last && last.v !== null ? [...lines, T0(asText(last.v), last.o)] : lines;
+		return {
+			effects: merged(effects),
+			value: T0(
+				all.map((x) => String(x.v)).join('\n'),
+				all.reduce((o, x) => o | x.o, 0)
+			)
+		};
+	}
+	return { effects: merged(effects), value: last };
 }
 
 /** At most `n` at once; the rest wait their turn, each going in as another comes out. */
@@ -894,8 +983,24 @@ function ownOf(name: string, kind: Kind | undefined, v: Val, now: string): Val |
 		if (name === 'time') return v.slice(11, 16);
 		if (name === 'when') return whenOf(v, today);
 	}
+	// A number's own (#743).
+	if (kind === undefined && typeof v === 'number') {
+		if (name === 'abs') return Math.abs(v);
+		if (name === 'floor') return Math.floor(v);
+		if (name === 'ceil') return Math.ceil(v);
+		if (name === 'even?') return Number.isInteger(v) && v % 2 === 0;
+		if (name === 'odd?') return Number.isInteger(v) && Math.abs(v % 2) === 1;
+		if (name === 'zero?') return v === 0;
+		if (name === 'positive?') return v > 0;
+		if (name === 'negative?') return v < 0;
+	}
 	// A text's own (#743).
 	if (kind === undefined && typeof v === 'string') {
+		// As Ruby: the number it starts with, else 0 («12,5 €» is 12.5, as written here).
+		if (name === 'to_i' || name === 'to_f') {
+			const n = Number.parseFloat(v.trim().replace(',', '.'));
+			return Number.isFinite(n) ? (name === 'to_i' ? Math.trunc(n) : n) : 0;
+		}
 		if (name === 'upcase') return v.toLocaleUpperCase('es');
 		if (name === 'downcase') return v.toLocaleLowerCase('es');
 		if (name === 'capitalize')

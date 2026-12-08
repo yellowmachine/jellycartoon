@@ -992,3 +992,43 @@ test('Ruby as the AI writes it (#743): if/unless at the end, unless, ?:, &., ||,
 	expect(fails('return events(days: 7).size(2)')).toContain('`size` takes nothing');
 	expect(fails('return "x".start_with?')).toContain('takes its text');
 });
+
+test('more of Ruby’s core (#743, group A): puts, compact, flat_map, take, drop, count(x), max(n), sample, numbers, texts, %', async () => {
+	const answer = async (body: string) => (await runOrder(order(body), M, host().h)).value?.v;
+	// `puts`: each a line of the answer; the last line after it, too.
+	expect(
+		await answer(
+			'citas = events(days: 7)\nputs "Tienes #{citas.count} citas"\nputs "La primera: #{citas.first.title}" if citas.any?'
+		)
+	).toBe('Tienes 6 citas\nLa primera: Dentista');
+	expect(await answer('puts "Hola"\n"adiós"')).toBe('Hola\nadiós');
+	expect(await answer('puts 2.hours')).toBe('2 h');
+	// Lists.
+	expect(
+		await answer('e = events(days: 7)\nreturn e.count - e.map { |c| c.time }.compact.count')
+	).toBe(1);
+	expect(await answer('return [[1, 2], [3]].flat_map { |x| x }.sum')).toBe(6);
+	expect(await answer('return [1, 2, 3, 4].take(2).sum + [1, 2, 3, 4].drop(3).sum')).toBe(7);
+	expect(await answer('return ["a", "b", "a"].count("a")')).toBe(2);
+	expect(await answer('return [5, 1, 9, 7].max(2).join(", ")')).toBe('9, 7');
+	expect(await answer('return [5, 1, 9, 7].min(2).join(", ")')).toBe('1, 5');
+	expect(await answer('return [4, 4].sample')).toBe(4);
+	expect(await answer('return [1, 2, 3].filter { |n| n > 1 }.count')).toBe(2);
+	expect(await answer('return [1, 2, 3].detect { |n| n > 1 }')).toBe(2);
+	expect(await answer('return [1, 2, 3].map { |n| n * 2 }.join(", ")')).toBe('2, 4, 6');
+	// Numbers.
+	expect(await answer('return (0 - 3).abs + 2.5.floor + 2.1.ceil')).toBe(8);
+	expect(await answer('return 15.clamp(0, 10)')).toBe(10);
+	expect(await answer('return 7 % 3')).toBe(1);
+	expect(await answer('return 4.even? and 3.odd? and 0.zero? and 2.positive?')).toBe(true);
+	// Texts.
+	expect(await answer('return "pan, leche ,huevos".split(",").join("|")')).toBe('pan|leche|huevos');
+	expect(await answer('return "12,5 €".to_f + "3".to_i')).toBe(15.5);
+	expect(await answer('return "una frase bastante larga".truncate(10)')).toBe('una frase…');
+	// What is not: said so.
+	expect(fails('puts events(days: 7)')).toContain('`puts` says a text or a number');
+	expect(fails('return [1].take')).toContain('`take` takes how many');
+	expect(fails('return 3.clamp(1)')).toContain('`clamp` takes the two ends');
+	expect(fails('return "a" % 2')).toContain('`%` is the remainder');
+	expect(fails('return [1].flat_map { |x| x }')).toContain('gives a list');
+});

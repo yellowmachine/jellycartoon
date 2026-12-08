@@ -62,6 +62,8 @@ export type NowStmt =
 	 * written or said, a notice): once, at its end. Not an effect: it does nothing by itself.
 	 */
 	| { k: 'return'; value: Expr; at: Pos }
+	/** `puts "…"` (#743): a line more of the answer, as a Ruby script's output; it tells no one else. */
+	| { k: 'puts'; value: Expr; at: Pos }
 	/** A block's value (`select { |c| … }`): its one expression. */
 	| { k: 'expr'; e: Expr; at: Pos };
 
@@ -98,7 +100,12 @@ const LIST_METHODS = new Set([
 	'reverse',
 	'size',
 	'length',
-	'uniq'
+	'uniq',
+	'compact',
+	'flat_map',
+	'take',
+	'drop',
+	'sample'
 ]);
 const BLOCK_VALUE = new Set([
 	'map',
@@ -147,6 +154,9 @@ export const WEEKDAY_ASKS = [
 	'friday?',
 	'saturday?'
 ] as const;
+/** A number's own (#743): another number, or yes or no. */
+const NUMBER_METHODS = ['abs', 'floor', 'ceil'];
+const NUMBER_ASKS = ['even?', 'odd?', 'zero?', 'positive?', 'negative?'];
 /** A text's own (#743), another text. */
 const TEXT_METHODS = ['upcase', 'downcase', 'capitalize', 'strip'];
 /** Asked of a day or a moment against now (#742): `c.at.past?`, `c.day.today?`. */
@@ -268,6 +278,12 @@ class OrderRead {
 				// A name alone (`x`, `music_home`): a value.
 				if (e.k === 'call' && e.bare && !e.args.length)
 					return { k: 'expr', e: this.expr({ k: 'var', name: e.name, at: e.at }), at };
+				if (e.k === 'call' && e.name === 'puts') {
+					const a = this.args(e.args);
+					if (a.args.length !== 1 || Object.keys(a.kw).length)
+						this.fail('`puts` takes one value: `puts "…"`', e.at);
+					return { k: 'puts', value: a.args[0]!, at };
+				}
 				if (e.k === 'call') return { k: 'effect', name: e.name, ...this.args(e.args), at };
 				if (e.k === 'method' && e.name === 'each') {
 					if (!e.block)
@@ -339,7 +355,8 @@ class OrderRead {
 				return {
 					k: 'method',
 					of: this.expr(e.of),
-					name: e.name,
+					// Ruby's other names (#743): `filter` is `select`, `detect` is `find`.
+					name: ({ filter: 'select', detect: 'find' } as Record<string, string>)[e.name] ?? e.name,
 					args: e.args ? this.args(e.args).args : [],
 					...(e.block ? { block: this.block(e.name, e.block) } : {}),
 					...(e.safe ? { safe: true as const } : {}),
@@ -573,6 +590,39 @@ export function checkOrder(order: Order, m: Manifest) {
 				return { t: { k: 'bool' }, nullable: of.nullable };
 			}
 		}
+		if (of.t.k === 'number') {
+			if (NUMBER_METHODS.includes(e.name)) return own({ k: 'number' });
+			if (NUMBER_ASKS.includes(e.name)) return own({ k: 'bool' });
+			if (e.name === 'clamp') {
+				if (e.k !== 'method' || e.args.length !== 2 || e.block)
+					fail(e.at, '`clamp` takes the two ends: `clamp(0, 10)`');
+				for (const a of e.args)
+					fits(expr(a, false), { k: 'number' }, false, a.at, '`clamp`’s ends');
+				return { t: { k: 'number' }, nullable: of.nullable };
+			}
+		}
+		if (of.t.k === 'text') {
+			if (e.name === 'to_i' || e.name === 'to_f') return own({ k: 'number' });
+			if (e.name === 'split') {
+				if (e.k === 'method' && (e.args.length > 1 || e.block))
+					fail(e.at, '`split` takes what goes between: `split(",")`');
+				const sep = e.k === 'method' ? e.args[0] : undefined;
+				if (sep) fits(expr(sep, false), { k: 'text' }, false, sep.at, '`split`’s text');
+				return { t: { k: 'texts' }, nullable: of.nullable };
+			}
+			if (e.name === 'truncate') {
+				if (e.k !== 'method' || e.args.length !== 1 || e.block)
+					fail(e.at, '`truncate` takes how many letters: `truncate(80)`');
+				fits(
+					expr(e.args[0]!, false),
+					{ k: 'number' },
+					false,
+					e.args[0]!.at,
+					'`truncate`’s letters'
+				);
+				return { t: { k: 'text' }, nullable: of.nullable };
+			}
+		}
 		const d = DURATIONS[e.name];
 		if (of.t.k === 'number' && d) return own({ k: 'duration', days: d.days });
 		// `2.hours.from_now`, `3.days.ago`: from the moment the order runs.
@@ -724,7 +774,7 @@ export function checkOrder(order: Order, m: Manifest) {
 			case 'bin': {
 				const a = expr(e.a, inBlock);
 				const b = expr(e.b, inBlock);
-				if (['+', '-', '*', '/'].includes(e.op)) return arithmetic(e, a, b);
+				if (['+', '-', '*', '/', '%'].includes(e.op)) return arithmetic(e, a, b);
 				// `x || "por defecto"` (#743): the first that is not nil (nor false), as Ruby.
 				if (e.op === 'or' && a.t.k !== 'bool' && a.t.k !== 'nil') {
 					if (b.t.k !== 'nil' && !same(a.t, b.t))
@@ -790,6 +840,7 @@ export function checkOrder(order: Order, m: Manifest) {
 		const x = a.t.k;
 		const y = b.t.k;
 		if (x === 'number' && y === 'number') return { t: { k: 'number' }, nullable };
+		if (e.op === '%') fail(e.at, '`%` is the remainder of numbers: `n % 2`');
 		if (e.op === '+' && x === 'text' && y === 'text') return { t: { k: 'text' }, nullable };
 		if (x === 'day' && y === 'number' && (e.op === '+' || e.op === '-'))
 			return { t: { k: 'day' }, nullable };
@@ -836,7 +887,13 @@ export function checkOrder(order: Order, m: Manifest) {
 				// `count { |c| … }`: how many the block says yes for.
 				if (e.k === 'method' && e.block)
 					fits(blockValue(e, item), { k: 'bool' }, true, e.at, '`count`’s block');
-				else if (args.length) fail(e.at, '`count` takes a block: `count { |x| … }`');
+				// `count("Ana")`: how many are that one.
+				else if (args.length === 1) {
+					const w = expr(args[0]!, inBlock);
+					if (w.t.k !== 'nil' && !same(w.t, item.t))
+						fail(args[0]!.at, `\`count\` counts ${typeName(item.t)}s, not ${typeName(w.t)}`);
+				} else if (args.length)
+					fail(e.at, '`count` takes a block (`count { |x| … }`) or what to count (`count("Ana")`)');
 				return { t: { k: 'number' }, nullable: false };
 			case 'all?':
 			case 'none?':
@@ -857,6 +914,11 @@ export function checkOrder(order: Order, m: Manifest) {
 				fits(w, item.t, true, args[0]!.at, '`include?`’s value');
 				return { t: { k: 'bool' }, nullable: w.nullable };
 			}
+			case 'take':
+			case 'drop':
+				if (args.length !== 1 || (e.k === 'method' && e.block))
+					fail(e.at, `\`${e.name}\` takes how many: \`${e.name}(3)\``);
+			// falls through: as `first(3)`, a list.
 			case 'first':
 			case 'last':
 				// `first(3)`: a list of the first three; without it, the first one (or nil).
@@ -896,6 +958,18 @@ export function checkOrder(order: Order, m: Manifest) {
 							? `\`${e.name}\` of records: \`${e.name === 'sort' ? 'sort' : e.name}_by { |x| x.price }\``
 							: `\`${e.name}\` puts in order numbers, days, times or texts, not ${typeName(item.t)}`
 					);
+				// `max(3)`: the three greatest, the greatest first.
+				if (args.length && e.name !== 'sort') {
+					if (args.length > 1) fail(e.at, `\`${e.name}\` takes how many`);
+					fits(
+						expr(args[0]!, inBlock),
+						{ k: 'number' },
+						false,
+						args[0]!.at,
+						`\`${e.name}\`’s how many`
+					);
+					return of;
+				}
 				return e.name === 'sort' ? of : { t: item.t, nullable: true };
 			case 'min_by':
 			case 'max_by':
@@ -910,7 +984,20 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'reverse':
 			case 'uniq':
+			case 'compact':
+				if (args.length || (e.k === 'method' && e.block)) fail(e.at, `\`${e.name}\` takes nothing`);
 				return of;
+			case 'sample':
+				// One at random, chosen once when the order is planned.
+				if (args.length || (e.k === 'method' && e.block)) fail(e.at, '`sample` takes nothing');
+				return { t: item.t, nullable: true };
+			case 'flat_map': {
+				// Each one's list, all in one: `c.people` of each.
+				const v = blockValue(e, item);
+				if (v.t.k !== 'list' && v.t.k !== 'texts')
+					fail(e.at, `\`flat_map\`’s block gives a list, not ${typeName(v.t)}: else \`map\``);
+				return { t: v.t, nullable: false };
+			}
 			case 'size':
 			case 'length':
 				if (args.length || (e.k === 'method' && e.block))
@@ -1099,6 +1186,15 @@ export function checkOrder(order: Order, m: Manifest) {
 				case 'supervised':
 					stmts(s.body, true);
 					break;
+				case 'puts': {
+					const v = expr(s.value, false);
+					if (v.t.k === 'record' || v.t.k === 'list')
+						fail(
+							s.value.at,
+							`\`puts\` says a text or a number, not ${typeName(v.t)}: say what of it, as a text with #{…}`
+						);
+					break;
+				}
 				case 'return': {
 					if (!tail || s !== list.at(-1))
 						fail(

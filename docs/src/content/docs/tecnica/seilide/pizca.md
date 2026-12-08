@@ -305,7 +305,7 @@ Pizca {
   orOp = or_ | "||"
   compareOp = "==" | "!=" | "<=" | ">=" | "<" | ">"
   sumOp = "+" | "-"
-  productOp = "*" | "/"
+  productOp = "*" | "/" | "%"
 
   keyword = rule_ | now_ | on_ | if_ | elsif_ | else_ | end_ | do_ | then_ | not_ | and_ | or_
           | supervised_ | return_ | true_ | false_ | nil_ | for_ | in_ | begin_ | rescue_ | retry_
@@ -340,7 +340,7 @@ Pizca {
 ### Prioridad de los operadores
 
 De menos a más prioridad: el ternario `? :`, `or`/`||`, `and`, `not`, comparación (`==`, `!=`, `<`, `>`, `<=`, `>=`;
-no se encadenan), `+`/`-`, `*`/`/`, y por último el acceso con punto (`.campo`, `.metodo(…)` y los
+no se encadenan), `+`/`-`, `*`/`/`/`%`, y por último el acceso con punto (`.campo`, `.metodo(…)` y los
 bloques). Una regla solo usa `and`, `not` y la comparación de una respuesta (`dias > 3`,
 `tipo == "trabajo"`). `or` y la aritmética son de las órdenes.
 
@@ -411,7 +411,14 @@ cuando, y es mejor leerlo que pedir otro intento:
 - (#743, solo órdenes) `&.` (nil da nil), `x || "por defecto"` (el primero que no es nil ni
   `false`, como en Ruby: entre dos `true`/`false` sigue siendo el `or` de siempre), `present?` y
   `blank?` de cualquier valor, `size` y `length` como `count`, `uniq`, y en los textos `upcase`,
-  `downcase`, `capitalize`, `strip`, `start_with?` y `end_with?`.
+  `downcase`, `capitalize`, `strip`, `start_with?` y `end_with?`;
+- (#743, grupo A, solo órdenes) `puts "…"`: cada uno es una línea más de la respuesta, como la
+  salida de un script, y la última línea (si es un valor) va detrás; no avisa a nadie (eso es
+  `notify`). En listas, `compact`, `flat_map`, `take(n)`, `drop(n)`, `count(x)`, `max(n)` y
+  `min(n)` (los n mayores o menores), `sample` (una al azar, elegida al planear), y `filter` y
+  `detect` como `select` y `find`. En números, `abs`, `floor`, `ceil`, `clamp(a, b)`, `even?`,
+  `odd?`, `zero?`, `positive?`, `negative?` y el resto `%` (con el signo del divisor, como Ruby).
+  En textos, `split(",")` (sin nada, por espacios), `to_i` y `to_f` («12,5 €» da 12.5; sin número, 0) y `truncate(n)` de Rails (acaba en «…»).
 
 ## Los mensajes de error
 
