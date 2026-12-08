@@ -509,31 +509,44 @@ async function windowPlanned(
 	};
 }
 
-/** One effect done: what came of it, in words. */
-async function apply(k: Kitchen, userId: string | null, e: SavedEffect) {
+/**
+ * One effect done: what came of it, in words; `done`, what was done, `not`, what could not be
+ * (said apart, never after «Hecho», as the voice did on 2026-12-08 with two events without time).
+ */
+async function apply(
+	k: Kitchen,
+	userId: string | null,
+	e: SavedEffect
+): Promise<{ done?: string; not?: string }> {
 	if (e.effect === 'plug_window') {
 		const t = e.targets[0]!;
 		const [from, until, skipFrom] = [e.args.from, e.args.until, e.args.skipFrom].map(
 			(v) => new Date(String(v))
 		);
 		if (from!.getTime() <= Date.now())
-			return `${t.label}: esa hora ya ha pasado, no lo he cambiado`;
+			return { not: `${t.label}: esa hora ya ha pasado, no lo he cambiado` };
 		const done = await setSkipIn(k, t.id, skipFrom!, until!, from!);
-		if (done.gone) return `${t.label} ya no está en Enchufes`;
-		if (done.locked) return `${t.label} tiene el candado puesto: no lo he cambiado`;
-		if (done.long) return `${t.label}: como mucho una noche, no lo he cambiado`;
+		if (done.gone) return { not: `${t.label} ya no está en Enchufes` };
+		if (done.locked) return { not: `${t.label} tiene el candado puesto: no lo he cambiado` };
+		if (done.long) return { not: `${t.label}: como mucho una noche, no lo he cambiado` };
 		if (done.full)
-			return `${t.label} tiene todos sus horarios ocupados: no cabe, no lo he cambiado`;
-		return effectSaid(e);
+			return { not: `${t.label} tiene todos sus horarios ocupados: no cabe, no lo he cambiado` };
+		return { done: effectSaid(e) };
 	}
 	if (e.effect === 'remind') {
 		const remind = REMIND[e.args.value as (typeof REMINDERS)[number]] ?? null;
+		const set: SavedEffect['targets'] = [];
 		const missed: string[] = [];
 		for (const t of e.targets)
-			if (!(await setEventRemind(k, Number(t.id), remind))) missed.push(t.label);
-		return missed.length
-			? `${effectSaid(e)}, salvo en ${missed.map((m) => `«${m}»`).join(', ')} (ya no está${remind === 'hora' ? ', o no tiene hora' : ''})`
-			: effectSaid(e);
+			if (await setEventRemind(k, Number(t.id), remind)) set.push(t);
+			else missed.push(`«${t.label}»`);
+		const why = `${missed.length === 1 ? 'ya no está' : 'ya no están'}${remind === 'hora' ? (missed.length === 1 ? ' o no tiene hora' : ' o no tienen hora') : ''}`;
+		return {
+			done: set.length ? effectSaid({ ...e, targets: set }) : undefined,
+			not: missed.length
+				? `${set.length ? 'En' : 'No he puesto ningún aviso: en'} ${missed.join(', ')}, no, porque ${why}`
+				: undefined
+		};
 	}
 	const to = e.args.to === 'home' || !userId ? await familyAccounts(k) : [userId];
 	await tell(k.familyId, to, {
@@ -544,7 +557,7 @@ async function apply(k: Kitchen, userId: string | null, e: SavedEffect) {
 		url: '/buzon',
 		ttl: 6 * 3600
 	});
-	return null;
+	return { done: effectSaid(e) };
 }
 
 /** An offered order waits this long for its yes. */
@@ -569,6 +582,8 @@ export interface PlannedOrder {
 	read: string[];
 	/** The sources that did not answer, and why: «Opiniones de Steam no contestó: …». */
 	failed: string[];
+	/** What was left out of what was asked, and why: «Dentista» no tiene hora: … */
+	skipped: string[];
 }
 
 /** Why it could not; with what it got to write and read, to see it (Preguntar's «Miré»). */
@@ -704,8 +719,14 @@ export async function planOrder(
 		}
 		throw error;
 	}
+	const effects = plan.effects;
+	// What was left out for lacking what its effect needs (the manifest's `needs`), said.
+	const skipped = plan.left.map(({ targets, need }) => {
+		const i = targets.length === 1 ? 0 : 1;
+		return `${targets.map((t) => `«${labelOf(t)}»`).join(', ')} ${need.lacking[i]}${need.instead ? `: ${need.instead[i]}` : ''}`;
+	});
 	// A plug's exception (#741), worked out now: its card shows it as it will be.
-	for (const e of plan.effects) if (e.effect === 'plug_window') e.supervised = true;
+	for (const e of effects) if (e.effect === 'plug_window') e.supervised = true;
 	const resolved = async (list: SavedEffect[]) => {
 		const out: SavedEffect[] = [];
 		for (const e of list) {
@@ -715,7 +736,7 @@ export async function planOrder(
 		}
 		return out;
 	};
-	const offered = await resolved(plan.effects.filter((e) => e.supervised).map(saved));
+	const offered = await resolved(effects.filter((e) => e.supervised).map(saved));
 	if ('problem' in offered)
 		return { code: codeOf(code), read: readSaid(reads, sources).read, problem: offered.problem };
 	const asked = sources.filter((d) => reads.has(d.name));
@@ -732,16 +753,20 @@ export async function planOrder(
 			plan.value && answerSaid(plan.value.v)
 				? { text: answerSaid(plan.value.v), private: (plan.value.o & FROM.private) !== 0 }
 				: null,
-		alone: plan.effects.filter((e) => !e.supervised).map(saved),
+		alone: effects.filter((e) => !e.supervised).map(saved),
 		offered,
-		...readSaid(reads, sources)
+		...readSaid(reads, sources),
+		skipped
 	};
 }
 
 /** Effects done, in order: what came of each, in words. */
 export async function applyEffects(k: Kitchen, userId: string | null, effects: SavedEffect[]) {
 	const said: string[] = [];
-	for (const e of effects) said.push((await apply(k, userId, e)) ?? effectSaid(e));
+	for (const e of effects) {
+		const r = await apply(k, userId, e);
+		said.push(...[r.done, r.not].filter((x) => x !== undefined));
+	}
 	return said;
 }
 
@@ -759,9 +784,13 @@ export async function doOrder(
 	if ('problem' in planned) return planned;
 	const { alone, offered } = planned;
 	const done: string[] = [];
+	const not: string[] = [];
 	// Its notices after what they tell of: first what is done alone.
-	for (const e of alone.filter((e) => e.effect !== 'notify'))
-		done.push((await apply(k, userId, e))!);
+	for (const e of alone.filter((e) => e.effect !== 'notify')) {
+		const r = await apply(k, userId, e);
+		if (r.done) done.push(r.done);
+		if (r.not) not.push(r.not);
+	}
 	if (offered.length) {
 		const to = userId ? [userId] : await familyAccounts(k);
 		const until = new Date(Date.now() + ORDER_MS);
@@ -797,8 +826,15 @@ export async function doOrder(
 					`Te lo he dejado en el Buzón para que digas que sí: ${offered.map(effectSaid).join('; ')}.`
 				]
 			: []),
+		...not.map((n) => `${n}.`),
+		...planned.skipped.map((n) => `${n}.`),
 		...planned.failed.map((f) => `${f}.`),
-		...(!done.length && !offered.length && !told.length && !planned.failed.length
+		...(!done.length &&
+		!offered.length &&
+		!told.length &&
+		!not.length &&
+		!planned.skipped.length &&
+		!planned.failed.length
 			? ['No había nada que hacer.']
 			: [])
 	];
@@ -806,6 +842,8 @@ export async function doOrder(
 		said,
 		understood: planned.understood,
 		done,
+		not,
+		skipped: planned.skipped,
 		offered: offered.length
 	});
 	return { said: parts.join(' ') };

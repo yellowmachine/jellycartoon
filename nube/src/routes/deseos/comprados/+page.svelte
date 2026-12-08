@@ -218,13 +218,17 @@
 						>
 					</form>
 				{/if}
-				{#if data.people.some((p) => p.id === w.personId && p.writes)}
+				{#if w.bought.mine && w.direct}
+					<!-- A purchase never wished has no list to go back to: undone, it is gone. What was
+					     wished stays here, the house's memory (who gave what): only «Deshacer» above. -->
 					<ConfirmForm
 						action="?/delete"
 						fields={{ id: w.id }}
-						label="Quitar"
-						question="¿Quitar de la lista?"
-						yes="Sí, quitar"
+						label="Deshacer"
+						question={w.bought.expenseId
+							? '¿Deshacer esta compra? Se borra; el gasto sigue en Dinero'
+							: '¿Deshacer esta compra? Se borra'}
+						yes="Sí, deshacer"
 						class="text-zinc-400 hover:underline"
 					/>
 				{/if}

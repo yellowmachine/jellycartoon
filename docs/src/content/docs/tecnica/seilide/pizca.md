@@ -458,6 +458,11 @@ página, los árboles y los mensajes.
   cada lista van como símbolos (`:rain`, `:monday`) y se traducen con `VALUE_NAMES`.
 - **Nombres de las órdenes** (`checkOrder`). Las colecciones, los registros, los campos y los
   efectos los pone el manifiesto del anfitrión. Pizca no conoce otros.
+- **Lo que necesita un efecto** (`needs` en el manifiesto, `NeedDecl`). Un campo que sus registros
+  deben tener, quizá solo con ciertos argumentos: `remind` con `:hour_before` necesita `time`.
+  `manifestSaid` se lo dice a la IA junto al efecto, y `runOrder` aparta los registros que no lo
+  tienen antes de planear el efecto y los devuelve en `left`, para que el anfitrión los diga con
+  `lacking` e `instead` (««Análisis, lunes 21» no tiene hora: puedo avisar el día antes…»).
 - **Límites.** El texto tiene como mucho 20 000 caracteres, `retry` va de 1 a `MAX_RETRY` y su
   `wait` hasta `MAX_RETRY_WAIT_S` (`rules.ts`). Una orden hace como mucho `MAX_ORDER_ASKS`
   preguntas a la IA.

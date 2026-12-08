@@ -761,6 +761,18 @@ describe('its tracking', () => {
 			bought: { mine: true, on: day, tracking: { carrier: 'Correos' } }
 		});
 		expect(await unbuyWish(ana, 'ana', id!)).toBe(false);
+		// Undone, it is gone: never wished, no list to go back to.
+		expect(await deleteWish(ana, 'ana', false, id!)).toBe(true);
+		expect(await seen(ana, 'ana')).toEqual([]);
+	});
+
+	test('one bought that was wished stays (who gave what): «Deshacer», never deleted', async () => {
+		await addWish(ana, 'ana', false, people.Ana!, product('Bufanda'), null);
+		const [w] = (await listWishes(ana, 'ana', false)).wishes;
+		expect(await buyWish(ana, 'ana', false, w!.id, day)).toBe(true);
+		expect(await deleteWish(ana, 'ana', false, w!.id)).toBe(false);
+		expect(await unbuyWish(ana, 'ana', w!.id)).toBe(true);
+		expect(await deleteWish(ana, 'ana', false, w!.id)).toBe(true);
 	});
 });
 

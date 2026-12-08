@@ -18,7 +18,7 @@ import { likeOf, plain, plainText } from '#lib/server/expenses/plain.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import type { Tool } from '#lib/server/openrouter.ts';
 import { FetchError, fetchPublic } from '#lib/server/public-fetch.ts';
-import { countryName, trackingLabel } from '#lib/tracking.ts';
+import { countryName, trackingLabel, trackingNumberOf } from '#lib/tracking.ts';
 import { addDays } from 'comun/agenda.ts';
 import { today } from '#lib/server/fridge.ts';
 import { clean, findOfType, readPage } from '#lib/server/recipes/schema-org.ts';
@@ -361,7 +361,8 @@ export interface WishView {
 		name: string;
 		on: string;
 		expenseId: number | null;
-		tracking: { url: string; carrier: string } | null;
+		/** `number`: in its address, to copy when it is opened (some pages lose it). */
+		tracking: { url: string; carrier: string; number: string | null } | null;
 		/** When the shop said it comes. */
 		expected: string | null;
 		/** Where it was sent from: an ISO code, «DE». */
@@ -485,7 +486,11 @@ export async function listWishes(
 							on: w.boughtOn,
 							expenseId: w.expenseId,
 							tracking: w.trackingUrl
-								? { url: w.trackingUrl, carrier: trackingLabel(w.trackingUrl) }
+								? {
+										url: w.trackingUrl,
+										carrier: trackingLabel(w.trackingUrl),
+										number: trackingNumberOf(w.trackingUrl)
+									}
 								: null,
 							expected: w.expectedOn,
 							origin: w.originCountry,
@@ -771,7 +776,20 @@ export async function setWishPriority(
 export async function deleteWish(k: Kitchen, userId: string, kid: boolean, id: number) {
 	const personId = await wishPerson(k, id);
 	if (personId === null || !(await writesIn(k, userId, kid, personId))) return false;
-	await k.run((tx) => tx.delete(wish).where(eq(wish.id, id)));
+	// One bought stays, the house's memory (who gave what; «Deshacer» puts it back on the list):
+	// only a purchase never wished (always in one's own list) is gone, undone by who bought it.
+	const gone = await k.run((tx) =>
+		tx
+			.delete(wish)
+			.where(
+				and(
+					eq(wish.id, id),
+					or(isNull(wish.boughtOn), and(eq(wish.direct, true), eq(wish.boughtBy, userId)))
+				)
+			)
+			.returning({ id: wish.id })
+	);
+	if (!gone.length) return false;
 	changed(k.familyId);
 	return true;
 }

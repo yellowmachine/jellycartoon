@@ -5,6 +5,7 @@ import {
 	flagOf,
 	originOfTracking,
 	trackingFrom,
+	trackingNumberOf,
 	trackingLabel
 } from './tracking.ts';
 
@@ -57,4 +58,25 @@ test('where it was sent from: a postal number’s last letters, pasted or in its
 	expect(originOfTracking(null)).toBeNull();
 	expect(countryName('DE')).toBe('Alemania');
 	expect(flagOf('de')).toBe('🇩🇪');
+});
+
+test('the number in a tracking page, to copy: in the query or after #, by its usual names', () => {
+	expect(
+		trackingNumberOf('https://mydhl.express.dhl/us/en/tracking.html#/results?id=6346166794')
+	).toBe('6346166794');
+	expect(trackingNumberOf('https://t.17track.net/es#nums=LX123456789CN,RR1')).toBe('LX123456789CN');
+	expect(trackingNumberOf(trackingFrom('1Z999AA10123456784')!)).toBe('1Z999AA10123456784');
+	expect(
+		trackingNumberOf(
+			'https://www.correos.es/es/es/herramientas/localizador/envios/detalle?tracking-number=PQ4F6P0700000140128001Q'
+		)
+	).toBe('PQ4F6P0700000140128001Q');
+	expect(
+		trackingNumberOf('https://www.seur.com/livetracking/?segOnlineIdentificador=x&id=12345678')
+	).toBe('12345678');
+	// Without one, or what does not look like one (no digit, too short): none.
+	expect(trackingNumberOf('https://track.amazon.es/tracking/ABC')).toBeNull();
+	expect(trackingNumberOf('https://tienda.com/pedido?id=abcdefgh')).toBeNull();
+	expect(trackingNumberOf('https://tienda.com/pedido?id=12')).toBeNull();
+	expect(trackingNumberOf('no es un enlace')).toBeNull();
 });

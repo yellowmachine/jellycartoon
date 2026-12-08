@@ -1,4 +1,4 @@
-import { MAX_ALONE, type Manifest } from './manifest.ts';
+import { MAX_ALONE, needsWith, type Manifest, type NeedDecl } from './manifest.ts';
 import {
 	DURATIONS,
 	WEEKDAY_ASKS,
@@ -41,6 +41,17 @@ export interface Host {
 	today?(): string;
 	/** The family's moment now (#742), «YYYY-MM-DD HH:MM», for `Time.now`; without it, the process's. */
 	now?(): string;
+}
+
+/**
+ * Records an effect was left without, for lacking what it needs (`NeedDecl`): said by the host
+ * with the need's words, never tried.
+ */
+export interface LeftOut {
+	effect: string;
+	args: Record<string, unknown>;
+	need: NeedDecl;
+	targets: Rec[];
 }
 
 export interface PlannedEffect {
@@ -108,6 +119,7 @@ export const READS_AT_ONCE = 4;
 
 export async function runOrder(order: Order, m: Manifest, host: Host) {
 	const effects: PlannedEffect[] = [];
+	const left: LeftOut[] = [];
 	/** What the order comes to (`return`), with where it came from: for whoever runs it. */
 	let returned: T | null = null;
 	/** What `puts` said (#743), each a line of the answer. */
@@ -670,7 +682,22 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		pc: number
 	) => {
 		const d = m.effects[name]!;
-		const recs = targets ? (Array.isArray(targets.v) ? targets.v : [targets.v]).filter(isRec) : [];
+		let recs = targets ? (Array.isArray(targets.v) ? targets.v : [targets.v]).filter(isRec) : [];
+		// Those without what it needs: out of it, to be said.
+		const values = Object.fromEntries(Object.entries(args).map(([k, a]) => [k, a.v]));
+		for (const need of needsWith(d, values)) {
+			const lacking = recs.filter((r) => r.fields[need.field] == null);
+			if (!lacking.length) continue;
+			// A loop's, one by one: together, each once.
+			let same = left.find(
+				(l) =>
+					l.effect === name && l.need === need && JSON.stringify(l.args) === JSON.stringify(values)
+			);
+			if (!same) left.push((same = { effect: name, args: values, need, targets: [] }));
+			for (const r of lacking)
+				if (!same.targets.some((t) => t.record === r.record && t.id === r.id)) same.targets.push(r);
+			recs = recs.filter((r) => !lacking.includes(r));
+		}
 		// On none (an empty list): nothing to do.
 		if (d.target && !recs.length) return;
 		let unsure = d.target?.delicate ? (pc | (targets?.o ?? 0)) & UNSURE : 0;
@@ -784,13 +811,14 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		const all = last && last.v !== null ? [...lines, T0(asText(last.v), last.o)] : lines;
 		return {
 			effects: merged(effects),
+			left,
 			value: T0(
 				all.map((x) => String(x.v)).join('\n'),
 				all.reduce((o, x) => o | x.o, 0)
 			)
 		};
 	}
-	return { effects: merged(effects), value: last };
+	return { effects: merged(effects), left, value: last };
 }
 
 /** At most `n` at once; the rest wait their turn, each going in as another comes out. */

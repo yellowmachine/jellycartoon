@@ -340,7 +340,8 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 				alone: [],
 				offered: [],
 				read: ['Agenda', 'ProtonDB (2 consultas)'],
-				failed: []
+				failed: [],
+				skipped: []
 			};
 		if (said.includes('opiniones'))
 			return {
@@ -350,7 +351,8 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 				alone: [{ effect: 'notify', targets: [], args: { text: 'Opiniones: ' } }],
 				offered: [],
 				read: ['Deseos', 'Opiniones de Steam (no contestó)'],
-				failed: ['Opiniones de Steam no contestó: Lleva a otro sitio: login.steampowered.com']
+				failed: ['Opiniones de Steam no contestó: Lleva a otro sitio: login.steampowered.com'],
+				skipped: []
 			};
 		if (said.includes('raro'))
 			return { problem: 'No lo he entendido bien', code: 'now do x end', read: ['Deseos'] };
@@ -361,7 +363,8 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 			alone: [remindEffect],
 			offered: [],
 			read: ['Agenda'],
-			failed: []
+			failed: [],
+			skipped: []
 		};
 	},
 	applyEffects: async (_k: Kitchen, _u: string, effects: unknown[]) => {

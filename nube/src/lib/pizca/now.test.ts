@@ -49,7 +49,14 @@ const M: Manifest = {
 					about: 'when'
 				}
 			},
-			autonomous: true
+			autonomous: true,
+			needs: [
+				{
+					when: { value: 'hour_before' },
+					field: 'time',
+					lacking: ['no tiene hora', 'no tienen hora']
+				}
+			]
 		}
 	}
 };
@@ -1031,4 +1038,75 @@ test('more of Ruby’s core (#743, group A): puts, compact, flat_map, take, drop
 	expect(fails('return 3.clamp(1)')).toContain('`clamp` takes the two ends');
 	expect(fails('return "a" % 2')).toContain('`%` is the remainder');
 	expect(fails('return [1].flat_map { |x| x }')).toContain('gives a list');
+});
+
+test('what an effect needs (2026-12-08): those without it left out of it and kept to be said', async () => {
+	const { h } = host();
+	const need = M.effects.remind!.needs![0]!;
+	// An hour before: the birthday, without time, out; only those with one in it.
+	const all = await runOrder(order('remind(events(), value: :hour_before)'), M, h);
+	expect(all.effects).toEqual([
+		{
+			effect: 'remind',
+			targets: EVENTS.filter((e) => e.id !== '3'),
+			args: { value: 'hour_before' },
+			supervised: true
+		}
+	]);
+	expect(all.left).toEqual([
+		{ effect: 'remind', args: { value: 'hour_before' }, need, targets: [EVENTS[2]] }
+	]);
+	// None with it: no effect, only said.
+	const none = await runOrder(
+		order('remind(events(words: ["Cumpleaños"]), value: :hour_before)'),
+		M,
+		h
+	);
+	expect(none.effects).toEqual([]);
+	expect(none.left[0]!.targets).toEqual([EVENTS[2]]);
+	// In a loop, one by one: together.
+	const loop = await runOrder(order('events().each { it.reminder = :hour_before }'), M, h);
+	expect(loop.left).toEqual(all.left);
+	expect(loop.effects[0]!.targets).toEqual(all.effects[0]!.targets);
+	// The day before needs no time.
+	const day = await runOrder(
+		order('remind(events(words: ["Cumpleaños"]), value: :day_before)'),
+		M,
+		h
+	);
+	expect(day.left).toEqual([]);
+	expect(day.effects[0]!.targets).toEqual([EVENTS[2]]);
+});
+
+test('the prompt’s medical example: an hour before only on those with a time, the rest said', async () => {
+	const { SEILIDE_MANIFEST, PIZCA_NOW_SYSTEM } = await import('#lib/pizca-seilide.ts');
+	const { manifestSaid } = await import('./manifest.ts');
+	const prompt = PIZCA_NOW_SYSTEM('2026-12-08', '22:00', ['Ana'], '');
+	const code = prompt.slice(prompt.indexOf('now understood: "Pondré un aviso'));
+	const o = readOrder(code.slice(0, code.indexOf('\nend') + 4));
+	checkOrder(o, SEILIDE_MANIFEST);
+	const cita = (id: string, title: string, time: string | null) => ({
+		record: 'event',
+		id,
+		fields: {
+			title,
+			day: '2026-12-21',
+			time,
+			at: time ? `2026-12-21 ${time}` : null,
+			when: `el lunes 21${time ? `, a las ${time}` : ''}`,
+			people: [],
+			repeats: false,
+			reminder: 'none'
+		}
+	});
+	const [dentista, analisis] = [cita('1', 'Dentista', '09:30'), cita('2', 'Análisis', null)];
+	const plan = await runOrder(o, SEILIDE_MANIFEST, {
+		read: async () => [dentista, analisis],
+		askMany: async (qs) => qs.map(() => true)
+	});
+	expect(plan.effects).toMatchObject([{ effect: 'remind', targets: [dentista] }]);
+	expect(plan.left).toEqual([]);
+	expect(String(plan.value!.v)).toContain('Sin hora, sin aviso de una hora antes: Análisis');
+	// The need, told to the AI with the effect.
+	expect(manifestSaid(SEILIDE_MANIFEST)).toContain('Needs with value: :hour_before');
 });

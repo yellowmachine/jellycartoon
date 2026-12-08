@@ -85,6 +85,49 @@ export function trackingFrom(text: string | null | undefined) {
 	return /^[0-9A-Z]{8,40}$/.test(number) && /\d/.test(number) ? numberPage(number) : null;
 }
 
+/** The names carriers give the number in their pages' addresses, lower-cased. */
+const NUMBER_KEYS = new Set([
+	'id',
+	'tracking',
+	'trackingid',
+	'tracking-id',
+	'tracking_id',
+	'trackingnumber',
+	'tracking-number',
+	'tracking_number',
+	'tracknum',
+	'tracknumbers',
+	'trknbr',
+	'awb',
+	'nums',
+	'parcel',
+	'parcelnumber',
+	'shipmentnumber',
+	'numero'
+]);
+
+/**
+ * The tracking number in a carrier's page address, to copy when the page is opened: some lose it
+ * on the way (DHL on a phone redirects to its search box, dropping `#/results?id=…`, 2026-12-08)
+ * and it is pasted there. Looked for by its usual names, in the query and after `#` (DHL's, 17TRACK's
+ * `#nums=`); the first of a list. Null if there is none that looks like one.
+ */
+export function trackingNumberOf(address: string) {
+	const url = urlOf(address);
+	if (!url) return null;
+	const hash = url.hash.slice(1);
+	for (const params of [
+		url.searchParams,
+		new URLSearchParams(hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : hash)
+	])
+		for (const [key, value] of params) {
+			if (!NUMBER_KEYS.has(key.toLowerCase())) continue;
+			const number = (value.split(',')[0] ?? '').replace(/\s/g, '').toUpperCase();
+			if (/^[0-9A-Z-]{6,40}$/.test(number) && /\d/.test(number)) return number;
+		}
+	return null;
+}
+
 /** Countries said in Spanish: «DE» → «Alemania». */
 const REGIONS = new Intl.DisplayNames(['es'], { type: 'region', fallback: 'code' });
 

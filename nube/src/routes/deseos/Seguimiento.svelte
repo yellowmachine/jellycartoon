@@ -14,6 +14,24 @@ who bought it, pasting one and «Ha llegado». Its forms go to the page's own ac
 	let { w, ids = [] }: { w: WishView; ids?: number[] } = $props();
 	/** Its tracking being pasted. */
 	let pasting = $state(false);
+	/** Its number just copied: said a while, to paste it if the carrier's page does not show it. */
+	let copied = $state(false);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/**
+	 * Its number to the clipboard, in the same tap that opens the page (a gesture, as the clipboard
+	 * asks): DHL on a phone lands on its search box without it (2026-12-08). Not copied, nothing said.
+	 */
+	function copyNumber(number: string) {
+		navigator.clipboard
+			?.writeText(number)
+			.then(() => {
+				copied = true;
+				clearTimeout(copiedTimer);
+				copiedTimer = setTimeout(() => (copied = false), 8000);
+			})
+			.catch(() => {});
+	}
 </script>
 
 {#if w.bought}
@@ -23,8 +41,24 @@ who bought it, pasting one and «Ha llegado». Its forms go to the page's own ac
 			href={b.tracking.url}
 			target="_blank"
 			rel="noopener noreferrer"
-			class="text-amber-400 hover:underline">🚚 Ver el envío · {b.tracking.carrier}</a
+			class="text-amber-400 hover:underline"
+			onclick={() => b.tracking?.number && copyNumber(b.tracking.number)}
+			>🚚 Ver el envío · {b.tracking.carrier}</a
 		>
+		{#if b.tracking.number}
+			<button
+				type="button"
+				class="font-mono text-zinc-400 hover:underline"
+				title="Copiar el número del envío"
+				onclick={() => b.tracking?.number && copyNumber(b.tracking.number)}
+				>📋 {b.tracking.number}</button
+			>
+		{/if}
+		{#if copied}
+			<span class="w-full text-sm text-emerald-400" role="status"
+				>Número copiado: pégalo si la página no enseña el envío.</span
+			>
+		{/if}
 	{/if}
 	{#if b.mine && !b.received}
 		{#if pasting}
