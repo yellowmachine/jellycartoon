@@ -29,6 +29,7 @@ describe('calling the AI in Mensajes (#555)', () => {
 		expect(alizee).toBe('Alizée');
 		expect(assistantName('bonjour_alizee')).toBe('Alizée');
 		expect(assistantName('oye_jimena')).toBe('Jimena');
+		expect(assistantName('juliana')).toBe('Juliana');
 		expect(assistantName('eccomi_qua')).toBe('Eccomi qua');
 		for (const text of [
 			'@alizee una tarta',

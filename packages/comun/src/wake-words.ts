@@ -24,6 +24,10 @@
  * «Jimena» alone stayed weak (49 %), only its soft «j» sets it apart; with «Oye» before it, 88 % without
  * music and 85 % with it (Kusanagi, 94 % and 79 %), no false wakes with music, and by voices it was not
  * trained on 81 % and 39 %. To be tried by voice.
+ * «Juliana», ours too (2026-12-08, 100.000 examples, all Spanish, ju-LIA-na with the «j» said as here):
+ * 87 % without music and 83 % with it, no false wakes with music, by voices it was not trained on 64 %
+ * and 93 %; it wakes now and then for «Juliano» or «Julián» (left out of its negatives, which made the
+ * first one too strict: 78 %). To be tried by voice.
  */
 export const WAKE_WORDS = {
 	hola_casita: 'hola casita',
@@ -35,7 +39,8 @@ export const WAKE_WORDS = {
 	oye_alizee: 'Oye, Alizée',
 	bonjour_alizee: 'Bonjour, Alizée',
 	eccomi_qua: 'Eccomi qua',
-	oye_jimena: 'Oye, Jimena'
+	oye_jimena: 'Oye, Jimena',
+	juliana: 'Juliana'
 } as const;
 
 export type WakeWordModel = keyof typeof WAKE_WORDS;
