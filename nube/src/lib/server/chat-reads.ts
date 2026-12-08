@@ -51,7 +51,7 @@ const fn = (
 export const READ_TOOLS: Tool[] = [
 	fn(
 		'read_agenda',
-		'Lo apuntado en la agenda de la familia, día a día: «¿qué tenemos esta semana?», «¿cuándo es el dentista?».',
+		'Lo apuntado en la agenda de la familia, día a día: «¿qué tenemos esta semana?», «¿cuándo es el dentista?». Cada cita dice su aviso: «aviso una hora antes», «aviso el día antes» (la víspera a las 20:00) o «sin aviso»; no hay otros, así que no ofrezcas otra hora de aviso.',
 		{
 			from: { type: 'string', description: 'El primer día, AAAA-MM-DD.' },
 			to: {

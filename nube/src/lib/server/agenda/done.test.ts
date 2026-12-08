@@ -19,7 +19,7 @@ const kitchen = (familyId: string): Kitchen => ({
 });
 mock.module('#lib/server/db/index.ts', () => ({ db }));
 mock.module('#lib/server/inbox.ts', () => ({ tell: async () => {} }));
-const { addEvent, agendaBetween, setEventDone } = await import('./agenda.ts');
+const { addEvent, agendaBetween, dayForVoice, setEventDone } = await import('./agenda.ts');
 
 beforeAll(async () => {
 	await migrate(db, { migrationsFolder: `${import.meta.dir}/../../../../drizzle` });
@@ -57,4 +57,29 @@ test('marked and unmarked, only that day, not one to come nor another family’s
 	expect(await setEventDone(k, id, before, false)).not.toBeNull();
 	expect(await days()).toEqual([today]);
 	expect(await setEventDone(k, id, before, false)).toBeNull();
+});
+
+test('read to answer about it (Preguntar, the voice): each one with its notice, 2026-12-08', async () => {
+	const k = kitchen('B');
+	const day = addDays(localDay(), 13);
+	const event = (title: string, startTime: string | null, remind: 'hora' | 'dia' | null) =>
+		addEvent(k, {
+			title,
+			notes: null,
+			startDay: day,
+			startTime,
+			endDay: null,
+			endTime: null,
+			repeat: { every: null },
+			remind,
+			people: []
+		});
+	await event('Revisión del coche', '08:45', 'hora');
+	await event('Recoger el solomillo', null, null);
+	expect(await dayForVoice(k, day, null, true)).toEqual([
+		'Recoger el solomillo · sin aviso',
+		'08:45 Revisión del coche · aviso una hora antes'
+	]);
+	// Said aloud in the morning: as it was.
+	expect(await dayForVoice(k, day)).toEqual(['Recoger el solomillo', '08:45 Revisión del coche']);
 });

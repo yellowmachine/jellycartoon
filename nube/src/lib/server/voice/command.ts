@@ -613,7 +613,7 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 		),
 		fn(
 			'agenda',
-			'Lo que hay apuntado en la agenda de la casa, día a día: «¿qué tenemos mañana?», «¿qué hay esta semana?», «¿cuándo es el dentista?». Los viajes, mejor con planned_trips.',
+			'Lo que hay apuntado en la agenda de la casa, día a día: «¿qué tenemos mañana?», «¿qué hay esta semana?», «¿cuándo es el dentista?». Cada cita dice su aviso: una hora antes, el día antes (la víspera a las 20:00) o sin aviso. Los viajes, mejor con planned_trips.',
 			{
 				from: { type: 'string', description: 'El primer día, YYYY-MM-DD.' },
 				to: {

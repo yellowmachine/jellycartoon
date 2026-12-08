@@ -561,15 +561,33 @@ export async function sendDue(k: Kitchen) {
 // ——— For the house's voice ———
 
 /** A day's, as said: «17:00 Dentista (Lucía)». */
-export async function dayForVoice(k: Kitchen, day: string, personId: number | null = null) {
-	const [{ occurrences }, people] = await Promise.all([
+export async function dayForVoice(
+	k: Kitchen,
+	day: string,
+	personId: number | null = null,
+	/**
+	 * Each one's notice too («aviso una hora antes»), for what reads the Agenda to answer about it
+	 * (Preguntar said «no tiene ningún aviso» of one with an hour before, 2026-12-08).
+	 */
+	withReminder = false
+) {
+	const [{ events, occurrences }, people] = await Promise.all([
 		agendaBetween(k, day, day, personId),
 		agendaPeople(k)
 	]);
+	const remindOf = new Map(events.map((e) => [e.id, e.remind]));
 	return dayEvents(occurrences, day).map((o) => {
 		const who = names(people, o.people);
 		const time = o.day === day && o.startTime ? `${o.startTime} ` : '';
-		return `${time}${o.title}${who ? ` (${who})` : ''}`;
+		const remind = remindOf.get(o.eventId);
+		const notice = !withReminder
+			? ''
+			: remind === 'hora'
+				? ' · aviso una hora antes'
+				: remind === 'dia'
+					? ' · aviso el día antes'
+					: ' · sin aviso';
+		return `${time}${o.title}${who ? ` (${who})` : ''}${notice}`;
 	});
 }
 
