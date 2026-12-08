@@ -103,7 +103,7 @@ export interface PizcaActionDict<T> extends BaseActionDict<T> {
   sq?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
   sqChar?: (this: NonterminalNode, arg0: NonterminalNode) => T;
   escape?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode) => T;
-  dateToday?: (this: NonterminalNode, arg0: TerminalNode) => T;
+  dateToday?: (this: NonterminalNode, arg0: TerminalNode, arg1: TerminalNode) => T;
   timeNow?: (this: NonterminalNode, arg0: TerminalNode) => T;
   assign?: (this: NonterminalNode, arg0: TerminalNode) => T;
   orOp?: (this: NonterminalNode, arg0: NonterminalNode | TerminalNode) => T;

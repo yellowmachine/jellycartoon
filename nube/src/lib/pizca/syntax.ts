@@ -398,8 +398,10 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 	nil_(_w) {
 		return { k: 'lit', v: null, at: at(this) };
 	},
-	dateToday(_w) {
-		return { k: 'var', name: 'today', at: at(this) };
+	dateToday(_date, which) {
+		const today: SExpr = { k: 'var', name: 'today', at: at(this) };
+		const day = which.sourceString;
+		return day === 'today' ? today : { k: 'field', of: today, name: day, at: at(this) };
 	},
 	timeNow(_w) {
 		return { k: 'var', name: 'Time.now', at: at(this) };
@@ -460,7 +462,7 @@ function failure(text: string, m: FailedMatchResult, start: Start, pos: (i: numb
 	if (
 		c !== undefined &&
 		!ALLOWED.test(c) &&
-		!/^(Date\.today|Time\.(now|current))/.test(text.slice(i))
+		!/^(Date\.(today|tomorrow|yesterday)|Time\.(now|current))/.test(text.slice(i))
 	)
 		fail(`unexpected character \`${c}\``);
 	if (c === '"' || c === "'") {

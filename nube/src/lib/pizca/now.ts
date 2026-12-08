@@ -132,6 +132,18 @@ export const DAY_METHODS = [
 	'tomorrow',
 	'yesterday'
 ] as const;
+/** `today.saturday?` (#742): Sunday first, as Ruby's `wday`. */
+export const WEEKDAY_ASKS = [
+	'sunday?',
+	'monday?',
+	'tuesday?',
+	'wednesday?',
+	'thursday?',
+	'friday?',
+	'saturday?'
+] as const;
+/** Asked of a day or a moment against now (#742): `c.at.past?`, `c.day.today?`. */
+const NOW_ASKS = ['past?', 'future?', 'today?'];
 const WORDS = new Set([
 	'now',
 	'if',
@@ -509,8 +521,27 @@ export function checkOrder(order: Order, m: Manifest) {
 			if (args) fail(e.at, `\`${e.name}\` takes nothing`);
 			return { t, nullable: of.nullable };
 		};
+		// `c.day.between?(lunes, domingo)`: both ends included, of its kind.
+		if (e.name === 'between?' && ORDERED.includes(of.t.k) && of.t.k !== 'text') {
+			if (e.k !== 'method' || e.args.length !== 2 || e.block)
+				fail(e.at, '`between?` takes the two ends: `between?(a, b)`');
+			for (const a of e.args) {
+				const v = expr(a, false);
+				if (v.t.k !== 'nil' && !same(v.t, of.t))
+					fail(a.at, `\`between?\`’s ends are ${typeName(of.t)}, not ${typeName(v.t)}`);
+			}
+			return { t: { k: 'bool' }, nullable: of.nullable };
+		}
 		const d = DURATIONS[e.name];
 		if (of.t.k === 'number' && d) return own({ k: 'duration', days: d.days });
+		// `2.hours.from_now`, `3.days.ago`: from the moment the order runs.
+		if (of.t.k === 'duration' && (e.name === 'from_now' || e.name === 'ago'))
+			return own({ k: 'moment' });
+		if (of.t.k === 'day' || of.t.k === 'moment') {
+			if (NOW_ASKS.includes(e.name) || (WEEKDAY_ASKS as readonly string[]).includes(e.name))
+				return own({ k: 'bool' });
+			if (e.name === 'beginning_of_day' || e.name === 'end_of_day') return own({ k: 'moment' });
+		}
 		if (of.t.k === 'day' && (DAY_METHODS as readonly string[]).includes(e.name))
 			return own({ k: 'day' });
 		if (of.t.k === 'moment') {

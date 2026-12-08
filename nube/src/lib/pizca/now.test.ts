@@ -907,3 +907,37 @@ test('moments and durations, as Rails (#742): `x.at - 1.hour`, `today.beginning_
 	expect(fails('return 1.hour.when')).toContain('has no `when`');
 	expect(fails('return today.days(3)')).toContain('has no `days`');
 });
+
+test('more of Rails’ days and moments (#742): from_now, ago, past?, between?, saturday?, Date.tomorrow', async () => {
+	const h: Host = {
+		...host().h,
+		today: () => '2026-12-09',
+		now: () => '2026-12-09 22:00'
+	};
+	const answer = async (body: string) => (await runOrder(order(body), M, h)).value?.v;
+	expect(await answer('return 2.hours.from_now')).toBe('2026-12-10 00:00');
+	expect(await answer('return 3.days.ago')).toBe('2026-12-06 22:00');
+	expect(await answer('return Date.tomorrow')).toBe('2026-12-10');
+	expect(await answer('return Date.yesterday')).toBe('2026-12-08');
+	expect(await answer('c = events(days: 7).first\nreturn c.at.future?')).toBe(true);
+	expect(await answer('return 1.hour.ago.past?')).toBe(true);
+	expect(await answer('return today.today?')).toBe(true);
+	expect(await answer('return Date.tomorrow.past?')).toBe(false);
+	// Wednesday the 9th.
+	expect(await answer('return today.wednesday?')).toBe(true);
+	expect(await answer('return today.saturday? or today.sunday?')).toBe(false);
+	expect(await answer('return today.beginning_of_day')).toBe('2026-12-09 00:00');
+	expect(await answer('return today.end_of_day')).toBe('2026-12-09 23:59');
+	expect(
+		await answer(
+			'lunes = today.beginning_of_week\nreturn events(days: 7).count { |c| c.day.between?(lunes, lunes.end_of_week) }'
+		)
+	).toBe(6);
+	expect(await answer('return 5.between?(1, 10)')).toBe(true);
+	expect(
+		await answer('c = events(days: 7).first\nreturn c.at.between?(Time.now, 1.day.from_now)')
+	).toBe(true);
+	expect(fails('return today.between?(1, 2)')).toContain('`between?`’s ends are day');
+	expect(fails('return today.between?(today)')).toContain('takes the two ends');
+	expect(fails('return 5.from_now')).toContain('has no `from_now`');
+});

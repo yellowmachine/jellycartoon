@@ -284,8 +284,9 @@ Pizca {
   sqChar = escape | ~("'" | "\n") any
   escape = "\\" ~"\n" any
 
-  // Ruby's `Date.today`: the same as `today` (the only capital Pizca reads).
-  dateToday = "Date.today" ~idChar
+  // Ruby's `Date.today`: the same as `today` (with `Time`, the only capitals Pizca reads); Rails'
+  // `Date.tomorrow` and `Date.yesterday`, `today.tomorrow` and `today.yesterday` (#742).
+  dateToday = "Date." ("today" | "tomorrow" | "yesterday") ~idChar
   // Rails' `Time.current` (or Ruby's `Time.now`): the moment the order runs (#742).
   timeNow = ("Time.current" | "Time.now") ~idChar
 
@@ -343,7 +344,12 @@ un nombre seguido de `.end_of_month`. Lo nuevo está en los tipos (`checkOrder`)
 - **Duración**: `7.days`, `1.week`, `1.hour`, `30.minutes` (y sus singulares). Tiene `.in_minutes`
   e `.in_hours`. Escrita en un texto, «1 h 30 min».
 - **Días**: `today.beginning_of_week`, `end_of_week` (de lunes a domingo), `beginning_of_month`,
-  `end_of_month`, `tomorrow`, `yesterday`.
+  `end_of_month`, `tomorrow`, `yesterday`; también `Date.tomorrow` y `Date.yesterday`.
+- **Desde ahora**: `2.hours.from_now`, `3.days.ago` (momentos).
+- **Preguntas** de un día o un momento: `past?`, `future?`, `today?` (un día ha pasado cuando ha
+  acabado), `monday?` … `sunday?`; y `beginning_of_day`, `end_of_day` (momentos, 00:00 y 23:59).
+- **`between?(a, b)`**, con los dos extremos incluidos, en números, días, horas, momentos y
+  duraciones: `c.day.between?(lunes, lunes.end_of_week)`.
 
 | Cuenta                            | Da       | Ejemplo                                   |
 | --------------------------------- | -------- | ----------------------------------------- |

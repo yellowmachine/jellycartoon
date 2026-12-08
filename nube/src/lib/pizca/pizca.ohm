@@ -173,8 +173,9 @@ Pizca {
   sqChar = escape | ~("'" | "\n") any
   escape = "\\" ~"\n" any
 
-  // Ruby's `Date.today`: the same as `today` (the only capital Pizca reads).
-  dateToday = "Date.today" ~idChar
+  // Ruby's `Date.today`: the same as `today` (with `Time`, the only capitals Pizca reads); Rails'
+  // `Date.tomorrow` and `Date.yesterday`, `today.tomorrow` and `today.yesterday` (#742).
+  dateToday = "Date." ("today" | "tomorrow" | "yesterday") ~idChar
   // Rails' `Time.current` (or Ruby's `Time.now`): the moment the order runs (#742).
   timeNow = ("Time.current" | "Time.now") ~idChar
 

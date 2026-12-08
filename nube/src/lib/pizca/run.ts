@@ -1,5 +1,13 @@
 import { MAX_ALONE, type Manifest } from './manifest.ts';
-import { DURATIONS, type BinOp, type Expr, type Kind, type NowStmt, type Order } from './now.ts';
+import {
+	DURATIONS,
+	WEEKDAY_ASKS,
+	type BinOp,
+	type Expr,
+	type Kind,
+	type NowStmt,
+	type Order
+} from './now.ts';
 import { dayName } from 'comun/agenda.ts';
 
 /**
@@ -109,6 +117,12 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		throw new RunError('unknown', `\`${name}\` has no value`);
 	};
 	const T0 = (v: Val, o = 0): T => ({ v, o });
+	/** The family's moment now (#742): with its day as `today` says it. */
+	const nowOf = () => {
+		const now = host.now?.() ?? momentOf(new Date());
+		const today = host.today?.();
+		return today && today !== now.slice(0, 10) ? `${today} ${now.slice(11, 16)}` : now;
+	};
 	const withName = (env: Env, name: string, value: T): Env => ({ name, value, up: env });
 	const unknown: (what: string) => never = (what) => {
 		throw new RunError('unknown', `${what} is not known`);
@@ -192,7 +206,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			case 'var':
 				// The day the order runs: written in the order, as a literal is.
 				if (e.name === 'today') return T0(host.today?.() ?? new Date().toISOString().slice(0, 10));
-				if (e.name === 'Time.now') return T0(host.now?.() ?? momentOf(new Date()));
+				if (e.name === 'Time.now') return T0(nowOf());
 				return lookup(e.name, ctx);
 			case 'field':
 			case 'method': {
@@ -205,12 +219,15 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						mayLeave(of.v, e.name) ? FROM.shared : of.o | fieldFrom(of.v, e.name)
 					);
 				// A number's, a day's, a moment's or a duration's own (#742), as the check found it.
-				const own = ownOf(
-					e.name,
-					e.of.ty,
-					of.v,
-					host.today?.() ?? momentOf(new Date()).slice(0, 10)
-				);
+				const now = nowOf();
+				// `between?(a, b)` (#742): its ends included; any of them nil, not known.
+				if (e.name === 'between?' && e.k === 'method' && e.args.length === 2) {
+					const [lo, hi] = await Promise.all(e.args.map((x) => value(x, ctx)));
+					const o = of.o | lo!.o | hi!.o;
+					if (lo!.v === null || hi!.v === null) return T0(null, o);
+					return T0(compare(of.v, lo!.v) >= 0 && compare(of.v, hi!.v) <= 0, o);
+				}
+				const own = ownOf(e.name, e.of.ty, of.v, now);
 				if (own !== undefined) return T0(own, of.o);
 				if (e.name === 'round' && e.k === 'method') {
 					if (of.v === null) return T0(null, of.o);
@@ -792,10 +809,26 @@ function weekStart(day: string): string {
 }
 
 /** A value's own (`7.days`, `today.end_of_month`, `x.at.when`); undefined, none of those. */
-function ownOf(name: string, kind: Kind | undefined, v: Val, today: string): Val | undefined {
+function ownOf(name: string, kind: Kind | undefined, v: Val, now: string): Val | undefined {
 	if (v === null) return undefined;
+	const today = now.slice(0, 10);
 	const d = DURATIONS[name];
 	if (typeof v === 'number' && d && kind === undefined) return v * d.minutes;
+	if ((kind === 'duration' || kind === 'days') && typeof v === 'number') {
+		if (name === 'from_now') return momentPlus(now, v);
+		if (name === 'ago') return momentPlus(now, -v);
+	}
+	if ((kind === 'day' || kind === 'moment') && typeof v === 'string') {
+		const day = v.slice(0, 10);
+		// A day is past once it is over, future before it starts; a moment, against now.
+		if (name === 'past?') return kind === 'day' ? day < today : v < now;
+		if (name === 'future?') return kind === 'day' ? day > today : v > now;
+		if (name === 'today?') return day === today;
+		const wd = (WEEKDAY_ASKS as readonly string[]).indexOf(name);
+		if (wd >= 0) return new Date(`${day}T12:00:00Z`).getUTCDay() === wd;
+		if (name === 'beginning_of_day') return `${day} 00:00`;
+		if (name === 'end_of_day') return `${day} 23:59`;
+	}
 	if (kind === 'day' && typeof v === 'string') {
 		const month = v.slice(0, 8);
 		switch (name) {
