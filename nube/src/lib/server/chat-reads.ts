@@ -15,6 +15,7 @@ import { describeTemperature, TEMPERATURE_DAYS } from '#lib/server/plugs/tempera
 import { describeEnergyForecast } from '#lib/server/energy/forecast-read.ts';
 import { describeAiSpending } from '#lib/server/expenses/ai-costs.ts';
 import { describeWishes } from '#lib/server/wishes.ts';
+import { describeSounding } from '#lib/server/sounding-read.ts';
 
 /**
  * What «Preguntar» can read of the family's sections (#504, phase 2), to answer and to cross them:
@@ -51,7 +52,7 @@ const fn = (
 export const READ_TOOLS: Tool[] = [
 	fn(
 		'read_agenda',
-		'Lo apuntado en la agenda de la familia, día a día: «¿qué tenemos esta semana?», «¿cuándo es el dentista?».',
+		'Lo apuntado en la agenda de la familia, día a día: «¿qué tenemos esta semana?», «¿cuándo es el dentista?». Cada cita dice su aviso: «aviso una hora antes», «aviso el día antes» (la víspera a las 20:00) o «sin aviso»; no hay otros, así que no ofrezcas otra hora de aviso.',
 		{
 			from: { type: 'string', description: 'El primer día, AAAA-MM-DD.' },
 			to: {
@@ -103,6 +104,12 @@ export const READ_TOOLS: Tool[] = [
 	fn(
 		'list_memories',
 		'Lo que esta persona y la familia han pedido a la voz que recuerde («mi talla de zapato», «la clave del wifi»).',
+		{},
+		[]
+	),
+	fn(
+		'what_is_playing',
+		'Lo que suena ahora: en el reproductor de Música de Seilide de esta persona (canción con su artista y álbum, emisora o podcast) y en casa (altavoces y tele). Para «¿qué está sonando?», «¿de quién es esta canción?» o para buscar algo sobre ella.',
 		{},
 		[]
 	),
@@ -309,6 +316,8 @@ export async function runRead(
 				fromDay: text(args.from_day),
 				untilDay: text(args.until_day)
 			});
+		case 'what_is_playing':
+			return describeSounding(k, userId);
 		case 'list_memories':
 			return describeMemories(k, userId);
 		case 'list_rules': {

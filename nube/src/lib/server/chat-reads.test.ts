@@ -127,6 +127,9 @@ mock.module('#lib/server/energy/forecast-read.ts', () => ({
 	describeEnergyForecast: async () => (called.push('forecast'), '')
 }));
 // Tested in weather-read.test.ts.
+mock.module('#lib/server/sounding-read.ts', () => ({
+	describeSounding: async () => 'En casa no suena nada.'
+}));
 mock.module('#lib/server/weather-read.ts', () => ({
 	WEATHER_DAYS: 92,
 	describeWeather: async (_k: Kitchen, args: { from_day: string }) => (

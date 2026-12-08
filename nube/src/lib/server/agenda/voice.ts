@@ -90,7 +90,7 @@ export async function agendaByVoice(k: Kitchen, args: Args, kid: string | null) 
 	const child = kid ? await personByName(k, kid) : null;
 	const lines = await Promise.all(
 		days.map(async (day) => {
-			const events = await dayForVoice(k, day, child ? Number(child.id) : null);
+			const events = await dayForVoice(k, day, child ? Number(child.id) : null, true);
 			return events.length ? `${dayName(day, true)}: ${events.join('; ')}` : null;
 		})
 	);
