@@ -18,7 +18,7 @@ import { likeOf, plain, plainText } from '#lib/server/expenses/plain.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import type { Tool } from '#lib/server/openrouter.ts';
 import { FetchError, fetchPublic } from '#lib/server/public-fetch.ts';
-import { countryName, trackingLabel } from '#lib/tracking.ts';
+import { countryName, trackingLabel, trackingNumberOf } from '#lib/tracking.ts';
 import { addDays } from 'comun/agenda.ts';
 import { today } from '#lib/server/fridge.ts';
 import { clean, findOfType, readPage } from '#lib/server/recipes/schema-org.ts';
@@ -361,7 +361,8 @@ export interface WishView {
 		name: string;
 		on: string;
 		expenseId: number | null;
-		tracking: { url: string; carrier: string } | null;
+		/** `number`: in its address, to copy when it is opened (some pages lose it). */
+		tracking: { url: string; carrier: string; number: string | null } | null;
 		/** When the shop said it comes. */
 		expected: string | null;
 		/** Where it was sent from: an ISO code, «DE». */
@@ -485,7 +486,11 @@ export async function listWishes(
 							on: w.boughtOn,
 							expenseId: w.expenseId,
 							tracking: w.trackingUrl
-								? { url: w.trackingUrl, carrier: trackingLabel(w.trackingUrl) }
+								? {
+										url: w.trackingUrl,
+										carrier: trackingLabel(w.trackingUrl),
+										number: trackingNumberOf(w.trackingUrl)
+									}
 								: null,
 							expected: w.expectedOn,
 							origin: w.originCountry,
