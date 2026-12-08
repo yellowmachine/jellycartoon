@@ -147,6 +147,43 @@ export const SEILIDE_MANIFEST: Manifest = {
 				count: { type: { k: 'number' }, about: 'how many expenses', toAi: true }
 			}
 		},
+		plug: {
+			about: 'a plug of Enchufes (a water heater, a lamp…), with its schedules',
+			fields: {
+				name: { type: { k: 'text' }, about: 'its name, as written', toAi: true },
+				kind: { type: { k: 'text' }, about: 'what it is («Termo», «Lámpara»…)', toAi: true },
+				on: { type: { k: 'bool' }, about: 'whether it is on now', toAi: true },
+				schedules: {
+					type: { k: 'texts' },
+					about: 'its schedules, each said («L a V, de 4:00 a 7:00»)',
+					toAi: true
+				},
+				next_day: {
+					type: { k: 'day' },
+					about: 'the day its schedules switch it on next; nil, none within a week',
+					nullable: true,
+					toAi: true
+				},
+				next_start: {
+					type: { k: 'time' },
+					about: 'when they switch it on then',
+					nullable: true,
+					toAi: true
+				},
+				next_end: {
+					type: { k: 'time' },
+					about: 'when they switch it off after (maybe the next day)',
+					nullable: true,
+					toAi: true
+				},
+				exception: {
+					type: { k: 'text' },
+					about: 'its one exception going on or to come, said; nil, none',
+					nullable: true,
+					toAi: true
+				}
+			}
+		},
 		note: {
 			about:
 				'a note of Notas (said, written or recorded on a walk) who asks may see: their own and those of the house',
@@ -278,6 +315,18 @@ export const SEILIDE_MANIFEST: Manifest = {
 				to: { type: { k: 'day' }, about: 'until this day', optional: true }
 			},
 			max: NOTES_MAX
+		},
+		plugs: {
+			of: 'plug',
+			about: 'the family’s plugs',
+			args: {
+				words: {
+					type: { k: 'texts' },
+					about: 'only those whose name has all these words (none: all)',
+					optional: true
+				}
+			},
+			max: 30
 		}
 	},
 	effects: {
@@ -302,6 +351,23 @@ export const SEILIDE_MANIFEST: Manifest = {
 			target: { record: 'event', many: true },
 			args: { value: { type: { k: 'symbol', oneOf: REMINDERS }, about: 'which notice' } },
 			autonomous: true
+		},
+		plug_window: {
+			about:
+				'its one exception (#741), in place of its schedules for one night (24 h at most), replacing any it had: on from `from` to `to` (times; `day` is the day of `from`, none: the next to come), or its schedules’ run moved: `start_by`/`end_by` minutes (-60: an hour earlier) on the run of `day` (none: its next). Times cannot be added up in Pizca: say how much to move, not the time it gives',
+			target: { record: 'plug', many: false },
+			args: {
+				day: { type: { k: 'day' }, about: 'which day', optional: true },
+				from: { type: { k: 'time' }, about: 'on from', optional: true },
+				to: { type: { k: 'time' }, about: 'off at', optional: true },
+				start_by: {
+					type: { k: 'number' },
+					about: 'minutes its start moves',
+					optional: true
+				},
+				end_by: { type: { k: 'number' }, about: 'minutes its end moves', optional: true }
+			},
+			autonomous: false
 		}
 	}
 };
@@ -361,5 +427,12 @@ now understood: "Pondré un aviso una hora antes a las citas médicas de los pr�
   medicas = citas.select { |c| ask("¿Es una cita médica (médico, dentista, pediatra, análisis…)?", about: c, as: :yes_no) }
   medicas.each { it.reminder = :hour_before }
   return "Aviso una hora antes en #{medicas.count} citas médicas: #{medicas.map { |c| "#{c.title} (#{c.when})" }.join(", ")}"
+end
+
+Ejemplo: «esta noche pon el termo una hora antes» →
+now understood: "Te propongo encender el termo esta noche una hora antes de su horario." do
+  termo = plugs(words: ["termo"]).first
+  plug_window(termo, start_by: -60)
+  "Termo: esta vez, una hora antes de su horario (#{termo.schedules.join("; ")})."
 end
 ${m.collections.proton ? PROTON_EXAMPLE : ''}${Object.values(m.records).some((r) => r.outside) ? OUTSIDE_RULE : ''}`;

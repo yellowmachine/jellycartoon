@@ -85,13 +85,15 @@ const cron = (time: string, days: number[]) => {
 export function jobsFor(
 	schedules: PlugScheduleInput[],
 	enable: boolean,
-	skipping = false
+	skipping = false,
+	/** Through a while on in their place (#741): their «off» too, or it would be cut short. */
+	window = false
 ): PlugJob[] {
 	return schedules.flatMap((s) => {
 		const offDays = s.end < s.start ? s.days.map((d) => (d + 1) % 7).sort((a, b) => a - b) : s.days;
 		return [
 			{ timespec: cron(s.start, s.days), on: true, enable: enable && !skipping },
-			{ timespec: cron(s.end, offDays), on: false, enable }
+			{ timespec: cron(s.end, offDays), on: false, enable: enable && !(skipping && window) }
 		];
 	});
 }
@@ -139,6 +141,109 @@ export function startsBetween(schedules: PlugScheduleInput[], from: WallMoment, 
 		}
 	}
 	return found;
+}
+
+/** A run of its schedules: on at `from`, off at `to` (the next day, if it ends before it starts). */
+export interface ScheduleRun {
+	from: WallMoment;
+	to: WallMoment;
+}
+
+const stamp = (m: WallMoment) => `${m.day} ${m.time}`;
+const utcOf = (m: WallMoment) => Date.parse(`${m.day}T${m.time}:00Z`);
+/** So many minutes after (or before) a wall moment, as the clock reads. */
+export function shiftMoment(m: WallMoment, minutes: number): WallMoment {
+	const iso = new Date(utcOf(m) + minutes * 60_000).toISOString();
+	return { day: iso.slice(0, 10), time: iso.slice(11, 16) };
+}
+
+/** Its runs starting from `from` (included) to `to` (not), the soonest first. */
+export function runsBetween(
+	schedules: PlugScheduleInput[],
+	from: WallMoment,
+	to: WallMoment
+): ScheduleRun[] {
+	const found: ScheduleRun[] = [];
+	for (let day = from.day, n = 0; day <= to.day && n <= MAX_SKIP_DAYS; day = nextDay(day), n++)
+		for (const s of schedules.filter((x) => x.days.includes(weekdayOf(day)))) {
+			const run = {
+				from: { day, time: s.start },
+				to: { day: s.end <= s.start ? nextDay(day) : day, time: s.end }
+			};
+			if (stamp(run.from) >= stamp(from) && stamp(run.from) < stamp(to)) found.push(run);
+		}
+	return found.sort((a, b) => (stamp(a.from) < stamp(b.from) ? -1 : 1));
+}
+
+/** At most this long a while on in place of its schedules (#741): a night. */
+export const MAX_WINDOW_MIN = 24 * 60;
+
+/**
+ * How a while on in place of its schedules is asked (#741): from one time to another (`from`,
+ * `to`), or its schedule's run of that day moved (`start_by`, `end_by`, minutes: -60 an hour
+ * earlier). Without `day`, the next to come.
+ */
+export interface WindowAsk {
+	day?: string;
+	from?: string;
+	to?: string;
+	start_by?: number;
+	end_by?: number;
+}
+
+/**
+ * The while asked, worked out on its schedules: on from `from` to `to`; its skip from `skipFrom`,
+ * earlier when a run of its schedules is going on at `from` (or that run switches it on first).
+ */
+export function windowFor(
+	schedules: PlugScheduleInput[],
+	ask: WindowAsk,
+	now: WallMoment
+): { from: WallMoment; to: WallMoment; skipFrom: WallMoment } | { problem: string } {
+	const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+	let from: WallMoment;
+	let to: WallMoment;
+	if (ask.from !== undefined || ask.to !== undefined) {
+		if (ask.start_by || ask.end_by)
+			return { problem: 'o de qué hora a qué hora, o cuánto moverlo: las dos cosas no' };
+		if (!ask.from || !ask.to || !time.test(ask.from) || !time.test(ask.to))
+			return { problem: 'falta de qué hora a qué hora («01:00» y «05:00»)' };
+		from = { day: ask.day ?? now.day, time: ask.from };
+		// «Esta noche de 1:00 a 5:00», said at 22:00: tomorrow's 1:00.
+		if (!ask.day && stamp(from) <= stamp(now)) from = { day: nextDay(now.day), time: ask.from };
+		to = { day: ask.to > ask.from ? from.day : nextDay(from.day), time: ask.to };
+	} else {
+		if (!ask.start_by && !ask.end_by)
+			return { problem: 'falta de qué hora a qué hora, o cuánto mover su horario' };
+		let end = now.day;
+		for (let i = 0; i < 8; i++) end = nextDay(end);
+		const run = ask.day
+			? runsBetween(
+					schedules,
+					{ day: ask.day, time: '00:00' },
+					{ day: nextDay(ask.day), time: '00:00' }
+				)[0]
+			: runsBetween(schedules, now, { day: end, time: '00:00' }).find(
+					(r) => stamp(shiftMoment(r.from, ask.start_by ?? 0)) > stamp(now)
+				);
+		if (!run)
+			return {
+				problem: ask.day
+					? 'ese día sus horarios no lo encienden'
+					: 'sus horarios no lo encienden en la próxima semana'
+			};
+		from = shiftMoment(run.from, ask.start_by ?? 0);
+		to = shiftMoment(run.to, ask.end_by ?? 0);
+	}
+	if (stamp(to) <= stamp(from)) return { problem: 'así acabaría antes de empezar' };
+	if (stamp(from) <= stamp(now)) return { problem: 'esa hora ya ha pasado' };
+	const going = runsBetween(schedules, shiftMoment(from, -MAX_WINDOW_MIN), from).filter(
+		(r) => stamp(r.to) > stamp(from)
+	);
+	const skipFrom = going[0]?.from ?? from;
+	if ((utcOf(to) - utcOf(skipFrom)) / 60_000 > MAX_WINDOW_MIN)
+		return { problem: 'como mucho una noche (24 horas)' };
+	return { from, to, skipFrom };
 }
 
 /** The next time the schedules switch it on, from `now` (not included), within a week; null, none. */

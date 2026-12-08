@@ -307,8 +307,9 @@ const inside = (from: number | null | undefined, until: number | null | undefine
 	from != null && until != null && from <= now && now < until;
 
 /**
- * Its jobs now, as Seilide's jobsFor: none while paused or heating, not the «on» ones in a skip.
- * What Seilide says unsigned (`guard`: a pause, a skip said to it) only keeps the «on» ones off:
+ * Its jobs now, as Seilide's jobsFor: none while paused or heating, not the «on» ones in a skip,
+ * nor the «off» ones through its while on in their place (#741: «de 3:00 a 8:00» over 4:00 to 7:00
+ * is not cut at 7:00). What Seilide says unsigned (`guard`: a pause, a skip said to it) only keeps the «on» ones off:
  * never switching it, nor leaving it on.
  */
 export function planJobs(
@@ -322,7 +323,11 @@ export function planJobs(
 		inside(plan.skipFrom, plan.skipUntil, now) ||
 		guard?.paused === true ||
 		inside(guard?.skipFrom, guard?.skipUntil, now);
-	const jobs = base.map((j) => ({ ...j, enable: j.enable && enable && !(j.on && noOn) }));
+	const noOff = plan.window !== undefined && inside(plan.skipFrom, plan.skipUntil, now);
+	const jobs = base.map((j) => ({
+		...j,
+		enable: j.enable && enable && !(j.on ? noOn : noOff)
+	}));
 	return [...jobs, ...windowJobs(plan, enable && guard?.paused !== true, now)];
 }
 

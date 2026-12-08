@@ -82,6 +82,11 @@ export const plug = pgTable(
 		 */
 		skipOn: boolean('skip_on').notNull().default(false),
 		/**
+		 * On from then, if after its skip starts (#741, «una hora más tarde»): the skip starts with its
+		 * schedule's run, or that run would switch it on first; null, from the skip's start.
+		 */
+		windowFrom: timestamp('window_from'),
+		/**
 		 * «Con candado»: not switched on or off from Seilide (the card, the voice), nor paused, nor
 		 * given new schedules, against a slip (an office computer, measured only). Its schedules keep
 		 * going: they were set on purpose.

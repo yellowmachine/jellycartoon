@@ -108,7 +108,12 @@ export async function switched(
 			.where(eq(plugSchedule.plugId, plugId)),
 		window: (
 			await tx
-				.select({ from: plug.skipFrom, until: plug.skipUntil, on: plug.skipOn })
+				.select({
+					from: plug.skipFrom,
+					until: plug.skipUntil,
+					on: plug.skipOn,
+					windowFrom: plug.windowFrom
+				})
 				.from(plug)
 				.where(eq(plug.id, plugId))
 		)[0]
@@ -116,8 +121,8 @@ export async function switched(
 	// On through its skip (#741): its two jobs of that day are its schedule then.
 	if (window?.on && window.from && window.until && window.until.getTime() > now.getTime() - HOUR_MS)
 		schedules.push({
-			days: [new Date(`${localDay(window.from)}T12:00:00Z`).getUTCDay()],
-			start: localTime(window.from),
+			days: [new Date(`${localDay(window.windowFrom ?? window.from)}T12:00:00Z`).getUTCDay()],
+			start: localTime(window.windowFrom ?? window.from),
 			end: localTime(window.until)
 		});
 	// Told just before it was heard (a satellite's rule, told at once): that says it.

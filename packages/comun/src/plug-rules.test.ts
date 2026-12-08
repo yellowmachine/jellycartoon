@@ -109,14 +109,17 @@ describe('el plan de los horarios de un enchufe (#651, fase 5)', () => {
 		const window = { on: '0 0 1 9 12 *', off: '0 0 5 9 12 *' };
 		const night = { ...plan, skipFrom: from, skipUntil: until, window };
 		expect(validPlan(night, now)).toBe(true);
-		// Before it and inside it: its own «on» off, the window's two on.
+		// Before it: all on; inside it, its own off (its «off» too: it is not cut short), the window's two on.
 		expect(planJobs(base, night, undefined, now).map((j) => [j.timespec, j.enable])).toEqual([
 			['0 0 7 * * 1', true],
 			['0 0 8 * * 1', true],
 			['0 0 1 9 12 *', true],
 			['0 0 5 9 12 *', true]
 		]);
-		expect(enables(planJobs(base, night, undefined, from + 1))).toEqual([false, true, true, true]);
+		expect(enables(planJobs(base, night, undefined, from + 1))).toEqual([false, false, true, true]);
+		// A plain skip leaves its «off».
+		const { window: _, ...skip } = night;
+		expect(enables(planJobs(base, skip, undefined, from + 1))).toEqual([false, true]);
 		// A skip said unsigned does not stop them; a pause does, and its own pause too.
 		const said = {
 			locked: false,
@@ -125,10 +128,10 @@ describe('el plan de los horarios de un enchufe (#651, fase 5)', () => {
 			skipFrom: from,
 			skipUntil: until
 		};
-		expect(enables(planJobs(base, night, said, from + 1))).toEqual([false, true, true, true]);
+		expect(enables(planJobs(base, night, said, from + 1))).toEqual([false, false, true, true]);
 		expect(enables(planJobs(base, night, { ...said, paused: true }, from + 1))).toEqual([
 			false,
-			true,
+			false,
 			false,
 			false
 		]);

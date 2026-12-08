@@ -816,3 +816,31 @@ test('as Ruby (#711): a last `if` whose branches do something and end with the a
 		readOrder('now do\n  x = if true\n    notify("a")\n    "b"\n  else\n    "c"\n  end\n  x\nend')
 	).toThrow('only names and its value');
 });
+
+test('«esta noche pon el termo una hora antes» (#741): one exception, always offered', async () => {
+	const { SEILIDE_MANIFEST, PIZCA_NOW_SYSTEM } = await import('#lib/pizca-seilide.ts');
+	// The prompt's own example, as written there.
+	const prompt = PIZCA_NOW_SYSTEM('2026-12-08', '22:00', ['Ana'], '');
+	const code = prompt.slice(prompt.indexOf('now understood: "Te propongo encender el termo'));
+	const o = readOrder(code.slice(0, code.indexOf('\nend') + 4));
+	checkOrder(o, SEILIDE_MANIFEST);
+	const termo = {
+		record: 'plug',
+		id: 'p1',
+		fields: { name: 'Termo', schedules: ['L a V, de 4:00 a 7:00'] }
+	};
+	const plan = await runOrder(o, SEILIDE_MANIFEST, {
+		read: async (c) => (c === 'plugs' ? [termo] : []),
+		askMany: async () => []
+	});
+	expect(plan.effects).toMatchObject([
+		{ effect: 'plug_window', targets: [termo], args: { start_by: -60 }, supervised: true }
+	]);
+	// Times are not added up: how much it moves is said instead.
+	expect(() =>
+		checkOrder(
+			readOrder('now do\n  t = plugs().first\n  plug_window(t, from: t.next_start - 60)\nend'),
+			SEILIDE_MANIFEST
+		)
+	).toThrow();
+});

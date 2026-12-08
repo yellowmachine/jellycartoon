@@ -823,13 +823,13 @@ describe('horarios, pausa y calentamiento', () => {
 		const view = (await listPlugs('ana')).find((x) => x.id === termo)!;
 		expect(view).toMatchObject({ skipOn: true, skipFrom: from.toISOString() });
 		expect((await plugsForVoice(k))!.line).toContain('en vez de sus horarios, encendido');
-		// Inside it: its own «on» off, the night's two kept to the end.
+		// Inside it: its own «on» and «off» off (not cut short at 7:00), the night's two kept to the end.
 		await asFamily('A', (tx) =>
 			tx.execute(sql`update plug set skip_from = now() - interval '1 minute' where id = ${termo}`)
 		);
 		await hub.attach(token, ws);
 		await settleLong();
-		expect(ours().map((j) => j.enable)).toEqual([false, true, true, true]);
+		expect(ours().map((j) => j.enable)).toEqual([false, false, true, true]);
 		// Over: only its own, all on.
 		await asFamily('A', (tx) =>
 			tx.execute(sql`update plug set skip_until = now() - interval '1 minute' where id = ${termo}`)

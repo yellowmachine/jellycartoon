@@ -40,6 +40,16 @@ import {
 	withSources
 } from '#lib/pizca-seilide.ts';
 import { readCheckedOrder } from '#lib/pizca/now.ts';
+import { plugsOf, setSkipIn } from '#lib/server/plugs/plugs.ts';
+import { momentSaid } from '#lib/server/plugs/voice.ts';
+import { PLUG_KINDS, type PlugView } from '#lib/plugs.ts';
+import {
+	nextStart,
+	runsBetween,
+	scheduleText,
+	windowFor,
+	type WallMoment
+} from '#lib/plug-schedules.ts';
 import {
 	FROM,
 	runOrder,
@@ -278,6 +288,44 @@ async function readNotes(
 	}));
 }
 
+const wallAt = (d: Date): WallMoment => ({ day: localDay(d), time: localTime(d) });
+const dateOf = (m: WallMoment) => new Date(`${m.day}T${m.time}`);
+
+/** Its exception going on or to come (#741, #557), said; null, none. */
+function exceptionSaid(p: PlugView) {
+	if (!p.skipFrom || !p.skipUntil) return null;
+	const span = `de ${momentSaid(wallAt(new Date(p.skipFrom)))} a ${momentSaid(wallAt(new Date(p.skipUntil)))}`;
+	return p.skipOn ? `encendido ${span}, en vez de su horario` : `no se enciende solo ${span}`;
+}
+
+/** The family's plugs (#741) as records: their schedules, and when these switch them on next. */
+async function readPlugs(k: Kitchen, args: Record<string, unknown>): Promise<Rec[]> {
+	const want = (Array.isArray(args.words) ? args.words : [])
+		.filter((w): w is string => typeof w === 'string' && !!w.trim())
+		.map(plain);
+	const now = wallAt(new Date());
+	return (await plugsOf(k))
+		.filter((p) => want.every((w) => plain(p.name).includes(w)))
+		.map((p) => {
+			const next = nextStart(p.schedules, now);
+			const run = next && runsBetween(p.schedules, next, { day: next.day, time: '23:59' })[0];
+			return {
+				record: 'plug',
+				id: p.id,
+				fields: {
+					name: p.name,
+					kind: PLUG_KINDS[p.kind].label,
+					on: p.output,
+					schedules: p.schedules.map(scheduleText),
+					next_day: run?.from.day ?? null,
+					next_start: run?.from.time ?? null,
+					next_end: run?.to.time ?? null,
+					exception: exceptionSaid(p)
+				}
+			};
+		});
+}
+
 /** A family's source (sources/read.ts): its results as records from outside; failing, none. */
 async function readFrom(d: SourceDef, args: Record<string, unknown>): Promise<Rec[]> {
 	const results = await readSource(d, args);
@@ -359,6 +407,7 @@ function hostOf(
 			if (collection === 'expenses') return counted(collection, () => readExpenses(k, args));
 			if (collection === 'spending') return counted(collection, () => readSpending(k, args));
 			if (collection === 'notes') return counted(collection, () => readNotes(k, userId, args));
+			if (collection === 'plugs') return counted(collection, () => readPlugs(k, args));
 			const source = sources.find((d) => d.name === collection);
 			return source
 				? counted(collection, () => readFrom(source, args), true, args)
@@ -407,7 +456,9 @@ function hostOf(
  * reminder is the event's, for every time (Preguntar's AI took it for that one only, 2026-12-06).
  */
 const labelOf = (r: Rec) =>
-	`${String(r.fields.title)}, ${dayName(String(r.fields.day))}${r.fields.time ? ` ${String(r.fields.time)}` : ''}${r.fields.repeats ? ' y las siguientes' : ''}`;
+	r.record === 'plug'
+		? String(r.fields.name)
+		: `${String(r.fields.title)}, ${dayName(String(r.fields.day))}${r.fields.time ? ` ${String(r.fields.time)}` : ''}${r.fields.repeats ? ' y las siguientes' : ''}`;
 
 export type SavedEffect = OrderProposal['effects'][number];
 const saved = (e: PlannedEffect): SavedEffect => ({
@@ -416,8 +467,61 @@ const saved = (e: PlannedEffect): SavedEffect => ({
 	args: e.args
 });
 
+/**
+ * A plug's exception asked in an order (#741), worked out now on its schedules, to be seen on its
+ * card as it will be: its moments as dates, and said. Not possible, why.
+ */
+async function windowPlanned(
+	k: Kitchen,
+	e: SavedEffect
+): Promise<SavedEffect | { problem: string }> {
+	const p = (await plugsOf(k)).find((x) => x.id === e.targets[0]?.id);
+	if (!p) return { problem: 'Ese enchufe ya no está.' };
+	const a = e.args;
+	const num = (v: unknown) =>
+		typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : undefined;
+	const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+	const now = wallAt(new Date());
+	const w = windowFor(
+		p.schedules,
+		{
+			day: str(a.day),
+			from: str(a.from),
+			to: str(a.to),
+			start_by: num(a.start_by),
+			end_by: num(a.end_by)
+		},
+		now
+	);
+	if ('problem' in w) return { problem: `${p.name}: ${w.problem}.` };
+	return {
+		...e,
+		args: {
+			from: dateOf(w.from).toISOString(),
+			until: dateOf(w.to).toISOString(),
+			skipFrom: dateOf(w.skipFrom).toISOString(),
+			said: `de ${momentSaid(w.from, now.day)} a ${momentSaid(w.to, now.day)}`
+		}
+	};
+}
+
 /** One effect done: what came of it, in words. */
 async function apply(k: Kitchen, userId: string | null, e: SavedEffect) {
+	if (e.effect === 'plug_window') {
+		const t = e.targets[0]!;
+		const [from, until, skipFrom] = [e.args.from, e.args.until, e.args.skipFrom].map(
+			(v) => new Date(String(v))
+		);
+		if (from!.getTime() <= Date.now())
+			return `${t.label}: esa hora ya ha pasado, no lo he cambiado`;
+		const done = await setSkipIn(k, t.id, skipFrom!, until!, from!);
+		if (done.gone) return `${t.label} ya no está en Enchufes`;
+		if (done.locked) return `${t.label} tiene el candado puesto: no lo he cambiado`;
+		if (done.long) return `${t.label}: como mucho una noche, no lo he cambiado`;
+		if (done.full)
+			return `${t.label} tiene todos sus horarios ocupados: no cabe, no lo he cambiado`;
+		return effectSaid(e);
+	}
 	if (e.effect === 'remind') {
 		const remind = REMIND[e.args.value as (typeof REMINDERS)[number]] ?? null;
 		const missed: string[] = [];
@@ -596,6 +700,20 @@ export async function planOrder(
 		}
 		throw error;
 	}
+	// A plug's exception (#741), worked out now: its card shows it as it will be.
+	for (const e of plan.effects) if (e.effect === 'plug_window') e.supervised = true;
+	const resolved = async (list: SavedEffect[]) => {
+		const out: SavedEffect[] = [];
+		for (const e of list) {
+			const r = e.effect === 'plug_window' ? await windowPlanned(k, e) : e;
+			if ('problem' in r) return r;
+			out.push(r);
+		}
+		return out;
+	};
+	const offered = await resolved(plan.effects.filter((e) => e.supervised).map(saved));
+	if ('problem' in offered)
+		return { code: codeOf(code), read: readSaid(reads, sources).read, problem: offered.problem };
 	const asked = sources.filter((d) => reads.has(d.name));
 	// Each source asked, in the log also when it answers: what an answer rests on.
 	if (asked.length)
@@ -611,7 +729,7 @@ export async function planOrder(
 				? { text: answerSaid(plan.value.v), private: (plan.value.o & FROM.private) !== 0 }
 				: null,
 		alone: plan.effects.filter((e) => !e.supervised).map(saved),
-		offered: plan.effects.filter((e) => e.supervised).map(saved),
+		offered,
 		...readSaid(reads, sources)
 	};
 }

@@ -179,6 +179,7 @@ async function readPlugs(tx: AnyDb, withIp: boolean): Promise<PlugView[]> {
 			skipFrom: plug.skipFrom,
 			skipUntil: plug.skipUntil,
 			skipOn: plug.skipOn,
+			windowFrom: plug.windowFrom,
 			notifyDone: plug.notifyDone,
 			notifyStopped: plug.notifyStopped,
 			notifyOffline: plug.notifyOffline,
@@ -261,7 +262,8 @@ async function readPlugs(tx: AnyDb, withIp: boolean): Promise<PlugView[]> {
 			heatUntil: p.heatUntil && p.heatUntil > new Date() ? p.heatUntil.toISOString() : null,
 			...(p.skipFrom && p.skipUntil && p.skipUntil > new Date()
 				? {
-						skipFrom: p.skipFrom.toISOString(),
+						// On through it (#741), shown from when it is on.
+						skipFrom: ((p.skipOn && p.windowFrom) || p.skipFrom).toISOString(),
 						skipUntil: p.skipUntil.toISOString(),
 						skipOn: p.skipOn
 					}
@@ -619,7 +621,8 @@ async function planOf(familyId: string, plugId: string) {
 					deviceId: plug.deviceId,
 					skipFrom: plug.skipFrom,
 					skipUntil: plug.skipUntil,
-					skipOn: plug.skipOn
+					skipOn: plug.skipOn,
+					windowFrom: plug.windowFrom
 				})
 				.from(plug)
 				.where(eq(plug.id, plugId))
@@ -654,6 +657,7 @@ export function planNow(
 		skipFrom: Date | null;
 		skipUntil: Date | null;
 		skipOn: boolean;
+		windowFrom?: Date | null;
 	},
 	now: number
 ): PlugPlan {
@@ -664,7 +668,7 @@ export function planNow(
 		skipFrom: skip ? row.skipFrom!.getTime() : null,
 		skipUntil: skip ? row.skipUntil!.getTime() : null,
 		...(skip && row.skipOn
-			? { window: { on: cronAt(row.skipFrom!), off: cronAt(row.skipUntil!) } }
+			? { window: { on: cronAt(row.windowFrom ?? row.skipFrom!), off: cronAt(row.skipUntil!) } }
 			: {})
 	};
 }
@@ -778,7 +782,7 @@ export async function syncPlug(familyId: string, plugId: string) {
 	else skips.delete(plugId);
 	// On through its skip (#741): its two jobs of that day, until it ends.
 	const want = [
-		...jobsFor(schedules, !row.paused && heatLeft <= 0, skipping),
+		...jobsFor(schedules, !row.paused && heatLeft <= 0, skipping, row.skipOn),
 		...windowJobs(planNow(row, now), !row.paused && heatLeft <= 0, now)
 	];
 	const { jobs } = (await hub.call(plugId, 'Schedule.List')) as { jobs: ShellyJob[] };
@@ -939,8 +943,9 @@ export async function setPausedIn(
 /**
  * Its schedules' «on» skipped from `from` to `until` (#557: «que no se encienda solo esta tarde»),
  * replacing any it had; both null, none (its schedules back now). With `on` (#741, «esta noche de
- * 1:00 a 5:00 en vez de su horario»), on through it instead: a night at most (`long`), and room on
- * the plug for its two jobs (`full`: all its schedules take it). Not with its padlock, as no new
+ * 1:00 a 5:00 en vez de su horario»), on through it instead, from `on` if a date (later than the
+ * skip's start: «una hora más tarde», its run skipped from its start): a night at most (`long`), and
+ * room on the plug for its two jobs (`full`: all its schedules take it). Not with its padlock, as no new
  * schedules then. `gone`, not the family's.
  */
 export async function setSkipIn(
@@ -948,7 +953,7 @@ export async function setSkipIn(
 	plugId: string,
 	from: Date | null,
 	until: Date | null,
-	on = false
+	on: boolean | Date = false
 ): Promise<{ locked?: true; gone?: true; long?: true; full?: true }> {
 	const [p] = await k.run((tx) =>
 		tx.select({ locked: plug.locked }).from(plug).where(eq(plug.id, plugId))
@@ -969,7 +974,8 @@ export async function setSkipIn(
 			.set({
 				skipFrom: skip ? from : null,
 				skipUntil: skip ? until : null,
-				skipOn: skip && on
+				skipOn: skip && on !== false,
+				windowFrom: skip && on instanceof Date && on > from ? on : null
 			})
 			.where(eq(plug.id, plugId))
 	);
