@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { localDay, localTime } from 'comun/agenda.ts';
 import {
 	causeOf,
 	guessCause,
@@ -8,6 +9,9 @@ import {
 } from '#lib/plug-cause.ts';
 import { plug, plugSchedule } from '../db/schema.ts';
 import { asFamily } from '../family.ts';
+
+/** A while on in place of its schedules still counts as one just after it ends (its «off»). */
+const HOUR_MS = 3_600_000;
 
 /**
  * What last switched each plug (plug-cause.ts), kept on it. Seilide says what it is about to do
@@ -94,15 +98,28 @@ export async function switched(
 			...(until ? { until: until.toISOString() } : {})
 		});
 	}
-	const { previous, schedules } = await asFamily(familyId, async (tx) => ({
+	const { previous, schedules, window } = await asFamily(familyId, async (tx) => ({
 		previous: causeOf(
 			(await tx.select({ c: plug.lastSwitch }).from(plug).where(eq(plug.id, plugId)))[0]?.c
 		),
 		schedules: await tx
 			.select({ days: plugSchedule.days, start: plugSchedule.start, end: plugSchedule.end })
 			.from(plugSchedule)
-			.where(eq(plugSchedule.plugId, plugId))
+			.where(eq(plugSchedule.plugId, plugId)),
+		window: (
+			await tx
+				.select({ from: plug.skipFrom, until: plug.skipUntil, on: plug.skipOn })
+				.from(plug)
+				.where(eq(plug.id, plugId))
+		)[0]
 	}));
+	// On through its skip (#741): its two jobs of that day are its schedule then.
+	if (window?.on && window.from && window.until && window.until.getTime() > now.getTime() - HOUR_MS)
+		schedules.push({
+			days: [new Date(`${localDay(window.from)}T12:00:00Z`).getUTCDay()],
+			start: localTime(window.from),
+			end: localTime(window.until)
+		});
 	// Told just before it was heard (a satellite's rule, told at once): that says it.
 	if (
 		previous &&

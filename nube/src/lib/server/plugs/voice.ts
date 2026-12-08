@@ -44,7 +44,9 @@ export function schedulesSaid(p: PlugView, at: WallMoment = now()) {
 	if (!p.schedules.length) return 'sin horarios';
 	const skip =
 		p.skipFrom && p.skipUntil
-			? `; sus horarios no lo encienden ${momentSaid(wallOf(p.skipFrom), at.day)} hasta ${momentSaid(wallOf(p.skipUntil), at.day)} (saltados)`
+			? p.skipOn
+				? `; en vez de sus horarios, encendido ${momentSaid(wallOf(p.skipFrom), at.day)} hasta ${momentSaid(wallOf(p.skipUntil), at.day)}`
+				: `; sus horarios no lo encienden ${momentSaid(wallOf(p.skipFrom), at.day)} hasta ${momentSaid(wallOf(p.skipUntil), at.day)} (saltados)`
 			: '';
 	const next = p.paused ? null : nextStart(p.schedules, at);
 	return `horarios: ${p.schedules.map(scheduleText).join('; ')}${next ? `; se enciende solo ${momentSaid(next, at.day)}` : ''}${skip}`;

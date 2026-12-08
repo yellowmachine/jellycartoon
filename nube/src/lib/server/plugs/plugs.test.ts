@@ -231,7 +231,13 @@ describe('enchufes', () => {
 		const at = (ms: number) => new Date(now + ms);
 		expect(
 			planNow(
-				{ paused: false, heatUntil: at(3_600_000), skipFrom: at(-1), skipUntil: at(60_000) },
+				{
+					paused: false,
+					heatUntil: at(3_600_000),
+					skipFrom: at(-1),
+					skipUntil: at(60_000),
+					skipOn: false
+				},
 				now
 			)
 		).toEqual({
@@ -241,8 +247,30 @@ describe('enchufes', () => {
 			skipUntil: now + 60_000
 		});
 		expect(
-			planNow({ paused: true, heatUntil: at(-1), skipFrom: at(-2), skipUntil: at(-1) }, now)
+			planNow(
+				{ paused: true, heatUntil: at(-1), skipFrom: at(-2), skipUntil: at(-1), skipOn: true },
+				now
+			)
 		).toEqual({ paused: true, heatUntil: null, skipFrom: null, skipUntil: null });
+		// On through its skip (#741): its two crons of that day, in the family's time (the process's).
+		const night = planNow(
+			{
+				paused: false,
+				heatUntil: null,
+				skipFrom: new Date('2026-12-09T00:00:00Z'),
+				skipUntil: new Date('2026-12-09T04:30:00Z'),
+				skipOn: true
+			},
+			now
+		);
+		const wall = (iso: string) => {
+			const d = new Date(iso);
+			return `0 ${d.getMinutes()} ${d.getHours()} ${d.getDate()} ${d.getMonth() + 1} *`;
+		};
+		expect(night.window).toEqual({
+			on: wall('2026-12-09T00:00:00Z'),
+			off: wall('2026-12-09T04:30:00Z')
+		});
 	});
 
 	test('by voice for a while: the plug’s own timer, and when it ends said back', async () => {
@@ -774,6 +802,51 @@ describe('horarios, pausa y calentamiento', () => {
 		await setLocked('ana', termo, false);
 	});
 
+	test('on in place of its schedules (#741): two jobs of that day, gone when it ends', async () => {
+		const k = { familyId: 'A', run: (fn: never) => asFamily('A', fn) } as never;
+		const { localDay, localTime } = await import('comun/agenda.ts');
+		const { onceCron } = await import('#lib/plug-schedules.ts');
+		const { setSkipIn } = await import('./plugs.ts');
+		const minute = 60_000;
+		const from = new Date(Math.ceil(Date.now() / minute) * minute + 2 * 3_600_000);
+		const until = new Date(from.getTime() + 3 * 3_600_000);
+		const cron = (d: Date) => onceCron({ day: localDay(d), time: localTime(d) });
+		expect(await setSkipIn(k, termo, from, until, true)).toEqual({});
+		await settleLong();
+		// Not yet in it: its own jobs as always, and the two of that night.
+		expect(ours().map((j) => [j.timespec.replace(/^0 0(\d) /, '0 $1 '), j.enable])).toEqual([
+			['0 0 4 * * 1,2,3,4,5', true],
+			['0 0 7 * * 1,2,3,4,5', true],
+			[cron(from).replace(/^0 0(\d) /, '0 $1 '), true],
+			[cron(until).replace(/^0 0(\d) /, '0 $1 '), true]
+		]);
+		const view = (await listPlugs('ana')).find((x) => x.id === termo)!;
+		expect(view).toMatchObject({ skipOn: true, skipFrom: from.toISOString() });
+		expect((await plugsForVoice(k))!.line).toContain('en vez de sus horarios, encendido');
+		// Inside it: its own «on» off, the night's two kept to the end.
+		await asFamily('A', (tx) =>
+			tx.execute(sql`update plug set skip_from = now() - interval '1 minute' where id = ${termo}`)
+		);
+		await hub.attach(token, ws);
+		await settleLong();
+		expect(ours().map((j) => j.enable)).toEqual([false, true, true, true]);
+		// Over: only its own, all on.
+		await asFamily('A', (tx) =>
+			tx.execute(sql`update plug set skip_until = now() - interval '1 minute' where id = ${termo}`)
+		);
+		await hub.attach(token, ws);
+		await settleLong();
+		expect(ours().map((j) => j.enable)).toEqual([true, true]);
+		expect((await listPlugs('ana')).find((x) => x.id === termo)).toMatchObject({
+			skipFrom: null,
+			skipOn: false
+		});
+		// A night at most.
+		expect(
+			await setSkipIn(k, termo, from, new Date(from.getTime() + 25 * 3_600_000), true)
+		).toEqual({ long: true });
+		await setSkipIn(k, termo, null, null);
+	});
 	test('a schedule removed: its jobs gone from the plug', async () => {
 		const [view] = (await listPlugs('ana')).filter((p) => p.id === termo);
 		await deleteSchedule('ana', termo, view!.schedules[0]!.id);

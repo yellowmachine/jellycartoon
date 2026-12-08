@@ -246,7 +246,25 @@ export interface PlugPlan {
 	heatUntil: number | null;
 	skipFrom: number | null;
 	skipUntil: number | null;
+	/**
+	 * «Esta noche de 1:00 a 5:00 en vez de su horario» (#741): through its skip, on, by two jobs
+	 * of its own for that day (`on` at `skipFrom`, `off` at `skipUntil`, their crons with the day and
+	 * the month), so the plug does it without Seilide. Only with a skip, and only when there is one:
+	 * a satellite from before it takes the plans without it as before.
+	 */
+	window?: PlanWindow;
 }
+
+/** The two jobs of a while on in place of its schedules (#741), as the plug's crons. */
+export interface PlanWindow {
+	on: string;
+	off: string;
+}
+
+/** A cron for one day of the year: «0 30 1 9 12 *» (seconds, minute, hour, day, month, any weekday). */
+export const ONCE_CRON = /^0 ([0-5]?\d) (1?\d|2[0-3]) ([1-9]|[12]\d|3[01]) ([1-9]|1[0-2]) \*$/;
+/** A while on in place of its schedules is a night, not days (#741). */
+export const MAX_WINDOW_MS = 86_400_000;
 
 export interface PlanJob {
 	timespec: string;
@@ -262,7 +280,8 @@ const msOrNull = (v: unknown) => v === null || (typeof v === 'number' && Number.
 
 /** A plan as it has to be, by the satellite's clock now. */
 export function validPlan(v: unknown, now: number): v is PlugPlan {
-	if (!isObject(v) || !onlyKeys(v, ['paused', 'heatUntil', 'skipFrom', 'skipUntil'])) return false;
+	if (!isObject(v) || !onlyKeys(v, ['paused', 'heatUntil', 'skipFrom', 'skipUntil', 'window']))
+		return false;
 	if (typeof v.paused !== 'boolean') return false;
 	if (!msOrNull(v.heatUntil) || !msOrNull(v.skipFrom) || !msOrNull(v.skipUntil)) return false;
 	if (v.heatUntil !== null && (v.heatUntil as number) > now + MAX_HEAT_MS) return false;
@@ -273,6 +292,14 @@ export function validPlan(v: unknown, now: number): v is PlugPlan {
 			(v.skipUntil as number) > now + MAX_SKIP_MS)
 	)
 		return false;
+	if (v.window !== undefined) {
+		const w = v.window;
+		if (!isObject(w) || !onlyKeys(w, ['on', 'off'])) return false;
+		if (typeof w.on !== 'string' || typeof w.off !== 'string') return false;
+		if (!ONCE_CRON.test(w.on) || !ONCE_CRON.test(w.off)) return false;
+		if (v.skipFrom === null || (v.skipUntil as number) - (v.skipFrom as number) > MAX_WINDOW_MS)
+			return false;
+	}
 	return true;
 }
 
@@ -295,5 +322,23 @@ export function planJobs(
 		inside(plan.skipFrom, plan.skipUntil, now) ||
 		guard?.paused === true ||
 		inside(guard?.skipFrom, guard?.skipUntil, now);
-	return base.map((j) => ({ ...j, enable: j.enable && enable && !(j.on && noOn) }));
+	const jobs = base.map((j) => ({ ...j, enable: j.enable && enable && !(j.on && noOn) }));
+	return [...jobs, ...windowJobs(plan, enable && guard?.paused !== true, now)];
+}
+
+/**
+ * The jobs of its while on in place of its schedules (#741), until it ends: both kept to the end, so
+ * nothing is rewritten at the moment one is to run; gone after, as their crons would come back in a
+ * year. Not paused nor heating; a skip, its own or said, does not stop them: they are its own.
+ */
+export function windowJobs(
+	plan: Pick<PlugPlan, 'skipUntil' | 'window'>,
+	enable: boolean,
+	now: number
+): PlanJob[] {
+	if (!plan.window || plan.skipUntil === null || plan.skipUntil <= now) return [];
+	return [
+		{ timespec: plan.window.on, on: true, enable },
+		{ timespec: plan.window.off, on: false, enable }
+	];
 }

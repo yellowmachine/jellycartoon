@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, desc, eq, gte, ne, sql } from 'drizzle-orm';
 import { parseBillDetails } from 'comun/bills.ts';
-import type { PlugPlan } from 'comun/plug-rules.ts';
+import { localDay, localTime } from 'comun/agenda.ts';
+import { MAX_WINDOW_MS, windowJobs, type PlugPlan } from 'comun/plug-rules.ts';
 import { db } from '../db/index.ts';
 import {
 	bill,
@@ -33,6 +34,7 @@ import {
 	checkSchedule,
 	jobsFor,
 	MAX_SCHEDULES,
+	onceCron,
 	sameTimespec,
 	type PlugJob,
 	type PlugScheduleInput
@@ -176,6 +178,7 @@ async function readPlugs(tx: AnyDb, withIp: boolean): Promise<PlugView[]> {
 			heatUntil: plug.heatUntil,
 			skipFrom: plug.skipFrom,
 			skipUntil: plug.skipUntil,
+			skipOn: plug.skipOn,
 			notifyDone: plug.notifyDone,
 			notifyStopped: plug.notifyStopped,
 			notifyOffline: plug.notifyOffline,
@@ -257,8 +260,12 @@ async function readPlugs(tx: AnyDb, withIp: boolean): Promise<PlugView[]> {
 			},
 			heatUntil: p.heatUntil && p.heatUntil > new Date() ? p.heatUntil.toISOString() : null,
 			...(p.skipFrom && p.skipUntil && p.skipUntil > new Date()
-				? { skipFrom: p.skipFrom.toISOString(), skipUntil: p.skipUntil.toISOString() }
-				: { skipFrom: null, skipUntil: null }),
+				? {
+						skipFrom: p.skipFrom.toISOString(),
+						skipUntil: p.skipUntil.toISOString(),
+						skipOn: p.skipOn
+					}
+				: { skipFrom: null, skipUntil: null, skipOn: false }),
 			timerUntil:
 				now.online && now.timerUntil && now.timerUntil > Date.now()
 					? new Date(now.timerUntil).toISOString()
@@ -611,7 +618,8 @@ async function planOf(familyId: string, plugId: string) {
 					scheduleJobs: plug.scheduleJobs,
 					deviceId: plug.deviceId,
 					skipFrom: plug.skipFrom,
-					skipUntil: plug.skipUntil
+					skipUntil: plug.skipUntil,
+					skipOn: plug.skipOn
 				})
 				.from(plug)
 				.where(eq(plug.id, plugId))
@@ -632,12 +640,21 @@ export interface ScheduleTarget {
 	params: { jobs: PlugJob[]; replace: number[]; off?: true; onFor?: number; plan: PlugPlan };
 }
 
+/** A moment as the plug's cron for that day says it, in the family's time (#741). */
+const cronAt = (at: Date) => onceCron({ day: localDay(at), time: localTime(at) });
+
 /**
  * Its plan as signed (#651, phase 5), from what Seilide keeps: paused, its heat and its skip while
- * they last, in ms.
+ * they last, in ms; and on through its skip (#741), only then (a satellite from before takes it so).
  */
 export function planNow(
-	row: { paused: boolean; heatUntil: Date | null; skipFrom: Date | null; skipUntil: Date | null },
+	row: {
+		paused: boolean;
+		heatUntil: Date | null;
+		skipFrom: Date | null;
+		skipUntil: Date | null;
+		skipOn: boolean;
+	},
 	now: number
 ): PlugPlan {
 	const skip = row.skipFrom && row.skipUntil && row.skipUntil.getTime() > now;
@@ -645,7 +662,10 @@ export function planNow(
 		paused: row.paused,
 		heatUntil: row.heatUntil && row.heatUntil.getTime() > now ? row.heatUntil.getTime() : null,
 		skipFrom: skip ? row.skipFrom!.getTime() : null,
-		skipUntil: skip ? row.skipUntil!.getTime() : null
+		skipUntil: skip ? row.skipUntil!.getTime() : null,
+		...(skip && row.skipOn
+			? { window: { on: cronAt(row.skipFrom!), off: cronAt(row.skipUntil!) } }
+			: {})
 	};
 }
 
@@ -756,7 +776,11 @@ export async function syncPlug(familyId: string, plugId: string) {
 			inside: skipping
 		});
 	else skips.delete(plugId);
-	const want = jobsFor(schedules, !row.paused && heatLeft <= 0, skipping);
+	// On through its skip (#741): its two jobs of that day, until it ends.
+	const want = [
+		...jobsFor(schedules, !row.paused && heatLeft <= 0, skipping),
+		...windowJobs(planNow(row, now), !row.paused && heatLeft <= 0, now)
+	];
 	const { jobs } = (await hub.call(plugId, 'Schedule.List')) as { jobs: ShellyJob[] };
 	// Only those it made: a reset plug may give their numbers to its own (its updates).
 	const ours = jobs.filter(
@@ -825,7 +849,13 @@ export async function addSchedule(
 			.select({ n: count() })
 			.from(plugSchedule)
 			.where(eq(plugSchedule.plugId, plugId))) as [{ n: number }];
-		if (n >= MAX_SCHEDULES) return false;
+		// On through a skip (#741), its two jobs take one schedule's place while it lasts.
+		const [w] = await tx
+			.select({ on: plug.skipOn, until: plug.skipUntil })
+			.from(plug)
+			.where(eq(plug.id, plugId));
+		const window = !!w?.on && !!w.until && w.until > new Date();
+		if (n >= MAX_SCHEDULES - (window ? 1 : 0)) return false;
 		await tx.insert(plugSchedule).values({ plugId, familyId, ...checked.ok });
 		return true;
 	});
@@ -908,24 +938,39 @@ export async function setPausedIn(
 
 /**
  * Its schedules' «on» skipped from `from` to `until` (#557: «que no se encienda solo esta tarde»),
- * replacing any it had; both null, none (its schedules back now). Not with its padlock, as no new
+ * replacing any it had; both null, none (its schedules back now). With `on` (#741, «esta noche de
+ * 1:00 a 5:00 en vez de su horario»), on through it instead: a night at most (`long`), and room on
+ * the plug for its two jobs (`full`: all its schedules take it). Not with its padlock, as no new
  * schedules then. `gone`, not the family's.
  */
 export async function setSkipIn(
 	k: Pick<Kitchen, 'familyId' | 'run'>,
 	plugId: string,
 	from: Date | null,
-	until: Date | null
-): Promise<{ locked?: true; gone?: true }> {
+	until: Date | null,
+	on = false
+): Promise<{ locked?: true; gone?: true; long?: true; full?: true }> {
 	const [p] = await k.run((tx) =>
 		tx.select({ locked: plug.locked }).from(plug).where(eq(plug.id, plugId))
 	);
 	if (!p) return { gone: true };
 	if (p.locked) return { locked: true };
+	const skip = !!from && !!until;
+	if (skip && on) {
+		if (until.getTime() - from.getTime() > MAX_WINDOW_MS) return { long: true };
+		const [{ n }] = (await k.run((tx) =>
+			tx.select({ n: count() }).from(plugSchedule).where(eq(plugSchedule.plugId, plugId))
+		)) as [{ n: number }];
+		if (n >= MAX_SCHEDULES) return { full: true };
+	}
 	await k.run((tx) =>
 		tx
 			.update(plug)
-			.set({ skipFrom: from && until ? from : null, skipUntil: from && until ? until : null })
+			.set({
+				skipFrom: skip ? from : null,
+				skipUntil: skip ? until : null,
+				skipOn: skip && on
+			})
 			.where(eq(plug.id, plugId))
 	);
 	if (!from || !until) skips.delete(plugId);

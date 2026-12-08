@@ -511,10 +511,13 @@
 						{#if p.skipFrom && p.skipUntil}
 							<!-- «Que no se encienda solo esta tarde» (#557), by voice or Preguntar. -->
 							<div class="mb-2 flex items-center gap-2 text-amber-300">
+								<!-- On through it instead (#741): «esta noche de 1:00 a 5:00 en vez de su horario». -->
 								<span class="min-w-0 flex-1"
-									>⏭ No se enciende solo de {skipFormat.format(new Date(p.skipFrom))} a {skipFormat.format(
-										new Date(p.skipUntil)
-									)}</span
+									>{#if p.skipOn}🔁 Encendido de {skipFormat.format(new Date(p.skipFrom))} a {skipFormat.format(
+											new Date(p.skipUntil)
+										)}, en vez de su horario{:else}⏭ No se enciende solo de {skipFormat.format(
+											new Date(p.skipFrom)
+										)} a {skipFormat.format(new Date(p.skipUntil))}{/if}</span
 								>
 								<form method="post" action="?/unskip" use:enhance={thenSign}>
 									<input type="hidden" name="id" value={p.id} />

@@ -105,6 +105,8 @@ export interface PlugView {
 	/** Its schedules' «on» skipped (#557) from then until then (ISO); null, none to come. */
 	skipFrom: string | null;
 	skipUntil: string | null;
+	/** On through its skip, in place of its schedules (#741): «de 1:00 a 5:00 en vez de su horario». */
+	skipOn: boolean;
 	/** What last switched it, and why (plug-cause.ts); null, not known. */
 	lastSwitch: SwitchCause | null;
 	schedules: PlugScheduleView[];

@@ -102,6 +102,16 @@ export interface WallMoment {
 	time: string;
 }
 
+/**
+ * The plug's cron for one moment of one day (#741): «0 30 1 9 12 *», any weekday. It would come
+ * back in a year: Seilide and the satellite take it away when its while ends.
+ */
+export function onceCron(m: WallMoment) {
+	const [, month, day] = m.day.split('-').map(Number);
+	const [hour, minute] = m.time.split(':').map(Number);
+	return `0 ${minute} ${hour} ${day} ${month} *`;
+}
+
 const weekdayOf = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
 const nextDay = (day: string) => {
 	const d = new Date(`${day}T12:00:00Z`);
