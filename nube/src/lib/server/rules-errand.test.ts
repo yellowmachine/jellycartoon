@@ -906,3 +906,40 @@ test('paused and back by its number (#741, 3a): what it says, and only if they s
 	expect((await ruleRow(id)).paused).toBe(false);
 	expect(await setRulePaused(k, 'ana', id + 1000, true)).toBeNull();
 });
+
+test('a rule that pauses others (#741, 3b): a mode, said to the voice', async () => {
+	const { onEvent } = await import('./rules.ts');
+	const [{ id: termo }] = await db
+		.insert(rule)
+		.values(errand(fromNow(60)))
+		.returning({ id: rule.id });
+	const base = errand(fromNow(60));
+	const [{ id: mode }] = await db
+		.insert(rule)
+		.values({
+			...base,
+			said: 'cuando diga que nos vamos de vacaciones, para la del termo',
+			understood: 'Cuando digas que os vais de vacaciones, pausaré la del termo.',
+			spec: {
+				when: { kind: 'dicho', words: ['vacaciones'], minutesBefore: 0, time: null },
+				nodes: [
+					{
+						id: 'p1',
+						said: '',
+						do: {
+							then: 'pausar_reglas',
+							rules: { ids: [termo], said: ['Encenderé «Termo» 1 hora.'] },
+							notice: base.spec.notice,
+							say: false
+						},
+						next: null
+					}
+				],
+				once: false
+			} satisfies RuleSpec
+		})
+		.returning({ id: rule.id });
+	await onEvent(kitchen('A', 'ana'), 'dicho', 'nos vamos de vacaciones', 'ana');
+	expect((await ruleRow(termo)).paused).toBe(true);
+	expect((await ruleRow(mode)).paused).toBe(false);
+});

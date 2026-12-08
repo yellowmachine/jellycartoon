@@ -336,15 +336,18 @@ async function forgetOldErrands(k: Kitchen, rules: Rule[]) {
  * and the key and the voice's model to ask it with. `who`, who says the rule (null, the house).
  */
 async function pizcaContext(k: Kitchen, who: string | null) {
-	const [apiKey, settings, people, plugs, sensors, places] = await Promise.all([
+	const [apiKey, settings, people, plugs, sensors, places, seen] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
 		familyPeople(k),
 		plugsOf(k),
 		k.run((tx) => sensorsIn(tx, new Date(), false)),
 		// Theirs (#593), as OwnTracks has them: Casa and their saved places.
-		who && k.userId ? owntracksPlaceNames(k) : []
+		who && k.userId ? owntracksPlaceNames(k) : [],
+		// The rules they see (#741), to pause or resume by their numbers; a house's, the house's.
+		listRules(k, who ? (k.userId ?? null) : null)
 	]);
+	const rules = seen.map((r) => ({ id: r.id, said: r.understood }));
 	const context = [
 		localDay(),
 		localTime(),
@@ -352,9 +355,10 @@ async function pizcaContext(k: Kitchen, who: string | null) {
 		who ? `Quien habla es ${who}.` : 'Se dice en un satélite: es una regla de la casa.',
 		plugs.map((p) => `${p.name} (${PLUG_KINDS[p.kind].label.toLowerCase()})`),
 		sensors.map((s) => (s.home && sensors.length > 1 ? `${s.name} (el de casa)` : s.name)),
-		places
+		places,
+		rules.map((r) => `${r.id}: «${r.said}»`)
 	] as const;
-	return { apiKey, settings, people, plugs, sensors, context };
+	return { apiKey, settings, people, plugs, sensors, rules, context };
 }
 
 export async function translateRule(
@@ -364,7 +368,7 @@ export async function translateRule(
 ): Promise<{ spec: RuleSpec; understood: string } | { problem: string }> {
 	const text = said.trim().slice(0, MAX_RULE);
 	if (!text) return { problem: 'Falta la regla.' };
-	const { apiKey, settings, people, plugs, sensors, context } = await pizcaContext(k, who);
+	const { apiKey, settings, people, plugs, sensors, rules, context } = await pizcaContext(k, who);
 	if (!apiKey)
 		return { problem: 'Sin la clave de OpenRouter de la familia no sé entender reglas.' };
 	const accounts = people.filter((p) => p.userId);
@@ -402,7 +406,7 @@ export async function translateRule(
 			const p = accounts.find((a) => sameName(a.name, name));
 			return p ? { userId: p.userId!, name: p.name } : null;
 		},
-		{ plugs, sensors, now: { day: localDay(), time: localTime() } }
+		{ plugs, sensors, rules, now: { day: localDay(), time: localTime() } }
 	);
 	if ('problem' in made) return made;
 	// Sunset where the family lives (#666): without it, no time to wait for.
@@ -436,6 +440,7 @@ export async function translateCost(k: Kitchen, chars = 150) {
 		localTime(),
 		people.map((p) => p.name),
 		'',
+		[],
 		[],
 		[],
 		[]
@@ -867,7 +872,7 @@ async function expandInRule(
 	const who = r.userId
 		? ((await familyPeople(k)).find((p) => p.userId === r.userId)?.name ?? null)
 		: null;
-	const { apiKey, settings, people, plugs, sensors, context } = await pizcaContext(k, who);
+	const { apiKey, settings, people, plugs, sensors, rules, context } = await pizcaContext(k, who);
 	if (!apiKey)
 		return { problem: 'sin la clave de OpenRouter de la familia la IA no puede decidir' };
 	const today = localDay();
@@ -917,7 +922,7 @@ async function expandInRule(
 				const p = accounts.find((a) => sameName(a.name, name));
 				return p ? { userId: p.userId!, name: p.name } : null;
 			},
-			{ plugs, sensors }
+			{ plugs, sensors, rules: rules.filter((x) => x.id !== r.id) }
 		);
 		if ('problem' in made) {
 			console.warn('[reglas] Lo que decide la IA no vale', { id: r.id, why: made.problem });
@@ -1164,6 +1169,24 @@ async function doStep(
 	}
 	if (act.then === 'musica') {
 		if (r.userId) musicHome(k, r, r.userId, why);
+		return null;
+	}
+	// Other rules paused or resumed (#741, a mode): those its person sees, never itself.
+	if ((act.then === 'pausar_reglas' || act.then === 'reanudar_reglas') && act.rules) {
+		const paused = act.then === 'pausar_reglas';
+		const switched: string[] = [];
+		for (const id of act.rules.ids)
+			if (id !== r.id) {
+				const said = await setRulePaused(k, r.userId, id, paused);
+				if (said) switched.push(said);
+			}
+		console.info(
+			`[reglas] «${r.understood}»: ${paused ? 'pausa' : 'reanuda'} ${switched.length}: ${why}`,
+			{
+				id: r.id,
+				rules: act.rules.ids
+			}
+		);
 		return null;
 	}
 	const { notice } = act;

@@ -84,7 +84,9 @@ function fits(v: Value, type: KeyType): boolean {
 		v === null
 			? 'nil'
 			: Array.isArray(v)
-				? 'strings'
+				? v.length && v.every((x) => typeof x === 'number')
+					? 'numbers'
+					: 'strings'
 				: typeof v === 'object'
 					? 'hash'
 					: (typeof v as 'string' | 'number' | 'boolean');

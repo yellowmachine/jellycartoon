@@ -413,16 +413,55 @@ test("the prompt's own examples (#711, phase 1) are Pizca, and rules", async () 
 	const { readRule } = await import('./parse.ts');
 	const prompt = PIZCA_SYSTEM('2026-12-05', '10:00', ['Ana'], 'Quien habla es Ana.', [], [], []);
 	const examples = [...prompt.matchAll(/→\n(rule[\s\S]*?\nend)/g)].map((m) => m[1]!);
-	expect(examples).toHaveLength(5);
+	expect(examples).toHaveLength(6);
 	for (const text of examples) {
 		const made = specOf(translatedOf(readRule(text)), () => null, {
 			plugs: [
 				{ id: 'p1', name: 'Lámpara salón' },
 				{ id: 'p2', name: 'Termo' }
+			],
+			rules: [
+				{ id: 12, said: 'A las 7 encenderé «Termo» 1 hora' },
+				{ id: 15, said: 'Si va a llover, te avisaré de la ropa tendida' }
 			]
 		});
 		expect(made).toHaveProperty('spec');
 	}
+});
+
+test('other rules paused or resumed (#741, 3b): by their numbers, only those seen, and back', async () => {
+	const { specOf, actsOf, actSaid } = await import('#lib/rules.ts');
+	const { translatedOf } = await import('./translated.ts');
+	const { readRule } = await import('./parse.ts');
+	const rules = [
+		{ id: 12, said: 'A las 7 encenderé «Termo» 1 hora' },
+		{ id: 15, said: 'Si va a llover, te avisaré de la ropa tendida' }
+	];
+	const text = (ids: string, action = 'pause_rules') =>
+		`rule understood: "Al volver de vacaciones…" do\n  on heard("vacaciones")\n  ${action}(ids: ${ids})\nend`;
+	const made = specOf(translatedOf(readRule(text('[12, 15]'))), () => null, { rules });
+	if ('problem' in made) throw new Error(made.problem);
+	const [act] = actsOf(made.spec);
+	expect(act).toMatchObject({
+		then: 'pausar_reglas',
+		rules: { ids: [12, 15], said: rules.map((r) => r.said) },
+		say: false
+	});
+	expect(actSaid(act!, true)).toBe(
+		'pausaría «A las 7 encenderé «Termo» 1 hora», «Si va a llover, te avisaré de la ropa tendida»'
+	);
+	// Printed and read again: the same text, `pause_rules(ids: [12, 15])`.
+	const printed = printRule(made.spec);
+	expect(printed).toContain('pause_rules(ids: [12, 15]');
+	expect(printRule({ ...made.spec, nodes: parseRule(printed).nodes })).toBe(printed);
+	expect(
+		specOf(translatedOf(readRule(text('[12]', 'resume_rules'))), () => null, { rules })
+	).toMatchObject({ spec: { nodes: [{ do: { then: 'reanudar_reglas' } }] } });
+	// One not seen, none, or not numbers: refused.
+	expect(specOf(translatedOf(readRule(text('[99]'))), () => null, { rules })).toEqual({
+		problem: 'No hay ninguna regla con el número 99.'
+	});
+	expect(() => readRule(text('["termo"]'))).toThrow();
 });
 
 test('asked of the AI (#711): what is not Pizca, asked again with where and why; at most twice', async () => {

@@ -24,6 +24,7 @@ import type { HourAhead } from 'comun/weather.ts';
 import {
 	expenseSaid,
 	musicSaid,
+	rulesSaid,
 	plugSaid,
 	ruleSaid,
 	sunsetSaid,
@@ -194,6 +195,7 @@ export interface Outcome {
 		| 'enchufe'
 		| 'gasto'
 		| 'musica'
+		| 'reglas'
 		| 'propone'
 		| 'decide'
 		| null;
@@ -385,6 +387,15 @@ export async function simulate({
 		}
 		if (a.then === 'musica') {
 			said(r, minute, 'musica', `${capital(musicSaid('seguiría'))}, si sonaba. Porque ${why}.`);
+			return;
+		}
+		if ((a.then === 'pausar_reglas' || a.then === 'reanudar_reglas') && a.rules) {
+			said(
+				r,
+				minute,
+				'reglas',
+				`${capital(rulesSaid(a.rules, a.then === 'pausar_reglas', true))}. Porque ${why}.`
+			);
 			return;
 		}
 		if (a.then === 'gasto' && a.expense) {
