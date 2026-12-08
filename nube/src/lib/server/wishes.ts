@@ -776,7 +776,20 @@ export async function setWishPriority(
 export async function deleteWish(k: Kitchen, userId: string, kid: boolean, id: number) {
 	const personId = await wishPerson(k, id);
 	if (personId === null || !(await writesIn(k, userId, kid, personId))) return false;
-	await k.run((tx) => tx.delete(wish).where(eq(wish.id, id)));
+	// One bought stays, the house's memory (who gave what; «Deshacer» puts it back on the list):
+	// only a purchase never wished (always in one's own list) is gone, undone by who bought it.
+	const gone = await k.run((tx) =>
+		tx
+			.delete(wish)
+			.where(
+				and(
+					eq(wish.id, id),
+					or(isNull(wish.boughtOn), and(eq(wish.direct, true), eq(wish.boughtBy, userId)))
+				)
+			)
+			.returning({ id: wish.id })
+	);
+	if (!gone.length) return false;
 	changed(k.familyId);
 	return true;
 }
