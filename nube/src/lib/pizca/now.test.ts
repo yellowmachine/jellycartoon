@@ -941,3 +941,54 @@ test('more of Rails’ days and moments (#742): from_now, ago, past?, between?, 
 	expect(fails('return today.between?(today)')).toContain('takes the two ends');
 	expect(fails('return 5.from_now')).toContain('has no `from_now`');
 });
+
+test('Ruby as the AI writes it (#743): if/unless at the end, unless, ?:, &., ||, present?, size, uniq, texts', async () => {
+	const answer = async (body: string) => (await runOrder(order(body), M, host().h)).value?.v;
+	const effects = async (body: string) =>
+		(await runOrder(order(body), M, host().h)).effects.map((e) => e.args.text);
+	// An `if` of one step, at the end of its line; `unless`, its opposite.
+	expect(
+		await effects(
+			'notify("Hay citas") if events(days: 7).any?\nnotify("Nada") unless events(days: 7).any?'
+		)
+	).toEqual(['Hay citas']);
+	expect(
+		await answer(
+			'citas = events(days: 7, words: ["zzz"])\nreturn "No hay citas" if citas.empty?\n"Hay #{citas.count}"'
+		)
+	).toBe('No hay citas');
+	expect(
+		await answer(
+			'unless events(days: 7).empty?\n  notify("Sí")\nelse\n  notify("No")\nend\nreturn "ok"'
+		)
+	).toBe('ok');
+	expect(
+		await effects('unless events(days: 7).empty? then notify("Sí") else notify("No") end')
+	).toEqual(['Sí']);
+	// `a ? b : c`, also after a name that ends in `?`.
+	expect(await answer('return events(days: 7).empty? ? "nada" : "algo"')).toBe('algo');
+	expect(await answer('n = events(days: 7).count\nreturn n > 3 ? "muchas" : "pocas"')).toBe(
+		'muchas'
+	);
+	// `&.` and `||`: nil gives nil, then what goes after.
+	expect(
+		await answer('c = events(days: 7, words: ["zzz"]).first\nreturn c&.title || "ninguna"')
+	).toBe('ninguna');
+	expect(
+		await answer('c = events(days: 7).find { |x| x.time == nil }\nreturn c.time || "todo el día"')
+	).toBe('todo el día');
+	expect(await answer('return events(days: 7).first.time || "todo el día"')).toBe('10:00');
+	// `present?`, `blank?`, `size`, `length`, `uniq`.
+	expect(await answer('return events(days: 7).first.notes.present?')).toBe(false);
+	expect(await answer('return events(days: 7).blank?')).toBe(false);
+	expect(await answer('return events(days: 7).size + events(days: 7).length')).toBe(12);
+	expect(await answer('return events(days: 7).map { |c| c.day }.uniq.count')).toBe(1);
+	// Texts.
+	expect(await answer('return events(days: 7).first.title.upcase')).toBe('DENTISTA');
+	expect(await answer('return "pEDIATRA de luis".capitalize')).toBe('Pediatra de luis');
+	expect(await answer('return events(days: 7).count { |c| c.title.start_with?("pedi") }')).toBe(1);
+	// What is not: said so.
+	expect(fails('return 1 || "x"')).toContain('`||` gives number or what goes after it');
+	expect(fails('return events(days: 7).size(2)')).toContain('`size` takes nothing');
+	expect(fails('return "x".start_with?')).toContain('takes its text');
+});

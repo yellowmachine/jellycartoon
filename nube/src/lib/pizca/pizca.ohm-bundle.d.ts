@@ -24,6 +24,8 @@ export interface PizcaActionDict<T> extends BaseActionDict<T> {
   Body?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode, arg2: IterationNode) => T;
   Seps?: (this: NonterminalNode, arg0: IterationNode) => T;
   Stmt?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+  Modified?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: NonterminalNode) => T;
+  Unless?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: IterationNode, arg3: NonterminalNode, arg4: IterationNode, arg5: IterationNode, arg6: NonterminalNode) => T;
   On?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
   If?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
   IfRest_brace?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: TerminalNode, arg3: NonterminalNode, arg4: TerminalNode, arg5: IterationNode) => T;
@@ -53,7 +55,8 @@ export interface PizcaActionDict<T> extends BaseActionDict<T> {
   BareArg_value?: (this: NonterminalNode, arg0: NonterminalNode) => T;
   BareArg?: (this: NonterminalNode, arg0: NonterminalNode) => T;
   argSep?: (this: NonterminalNode, arg0: NonterminalNode | TerminalNode) => T;
-  Expr?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
+  Expr?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode, arg3: IterationNode, arg4: IterationNode) => T;
+  Or?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
   And?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
   Not_not?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
   Not?: (this: NonterminalNode, arg0: NonterminalNode) => T;
@@ -63,6 +66,7 @@ export interface PizcaActionDict<T> extends BaseActionDict<T> {
   Postfix?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode) => T;
   PostOp_each?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: IterationNode, arg3: NonterminalNode) => T;
   PostOp_dot?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: IterationNode, arg3: IterationNode) => T;
+  PostOp_safe?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: IterationNode, arg3: IterationNode) => T;
   PostOp?: (this: NonterminalNode, arg0: NonterminalNode) => T;
   BraceBlock?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: NonterminalNode, arg3: TerminalNode) => T;
   DoBlock?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: NonterminalNode, arg3: NonterminalNode) => T;
@@ -115,6 +119,7 @@ export interface PizcaActionDict<T> extends BaseActionDict<T> {
   now_?: (this: NonterminalNode, arg0: TerminalNode) => T;
   on_?: (this: NonterminalNode, arg0: TerminalNode) => T;
   if_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+  unless_?: (this: NonterminalNode, arg0: TerminalNode) => T;
   elsif_?: (this: NonterminalNode, arg0: TerminalNode) => T;
   else_?: (this: NonterminalNode, arg0: TerminalNode) => T;
   end_?: (this: NonterminalNode, arg0: TerminalNode) => T;

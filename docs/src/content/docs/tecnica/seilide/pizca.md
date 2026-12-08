@@ -147,14 +147,22 @@ Pizca {
 
   Stmt = On
        | If
+       | Unless
        | Begin
        | Supervised
        | For
+       | Modified
        | Return
        | Retry
        | Assign
        | Command
        | ExprStmt
+
+  // `return "No hay citas" if citas.empty?`, `notify "…" unless x` (#743): an `if` of one step.
+  Modified = (Return | Assign | Command | ExprStmt) (if_ | unless_) Expr
+
+  // `unless c … else … end` (#743): an `if not c`.
+  Unless = unless_ Expr then_? Body (else_ Body)? end_
 
   // `on place("casa", moment: :arrive)`, or without brackets.
   On = on_ (Call | Command)
@@ -204,7 +212,9 @@ Pizca {
 
   // ── Expressions, from the loosest ──────────────────────────────────────────────────────────
 
-  Expr = And (orOp And)*
+  // `a ? b : c` (#743), as an `if` that gives a value.
+  Expr = Or ("?" Expr ":" Expr)?
+  Or = And (orOp And)*
   And = Not (and_ Not)*
   Not = not_ Not  -- not
       | Compare
@@ -216,6 +226,7 @@ Pizca {
   Postfix = Primary PostOp*
   PostOp = "." each_ CallArgs? (BraceBlock | DoBlock)  -- each
          | "." name CallArgs? BraceBlock?               -- dot
+         | "&." name CallArgs? BraceBlock?              -- safe
 
   BraceBlock = "{" BlockParam? Body "}"
   DoBlock = do_ BlockParam? Body end_
@@ -259,7 +270,7 @@ Pizca {
 
   // A statement that goes on (`x.y`, `x + 1`): not a command. Said as «not», so what it would
   // have expected is not among what an error says was expected.
-  goesOn = (" " | "\t" | "\r" | comment)* ~(sep | "}" | end_ | else_ | elsif_ | rescue_ | end) any
+  goesOn = (" " | "\t" | "\r" | comment)* ~(sep | "}" | end_ | else_ | elsif_ | rescue_ | if_ | unless_ | end) any
 
   idStart = "a".."z" | "_"
   idChar = "a".."z" | "0".."9" | "_" | "?"
@@ -298,10 +309,12 @@ Pizca {
 
   keyword = rule_ | now_ | on_ | if_ | elsif_ | else_ | end_ | do_ | then_ | not_ | and_ | or_
           | supervised_ | return_ | true_ | false_ | nil_ | for_ | in_ | begin_ | rescue_ | retry_
+          | unless_
   rule_ = "rule" ~idChar
   now_ = "now" ~idChar
   on_ = "on" ~idChar
   if_ = "if" ~idChar
+  unless_ = "unless" ~idChar
   elsif_ = "elsif" ~idChar
   else_ = "else" ~idChar
   end_ = "end" ~idChar
@@ -326,7 +339,7 @@ Pizca {
 
 ### Prioridad de los operadores
 
-De menos a más prioridad: `or`/`||`, `and`, `not`, comparación (`==`, `!=`, `<`, `>`, `<=`, `>=`;
+De menos a más prioridad: el ternario `? :`, `or`/`||`, `and`, `not`, comparación (`==`, `!=`, `<`, `>`, `<=`, `>=`;
 no se encadenan), `+`/`-`, `*`/`/`, y por último el acceso con punto (`.campo`, `.metodo(…)` y los
 bloques). Una regla solo usa `and`, `not` y la comparación de una respuesta (`dias > 3`,
 `tipo == "trabajo"`). `or` y la aritmética son de las órdenes.
@@ -390,7 +403,15 @@ cuando, y es mejor leerlo que pedir otro intento:
 - un disparador sin su `on` (`daily(time: "08:00")`) arriba del todo;
 - `else, said: "…"`, que se lee y se tira (un `else` no es un paso);
 - `Date.today` como `today`, `Time.now` como `Time.current`, `||` como `or` y `for x in xs` como
-  `xs.each`.
+  `xs.each`;
+- (#743) `if` y `unless` al final de la línea (`return "No hay citas" if citas.empty?`), que son un
+  `if` de un paso; con un `return` y más líneas detrás, esas líneas son su `else` (la cláusula de
+  guarda de Ruby). `unless … else … end` es un `if not`. El ternario `a ? b : c` es un `if` que da
+  un valor. Todo esto se traduce en `syntax.ts`, así que vale igual en reglas y en órdenes;
+- (#743, solo órdenes) `&.` (nil da nil), `x || "por defecto"` (el primero que no es nil ni
+  `false`, como en Ruby: entre dos `true`/`false` sigue siendo el `or` de siempre), `present?` y
+  `blank?` de cualquier valor, `size` y `length` como `count`, `uniq`, y en los textos `upcase`,
+  `downcase`, `capitalize`, `strip`, `start_with?` y `end_with?`.
 
 ## Los mensajes de error
 

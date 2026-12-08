@@ -211,6 +211,16 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			case 'field':
 			case 'method': {
 				const of = await value(e.of, ctx);
+				// Rails' `present?` and `blank?` (#743): not nil nor empty («», []).
+				if (e.name === 'present?' || e.name === 'blank?') {
+					const full =
+						of.v !== null &&
+						!(typeof of.v === 'string' && !of.v.trim()) &&
+						!(Array.isArray(of.v) && !of.v.length);
+					return T0(e.name === 'present?' ? full : !full, of.o);
+				}
+				// After `&.` (#743): nil gives nil.
+				if (of.v === null && e.safe) return T0(null, of.o);
 				if (of.v === null) unknown(`what has \`${e.name}\``);
 				if (Array.isArray(of.v)) return listMethod(e, of as T & { v: Val[] }, ctx);
 				if (isRec(of.v))
@@ -234,6 +244,16 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 					const d = e.args[0] ? await value(e.args[0], ctx) : T0(0);
 					const p = 10 ** Math.max(0, Math.min(6, Number(d.v) || 0));
 					return T0(Math.round(Number(of.v) * p) / p, of.o | d.o);
+				}
+				if (
+					typeof of.v === 'string' &&
+					(e.name === 'start_with?' || e.name === 'end_with?') &&
+					e.k === 'method'
+				) {
+					const w = await value(e.args[0]!, ctx);
+					if (w.v === null) return T0(null, of.o | w.o);
+					const [a, b] = [of.v.toLowerCase(), String(w.v).toLowerCase()];
+					return T0(e.name === 'start_with?' ? a.startsWith(b) : a.endsWith(b), of.o | w.o);
 				}
 				if (typeof of.v === 'string' && e.name === 'include?' && e.k === 'method') {
 					const w = await value(e.args[0]!, ctx);
@@ -278,6 +298,13 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				return T0(got.slice(0, c.max), o);
 			}
 			case 'bin': {
+				// `x || "por defecto"` (#743): the first that is not nil nor false; which one, from `a`.
+				if (e.op === 'or' && e.value) {
+					const a = await value(e.a, ctx);
+					if (a.v !== null && a.v !== false) return a;
+					const b = await value(e.b, ctx);
+					return T0(b.v, a.o | b.o);
+				}
 				if (e.op === 'and' || e.op === 'or') {
 					const a = await value(e.a, ctx);
 					if (e.op === 'and' && a.v === false) return a;
@@ -465,6 +492,22 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				);
 			case 'reverse':
 				return T0([...of.v].reverse(), of.o);
+			case 'size':
+			case 'length':
+				return T0(of.v.length, of.o);
+			case 'uniq': {
+				// Records by which one; the rest by their value.
+				const seen = new Set<string>();
+				return T0(
+					of.v.filter((v) => {
+						const key = isRec(v) ? `r:${v.record}:${v.id}` : JSON.stringify(v);
+						if (seen.has(key)) return false;
+						seen.add(key);
+						return true;
+					}),
+					of.o
+				);
+			}
 			case 'min_by':
 			case 'max_by':
 			case 'sort_by': {
@@ -850,6 +893,14 @@ function ownOf(name: string, kind: Kind | undefined, v: Val, now: string): Val |
 		if (name === 'day') return v.slice(0, 10);
 		if (name === 'time') return v.slice(11, 16);
 		if (name === 'when') return whenOf(v, today);
+	}
+	// A text's own (#743).
+	if (kind === undefined && typeof v === 'string') {
+		if (name === 'upcase') return v.toLocaleUpperCase('es');
+		if (name === 'downcase') return v.toLocaleLowerCase('es');
+		if (name === 'capitalize')
+			return v.charAt(0).toLocaleUpperCase('es') + v.slice(1).toLocaleLowerCase('es');
+		if (name === 'strip') return v.trim();
 	}
 	if ((kind === 'duration' || kind === 'days') && typeof v === 'number') {
 		if (name === 'in_minutes') return v;

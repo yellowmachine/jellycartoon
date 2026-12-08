@@ -36,8 +36,17 @@ export type SExpr =
 	| { k: 'hash'; pairs: { key: string; value: SExpr; at: number }[]; at: number }
 	| { k: 'var'; name: string; at: number }
 	/** `at`: the name, after the dot. */
-	| { k: 'field'; of: SExpr; name: string; at: number }
-	| { k: 'method'; of: SExpr; name: string; args: SArg[] | null; block?: SBlock; at: number }
+	/** `safe`: after `&.` (#743), nil gives nil. */
+	| { k: 'field'; of: SExpr; name: string; safe?: true; at: number }
+	| {
+			k: 'method';
+			of: SExpr;
+			name: string;
+			args: SArg[] | null;
+			block?: SBlock;
+			safe?: true;
+			at: number;
+	  }
 	/** `bare`: without brackets, to the end of the line (`notify "x"`, `music_home`). */
 	| { k: 'call'; name: string; args: SArg[]; bare: boolean; at: number }
 	/** `at`: the operator. */
@@ -147,6 +156,34 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 	On(_on, call) {
 		const c = call.syn() as SExpr | SStmt;
 		return { k: 'on', call: (c.k === 'expr' ? c.e : c) as SExpr & { k: 'call' }, at: at(this) };
+	},
+	Modified(stmt, kw, cond) {
+		const c = cond.syn() as SExpr;
+		return {
+			k: 'if',
+			cond: kw.sourceString === 'unless' ? { k: 'not', a: c, at: at(kw) } : c,
+			said: null,
+			then: [stmt.syn() as SStmt],
+			else: [],
+			hasElse: false,
+			elsif: false,
+			elseSaid: null,
+			at: at(kw)
+		} satisfies SIf;
+	},
+	Unless(_unless, cond, _then, body, _else, other, _end) {
+		const o = other.children[0];
+		return {
+			k: 'if',
+			cond: { k: 'not', a: cond.syn() as SExpr, at: at(cond) },
+			said: null,
+			then: body.syn() as SStmt[],
+			else: o ? (o.syn() as SStmt[]) : [],
+			hasElse: !!o,
+			elsif: false,
+			elseSaid: null,
+			at: at(this)
+		} satisfies SIf;
 	},
 	If(_if, rest) {
 		return { ...(rest.syn() as Omit<SIf, 'k' | 'at'>), k: 'if', at: at(this) } satisfies SIf;
@@ -278,7 +315,23 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 		return { key: null, value: value.syn(), at: at(this) } satisfies SArg;
 	},
 
-	Expr(first, ops, rest) {
+	Expr(cond, _q, yes, _c, no) {
+		const y = yes.children[0];
+		if (!y) return cond.syn();
+		const value = (n: Node): SStmt => ({ k: 'expr', e: n.syn() as SExpr, at: at(n) });
+		return {
+			k: 'if',
+			cond: cond.syn() as SExpr,
+			said: null,
+			then: [value(y)],
+			else: [value(no.children[0]!)],
+			hasElse: true,
+			elsif: false,
+			elseSaid: null,
+			at: at(this)
+		} satisfies SIf;
+	},
+	Or(first, ops, rest) {
 		return chain(first, ops, rest, () => 'or');
 	},
 	And(first, ops, rest) {
@@ -333,6 +386,22 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 						at: at(name)
 					}
 				: { k: 'field', of, name: name.sourceString, at: at(name) };
+	},
+	PostOp_safe(_dot, name, args, block) {
+		const a = opt(args);
+		const b = opt(block);
+		return (of: SExpr): SExpr =>
+			a || b
+				? {
+						k: 'method',
+						of,
+						name: name.sourceString,
+						args: a ? a.syn() : null,
+						...(b ? { block: b.syn() } : {}),
+						safe: true,
+						at: at(name)
+					}
+				: { k: 'field', of, name: name.sourceString, safe: true, at: at(name) };
 	},
 	BraceBlock(_o, param, body, _c) {
 		return { param: opt(param)?.syn() ?? null, body: body.syn(), at: at(this) } satisfies SBlock;
@@ -436,7 +505,7 @@ function found(text: string, i: number) {
 	return `\`${m[1] ?? m[0]}\``;
 }
 
-const ALLOWED = /[a-z0-9_ \t\r\n"'#:()[\]{},=!<>;.|+\-*/?]/;
+const ALLOWED = /[a-z0-9_ \t\r\n"'#:()[\]{},=!<>;.|&+\-*/?]/;
 
 /** Why `m` failed, as the hand-written reader said it: what to write, where. */
 /**

@@ -647,3 +647,24 @@ end
 		'a `begin` cannot go inside another'
 	);
 });
+
+test('an `if` at the end of a line and `unless` in a rule (#743): the same tree as the long `if`', () => {
+	const long = parseRule(
+		'rule do\n  on daily(time: "08:00")\n  if night\n    notify("Hola")\n  end\nend'
+	);
+	expect(parseRule('rule do\n  on daily(time: "08:00")\n  notify("Hola") if night\nend')).toEqual(
+		long
+	);
+	expect(parseRule('rule do\n  on daily(time: "08:00")\n  notify "Hola" if night\nend')).toEqual(
+		long
+	);
+	const not = parseRule(
+		'rule do\n  on daily(time: "08:00")\n  if not night\n    notify("Hola")\n  end\nend'
+	);
+	expect(
+		parseRule('rule do\n  on daily(time: "08:00")\n  notify("Hola") unless night\nend')
+	).toEqual(not);
+	expect(
+		parseRule('rule do\n  on daily(time: "08:00")\n  unless night\n    notify("Hola")\n  end\nend')
+	).toEqual(not);
+});

@@ -26,10 +26,12 @@ export type Expr = (
 	| { k: 'str'; parts: (string | Expr)[]; at: Pos }
 	| { k: 'list'; items: Expr[]; at: Pos }
 	| { k: 'var'; name: string; at: Pos }
-	| { k: 'field'; of: Expr; name: string; at: Pos }
-	| { k: 'method'; of: Expr; name: string; args: Expr[]; block?: Block; at: Pos }
+	/** `safe`: after `&.` (#743), nil gives nil. */
+	| { k: 'field'; of: Expr; name: string; safe?: true; at: Pos }
+	| { k: 'method'; of: Expr; name: string; args: Expr[]; block?: Block; safe?: true; at: Pos }
 	| { k: 'call'; name: string; args: Expr[]; kw: Record<string, Expr>; at: Pos }
-	| { k: 'bin'; op: BinOp; a: Expr; b: Expr; at: Pos }
+	/** `value`: an `or` of values, not of yes or no (#743): `c.time || "todo el día"`. */
+	| { k: 'bin'; op: BinOp; a: Expr; b: Expr; value?: true; at: Pos }
 	| { k: 'not'; a: Expr; at: Pos }
 	/** `if c then a elsif d then b else e end` as a value, as Ruby: without `else`, nil. */
 	| { k: 'ifx'; cond: Expr; then: Expr; else: Expr | null; at: Pos }
@@ -93,7 +95,10 @@ const LIST_METHODS = new Set([
 	'max_by',
 	'sort',
 	'sort_by',
-	'reverse'
+	'reverse',
+	'size',
+	'length',
+	'uniq'
 ]);
 const BLOCK_VALUE = new Set([
 	'map',
@@ -142,6 +147,8 @@ export const WEEKDAY_ASKS = [
 	'friday?',
 	'saturday?'
 ] as const;
+/** A text's own (#743), another text. */
+const TEXT_METHODS = ['upcase', 'downcase', 'capitalize', 'strip'];
 /** Asked of a day or a moment against now (#742): `c.at.past?`, `c.day.today?`. */
 const NOW_ASKS = ['past?', 'future?', 'today?'];
 const WORDS = new Set([
@@ -197,7 +204,7 @@ class OrderRead {
 	}
 
 	private stmts(list: SStmt[]): NowStmt[] {
-		return list.map((s) => this.stmt(s));
+		return guarded(list).map((s) => this.stmt(s));
 	}
 
 	private name(v: string, what: string, at: number) {
@@ -321,7 +328,13 @@ class OrderRead {
 					this.fail(`unexpected \`${e.name}\``, e.at);
 				return { k: 'var', name: e.name, at };
 			case 'field':
-				return { k: 'field', of: this.expr(e.of), name: e.name, at };
+				return {
+					k: 'field',
+					of: this.expr(e.of),
+					name: e.name,
+					...(e.safe ? { safe: true as const } : {}),
+					at
+				};
 			case 'method':
 				return {
 					k: 'method',
@@ -329,6 +342,7 @@ class OrderRead {
 					name: e.name,
 					args: e.args ? this.args(e.args).args : [],
 					...(e.block ? { block: this.block(e.name, e.block) } : {}),
+					...(e.safe ? { safe: true as const } : {}),
 					at
 				};
 			case 'call':
@@ -426,6 +440,19 @@ function tail(list: NowStmt[]) {
 export function readOrder(text: string): Order {
 	const { tree, pos } = readOrderSyntax(text);
 	return new OrderRead(pos).order(tree.keys, tree.body);
+}
+
+/**
+ * Ruby's guard (#743): `return "No hay citas" if citas.empty?` and the lines after it are an `if`
+ * whose `else` is those lines; so `return` stays the last of each branch.
+ */
+function guarded(list: SStmt[]): SStmt[] {
+	const i = list.findIndex(
+		(s, j) => s.k === 'if' && !s.hasElse && s.then.at(-1)?.k === 'return' && j < list.length - 1
+	);
+	if (i < 0) return list;
+	const s = list[i] as SIf;
+	return [...list.slice(0, i), { ...s, else: guarded(list.slice(i + 1)), hasElse: true }];
 }
 
 // ——— Checked against the manifest ———
@@ -532,6 +559,20 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			return { t: { k: 'bool' }, nullable: of.nullable };
 		}
+		// Rails' `present?` and `blank?` (#743): not nil nor empty, of anything.
+		if (e.name === 'present?' || e.name === 'blank?') {
+			if (args) fail(e.at, `\`${e.name}\` takes nothing`);
+			return { t: { k: 'bool' }, nullable: false };
+		}
+		if (of.t.k === 'text') {
+			if (TEXT_METHODS.includes(e.name)) return own({ k: 'text' });
+			if (e.name === 'start_with?' || e.name === 'end_with?') {
+				if (e.k !== 'method' || e.args.length !== 1 || e.block)
+					fail(e.at, `\`${e.name}\` takes its text: \`${e.name}("…")\``);
+				fits(expr(e.args[0]!, false), { k: 'text' }, false, e.args[0]!.at, `\`${e.name}\`’s text`);
+				return { t: { k: 'bool' }, nullable: of.nullable };
+			}
+		}
 		const d = DURATIONS[e.name];
 		if (of.t.k === 'number' && d) return own({ k: 'duration', days: d.days });
 		// `2.hours.from_now`, `3.days.ago`: from the moment the order runs.
@@ -596,7 +637,12 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'field': {
 				const of = expr(e.of, inBlock);
-				if (of.t.k === 'list' || of.t.k === 'texts') return listMethod(e, of, inBlock);
+				if (
+					(of.t.k === 'list' || of.t.k === 'texts') &&
+					e.name !== 'present?' &&
+					e.name !== 'blank?'
+				)
+					return listMethod(e, of, inBlock);
 				const mine = member(e, of);
 				if (mine) return mine;
 				if (of.t.k !== 'record') fail(e.at, `${typeName(of.t)} has no \`${e.name}\``);
@@ -613,7 +659,12 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'method': {
 				const of = expr(e.of, inBlock);
-				if (of.t.k === 'list' || of.t.k === 'texts') return listMethod(e, of, inBlock);
+				if (
+					(of.t.k === 'list' || of.t.k === 'texts') &&
+					e.name !== 'present?' &&
+					e.name !== 'blank?'
+				)
+					return listMethod(e, of, inBlock);
 				const mine = member(e, of);
 				if (mine) return mine;
 				if (of.t.k === 'number' && e.name === 'round') {
@@ -674,6 +725,13 @@ export function checkOrder(order: Order, m: Manifest) {
 				const a = expr(e.a, inBlock);
 				const b = expr(e.b, inBlock);
 				if (['+', '-', '*', '/'].includes(e.op)) return arithmetic(e, a, b);
+				// `x || "por defecto"` (#743): the first that is not nil (nor false), as Ruby.
+				if (e.op === 'or' && a.t.k !== 'bool' && a.t.k !== 'nil') {
+					if (b.t.k !== 'nil' && !same(a.t, b.t))
+						fail(e.at, `\`||\` gives ${typeName(a.t)} or what goes after it: not ${typeName(b.t)}`);
+					e.value = true;
+					return { t: a.t, nullable: b.nullable || b.t.k === 'nil' };
+				}
 				if (e.op === 'and' || e.op === 'or') {
 					fits(a, { k: 'bool' }, true, e.a.at, `\`${e.op}\``);
 					fits(b, { k: 'bool' }, true, e.b.at, `\`${e.op}\``);
@@ -851,7 +909,13 @@ export function checkOrder(order: Order, m: Manifest) {
 				return e.name === 'sort_by' ? of : { t: item.t, nullable: true };
 			}
 			case 'reverse':
+			case 'uniq':
 				return of;
+			case 'size':
+			case 'length':
+				if (args.length || (e.k === 'method' && e.block))
+					fail(e.at, `\`${e.name}\` takes nothing; to count some, \`count { |x| … }\``);
+				return { t: { k: 'number' }, nullable: false };
 			case 'empty?':
 			case 'any?':
 				if (e.name === 'any?' && e.k === 'method' && e.block) {
