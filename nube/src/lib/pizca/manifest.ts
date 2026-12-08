@@ -75,7 +75,29 @@ export interface EffectDecl {
 	 * records), offered for a yes, all at once.
 	 */
 	autonomous: boolean;
+	/** What its records must have for it to be done on them (an hour before needs a time). */
+	needs?: NeedDecl[];
 }
+
+/**
+ * A field an effect needs its records to have (not nil), maybe only with some arguments: told to
+ * the AI with the effect, to leave those out and name them; and checked when it runs, where the
+ * records without it are left out of it and said with `lacking` and `instead` (2026-12-08: an hour
+ * before on two events without time, «Hecho» while nothing was set).
+ */
+export interface NeedDecl {
+	/** Only with these arguments (symbols by their name): `{ value: 'hour_before' }`. None, always. */
+	when?: Record<string, string>;
+	field: string;
+	/** Said of those without it, one and several: «no tiene hora», «no tienen hora». */
+	lacking: [string, string];
+	/** What may be done instead, for one and for several: «puedo avisar el día antes…». */
+	instead?: [string, string];
+}
+
+/** The needs of an effect that apply with these arguments. */
+export const needsWith = (d: EffectDecl, args: Record<string, unknown>) =>
+	(d.needs ?? []).filter((n) => Object.entries(n.when ?? {}).every(([k, v]) => args[k] === v));
 
 export interface Manifest {
 	records: Record<string, RecordDecl>;
@@ -138,6 +160,16 @@ export function manifestSaid(m: Manifest): string {
 				.map(([a, d]) => `${a}: ${typeSaid(d.type)}${d.optional ? ' (optional)' : ''}`)
 		];
 		out.push(`- ${name}(${args.join(', ')}): ${e.about}`);
+		for (const n of e.needs ?? [])
+			out.push(
+				`    Needs${
+					n.when
+						? ` with ${Object.entries(n.when)
+								.map(([k, v]) => `${k}: :${v}`)
+								.join(', ')}`
+						: ''
+				}: each ${e.target?.record ?? 'record'} with \`.${n.field}\` (not nil). Pass only those (\`select { |x| x.${n.field}.present? }\`), and say in the answer which were left out (\`reject { |x| x.${n.field}.present? }\`) and why.`
+			);
 	}
 	return out.join('\n');
 }

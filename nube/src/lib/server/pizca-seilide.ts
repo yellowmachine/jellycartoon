@@ -25,7 +25,6 @@ import type { OrderProposal } from '#lib/server/inbox-store.ts';
 import { completeJson, completeText } from '#lib/server/openrouter.ts';
 import { voiceSettings } from '#lib/server/voice/settings.ts';
 import { effectSaid } from '#lib/order-said.ts';
-import { labelOf, withoutUntimed } from '#lib/server/order-untimed.ts';
 import { askPizca, codeOf } from '#lib/pizca/ask.ts';
 import {
 	EXPENSES_MAX,
@@ -456,6 +455,15 @@ function hostOf(
 	};
 }
 
+/**
+ * «Dentista, jueves 10 17:30»; one that repeats, «Natación, lunes 7 17:00 y las siguientes»: its
+ * reminder is the event's, for every time (Preguntar's AI took it for that one only, 2026-12-06).
+ */
+const labelOf = (r: Rec) =>
+	r.record === 'plug'
+		? String(r.fields.name)
+		: `${String(r.fields.title)}, ${dayName(String(r.fields.day))}${r.fields.time ? ` ${String(r.fields.time)}` : ''}${r.fields.repeats ? ' y las siguientes' : ''}`;
+
 export type SavedEffect = OrderProposal['effects'][number];
 const saved = (e: PlannedEffect): SavedEffect => ({
 	effect: e.effect,
@@ -711,7 +719,12 @@ export async function planOrder(
 		}
 		throw error;
 	}
-	const { effects, skipped } = withoutUntimed(plan.effects);
+	const effects = plan.effects;
+	// What was left out for lacking what its effect needs (the manifest's `needs`), said.
+	const skipped = plan.left.map(({ targets, need }) => {
+		const i = targets.length === 1 ? 0 : 1;
+		return `${targets.map((t) => `«${labelOf(t)}»`).join(', ')} ${need.lacking[i]}${need.instead ? `: ${need.instead[i]}` : ''}`;
+	});
 	// A plug's exception (#741), worked out now: its card shows it as it will be.
 	for (const e of effects) if (e.effect === 'plug_window') e.supervised = true;
 	const resolved = async (list: SavedEffect[]) => {

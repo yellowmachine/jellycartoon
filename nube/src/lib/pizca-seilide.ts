@@ -368,7 +368,18 @@ export const SEILIDE_MANIFEST: Manifest = {
 				'sets the events’ notice (as `x.reminder = …` does, one by one): :hour_before, :day_before or :none',
 			target: { record: 'event', many: true },
 			args: { value: { type: { k: 'symbol', oneOf: REMINDERS }, about: 'which notice' } },
-			autonomous: true
+			autonomous: true,
+			needs: [
+				{
+					when: { value: 'hour_before' },
+					field: 'time',
+					lacking: ['no tiene hora', 'no tienen hora'],
+					instead: [
+						'puedo avisar el día antes, o dime a qué hora es',
+						'puedo avisar el día antes, o dime a qué hora son'
+					]
+				}
+			]
 		},
 		plug_window: {
 			about:
@@ -439,12 +450,18 @@ ${manifestSaid(m)}
 
 Como en Ruby, la última línea, si es un valor, es la respuesta a quien lo pide (puedes poner return delante; solo ahí): un texto que diga en pocas palabras lo que has encontrado, hecho o propuesto, con cuántas. Un if también da un valor: \`x = if c then "a" else "b" end\`, o como última línea con un valor en cada rama. notify solo para avisar a toda la familia (to: :home).
 
+Pide solo lo que hace falta, con lo que acepta cada colección (días, palabras, personas), y elige con select lo que encaja. Si algo pide un campo (lo dice «Needs»), pásale solo las que lo tienen, y di en la respuesta cuáles se quedan fuera y por qué: nunca las quites sin decirlo.
+
 Ejemplo: «pon un aviso de una hora antes a todas las citas de médicos de toda la familia de este mes» →
 now understood: "Pondré un aviso una hora antes a las citas médicas de los próximos 30 días." do
   citas = events(days: 30)
   medicas = citas.select { |c| ask("¿Es una cita médica (médico, dentista, pediatra, análisis…)?", about: c, as: :yes_no) }
-  medicas.each { it.reminder = :hour_before }
-  return "Aviso una hora antes en #{medicas.count} citas médicas: #{medicas.map { |c| "#{c.title} (#{c.when})" }.join(", ")}"
+  con_hora = medicas.select { |c| c.time.present? }
+  sin_hora = medicas.reject { |c| c.time.present? }
+  con_hora.each { it.reminder = :hour_before }
+  puts "Aviso una hora antes en #{con_hora.count} citas médicas: #{con_hora.map { |c| "#{c.title} (#{c.when})" }.join(", ")}." if con_hora.any?
+  puts "Sin hora, sin aviso de una hora antes: #{sin_hora.map { |c| "#{c.title} (#{c.when})" }.join(", ")}; puedo avisar el día antes." if sin_hora.any?
+  "No hay citas médicas este mes." if medicas.empty?
 end
 
 Ejemplo: «esta noche pon el termo una hora antes» →
