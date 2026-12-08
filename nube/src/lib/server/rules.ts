@@ -219,19 +219,21 @@ export async function saveRule(
 	});
 }
 
-/** «Pausar» or «Seguir», if they see it. */
+/** «Pausar» or «Seguir», if they see it. What it says; null if none. */
 export async function setRulePaused(
 	k: Kitchen,
 	userId: string | null,
 	id: number,
 	paused: boolean
 ) {
-	await k.run((tx) =>
+	const [row] = await k.run((tx) =>
 		tx
 			.update(rule)
 			.set({ paused, updatedAt: new Date() })
 			.where(and(eq(rule.familyId, k.familyId), eq(rule.id, id), visibleTo(userId)))
+			.returning({ understood: rule.understood })
 	);
+	return row?.understood ?? null;
 }
 
 /** Gone, if they see it. What it said; null if none. */

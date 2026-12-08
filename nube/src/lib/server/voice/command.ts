@@ -131,6 +131,7 @@ import { HEARD_MIN_CHARS } from '#lib/server/learn.ts';
 import { keepHeard } from '#lib/server/heard.ts';
 import {
 	deleteRule,
+	setRulePaused,
 	describeErrands,
 	listRules,
 	moveErrand,
@@ -199,6 +200,8 @@ const ASKED_TO_KEEP = new Set([
 	'note_on_event',
 	'create_rule',
 	'delete_rule',
+	'pause_rule',
+	'resume_rule',
 	'do_now',
 	'move_errand',
 	'leave_message'
@@ -1151,6 +1154,18 @@ function ruleTools(satellite: boolean): Tool[] {
 			['id']
 		),
 		tool(
+			'pause_rule',
+			'Pausa una regla por su número (de «list_rules»): no hace nada hasta que se reanude, sin borrarla: «para la regla de la ropa tendida».',
+			{ id: { type: 'integer' } },
+			['id']
+		),
+		tool(
+			'resume_rule',
+			'Reanuda una regla en pausa por su número (de «list_rules»): «vuelve a poner la del termo».',
+			{ id: { type: 'integer' } },
+			['id']
+		),
+		tool(
 			'list_errands',
 			'Los encargos de una vez (un día y una hora, de «create_rule») pendientes y los últimos hechos, con su número: «¿qué tienes para mañana?», «¿has encendido el termo?», o para cambiar o cancelar uno.',
 			{},
@@ -1646,6 +1661,22 @@ async function runTool(
 					console.warn('[reglas] Al satélite', err)
 				);
 			return `Borrada: «${gone}».`;
+		}
+		case 'pause_rule':
+		case 'resume_rule': {
+			const id = Number(args.id);
+			const paused = name === 'pause_rule';
+			const said = Number.isInteger(id)
+				? await setRulePaused(ctx.k, ctx.memoryOf, id, paused)
+				: null;
+			if (!said) return `No hay ninguna regla con el número ${args.id} que pueda ver quien habla.`;
+			ctx.outcome.done++;
+			// Paused, out of the satellite's rules; back, in again (it takes either just after an order).
+			if (ctx.order.satellite)
+				await offerSaidRule(ctx.k, ctx.order.satellite.id, id).catch((err) =>
+					console.warn('[reglas] Al satélite', err)
+				);
+			return `${paused ? 'En pausa' : 'Reanudada'}: «${said}».`;
 		}
 		case 'list_errands':
 			return describeErrands(ctx.k, ctx.memoryOf);

@@ -892,3 +892,17 @@ test('an errand that pauses (#557): its pause put, or taken off with the long he
 		body: expect.stringMatching(/^«Termo» tiene el candado puesto\./)
 	});
 });
+
+test('paused and back by its number (#741, 3a): what it says, and only if they see it', async () => {
+	const { setRulePaused } = await import('./rules.ts');
+	const [{ id }] = await db
+		.insert(rule)
+		.values(errand(fromNow(60)))
+		.returning({ id: rule.id });
+	const k = kitchen('A', 'ana');
+	expect(await setRulePaused(k, 'ana', id, true)).toBe('Encenderé «Termo» 1 hora.');
+	expect((await ruleRow(id)).paused).toBe(true);
+	expect(await setRulePaused(k, 'ana', id, false)).toBe('Encenderé «Termo» 1 hora.');
+	expect((await ruleRow(id)).paused).toBe(false);
+	expect(await setRulePaused(k, 'ana', id + 1000, true)).toBeNull();
+});
