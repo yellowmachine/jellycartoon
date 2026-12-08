@@ -1,4 +1,12 @@
-import { lex, PizcaError, type Tok } from './parse.ts';
+import { PizcaError, type Pos } from './error.ts';
+import {
+	readExprSyntax,
+	readOrderSyntax,
+	type SArg,
+	type SExpr,
+	type SIf,
+	type SStmt
+} from './syntax.ts';
 import { typeSaid, type FieldType, type Manifest } from './manifest.ts';
 
 /**
@@ -8,10 +16,7 @@ import { typeSaid, type FieldType, type Manifest } from './manifest.ts';
  * effects it has. Anything else, a `PizcaError` saying where, for the AI to write it again.
  */
 
-export interface Pos {
-	line: number;
-	col: number;
-}
+export type { Pos };
 
 export type Expr =
 	| { k: 'lit'; v: string | number | boolean | null; sym?: boolean; at: Pos }
@@ -28,7 +33,8 @@ export type Expr =
 	/** A branch of an `if` that gives a value: names given first, then its value (its last line). */
 	| { k: 'seq'; lets: { name: string; value: Expr; at: Pos }[]; value: Expr; at: Pos };
 
-export type BinOp = '==' | '!=' | '<' | '>' | '<=' | '>=' | 'and' | 'or' | '+' | '-' | '*' | '/';
+export type { BinOp } from './syntax.ts';
+import type { BinOp } from './syntax.ts';
 
 /** `{ |c| … }` or `do |c| … end`; without `|c|`, Ruby's `it`. */
 export interface Block {
@@ -128,406 +134,210 @@ const WORDS = new Set([
 	'retry'
 ]);
 
-const shown = (t: Tok) =>
-	t.t === 'eof' ? 'the end' : t.t === 'nl' ? 'the end of the line' : `\`${String(t.v)}\``;
+/**
+ * An order's syntax tree as its statements: what only an order has (variables, fields, blocks)
+ * read into `NowStmt` and `Expr`, with where each is. What a rule has and an order does not
+ * (`on`, `begin`, `said:`) is said where it is written.
+ */
+class OrderRead {
+	constructor(private pos: (at: number) => Pos) {}
 
-class NowParser {
-	private i = 0;
-	constructor(
-		private toks: Tok[],
-		private shift: Pos = { line: 0, col: 0 }
-	) {}
-
-	private get tok() {
-		return this.toks[this.i]!;
-	}
-	private pos(t: Tok = this.tok): Pos {
-		return { line: t.line + this.shift.line, col: t.col + (t.line === 1 ? this.shift.col : 0) };
-	}
-	private fail(why: string, t: Tok = this.tok): never {
-		const p = this.pos(t);
+	private fail(why: string, at: number): never {
+		const p = this.pos(at);
 		throw new PizcaError(p.line, p.col, why);
 	}
-	private is(t: Tok['t'], v?: string) {
-		return this.tok.t === t && (v === undefined || this.tok.v === v);
-	}
-	private word(v: string) {
-		return this.is('ident', v);
-	}
-	private eat(t: Tok['t'], v?: string, why?: string) {
-		if (!this.is(t, v)) this.fail(why ?? `expected \`${v ?? t}\`, found ${shown(this.tok)}`);
-		return this.toks[this.i++]!;
-	}
-	private skipNl() {
-		while (this.is('nl') || this.is('punct', ';')) this.i++;
-	}
 
-	order(): Order {
-		this.skipNl();
-		this.eat('ident', 'now', `an order starts with \`now\`, found ${shown(this.tok)}`);
+	order(keys: { label: string; text: string; at: number }[], body: SStmt[]): Order {
 		const out: Order = { body: [] };
-		while (this.is('label')) {
-			const l = this.eat('label');
-			const v = this.eat('string', undefined, `\`${l.v}\` is a quoted string`).v as string;
-			if (l.v === 'understood') out.understood = v;
-			else if (l.v === 'why_not') out.whyNot = v;
-			else this.fail(`\`now\` does not take \`${l.v}\``, l);
-			if (this.is('punct', ',')) this.i++;
+		for (const k of keys) {
+			if (k.label === 'understood') out.understood = k.text;
+			else if (k.label === 'why_not') out.whyNot = k.text;
+			else this.fail(`\`now\` does not take \`${k.label}\``, k.at);
 		}
-		const brace = this.is('punct', '{');
-		if (brace) this.i++;
-		else this.eat('ident', 'do', `expected \`do\` or \`{\`, found ${shown(this.tok)}`);
-		out.body = this.stmts([brace ? '}' : 'end']);
-		this.eat(brace ? 'punct' : 'ident', brace ? '}' : 'end', `missing \`${brace ? '}' : 'end'}\``);
+		out.body = this.stmts(body);
 		// As Ruby: its last line, if a value, is what it comes to; a last `if`, each branch's last.
 		tail(out.body);
-		this.skipNl();
-		if (!this.is('eof')) this.fail(`unexpected ${shown(this.tok)} after the end of the order`);
 		return out;
 	}
 
-	/** One expression and nothing else: what goes in `#{…}`. */
-	exprOnly(): Expr {
-		const e = this.expr();
-		if (!this.is('eof')) this.fail(`unexpected ${shown(this.tok)} inside \`#{…}\``);
-		return e;
+	private stmts(list: SStmt[]): NowStmt[] {
+		return list.map((s) => this.stmt(s));
 	}
 
-	private stmts(until: string[]): NowStmt[] {
-		const out: NowStmt[] = [];
-		for (;;) {
-			this.skipNl();
-			if (this.is('eof')) this.fail(`missing \`${until[0]}\``);
-			if ((this.is('ident') || this.is('punct')) && until.includes(String(this.tok.v))) return out;
-			out.push(this.stmt());
-			if (
-				!this.is('nl') &&
-				!this.is('punct', ';') &&
-				!this.is('eof') &&
-				!((this.is('ident') || this.is('punct')) && until.includes(String(this.tok.v)))
-			)
-				this.fail(`expected the end of the line, found ${shown(this.tok)}`);
-		}
-	}
-
-	private stmt(): NowStmt {
-		const t = this.tok;
-		const at = this.pos(t);
-		if (this.word('if')) return this.ifStmt();
-		if (this.word('return')) {
-			this.i++;
-			return { k: 'return', value: this.expr(), at };
-		}
-		if (this.word('supervised')) {
-			this.i++;
-			const brace = this.is('punct', '{');
-			if (brace) this.i++;
-			else this.eat('ident', 'do', 'expected `do` or `{` after `supervised`');
-			const body = this.stmts([brace ? '}' : 'end']);
-			this.eat(brace ? 'punct' : 'ident', brace ? '}' : 'end', '`supervised` needs its end');
-			if (!body.length) this.fail('`supervised` needs something to do inside', t);
-			return { k: 'supervised', body, at };
-		}
-		// `for c in citas do … end`, as Ruby has it: read as `citas.each do |c| … end`.
-		if (this.word('for')) {
-			this.i++;
-			const param = this.name('the loop variable');
-			this.eat('ident', 'in', 'expected `in` after the loop variable');
-			const of = this.expr();
-			if (this.word('do')) this.i++;
-			const body = this.stmts(['end']);
-			this.eat('ident', 'end', 'missing `end` of the `for`');
-			return { k: 'each', of, param, body, at };
-		}
-		for (const w of ['begin', 'rescue', 'retry', 'on', 'rule'])
-			if (this.word(w)) this.fail(`\`${w}\` is not available in an order`, t);
-		if (
-			this.is('ident') &&
-			this.toks[this.i + 1]?.t === 'punct' &&
-			this.toks[this.i + 1]?.v === '='
-		) {
-			const name = this.name('a variable');
-			this.i++;
-			return { k: 'let', name, value: this.expr(), at };
-		}
-		// An effect without brackets: `notify "Hecho"`.
-		if (this.is('ident') && !WORDS.has(String(t.v)) && this.argStarts(this.toks[this.i + 1])) {
-			const name = this.eat('ident').v as string;
-			const { args, kw } = this.bareArgs();
-			return { k: 'effect', name, args, kw, at };
-		}
-		const e = this.expr();
-		if (this.is('punct', '=')) {
-			if (e.k !== 'field')
-				this.fail('only a variable or a field (`x.reminder = …`) can be given a value', t);
-			this.i++;
-			return { k: 'set', target: e, value: this.expr(), at };
-		}
-		if (e.k === 'method' && e.name === 'each') {
-			if (!e.block) this.fail('`each` needs its block: `each do |x| … end` or `each { … }`', t);
-			return { k: 'each', of: e.of, param: e.block.param, body: e.block.body, at };
-		}
-		if (e.k === 'call') return { k: 'effect', name: e.name, args: e.args, kw: e.kw, at };
-		// A value alone: only as the order's last line, its answer (the check says so elsewhere).
-		return { k: 'expr', e, at };
-	}
-
-	/** Whether `t` starts a bracketless argument: a value, not an operator. */
-	private argStarts(t: Tok | undefined) {
-		return (
-			!!t &&
-			(t.t === 'string' ||
-				t.t === 'number' ||
-				t.t === 'symbol' ||
-				t.t === 'label' ||
-				(t.t === 'punct' && t.v === '[') ||
-				(t.t === 'ident' && !['do', 'and', 'or', 'then'].includes(t.v)))
-		);
-	}
-
-	private name(what: string) {
-		const t = this.eat('ident', undefined, `expected ${what}`);
-		const v = t.v as string;
-		if (WORDS.has(v) || v.endsWith('?')) this.fail(`\`${v}\` cannot name ${what}`, t);
+	private name(v: string, what: string, at: number) {
+		if (WORDS.has(v) || v.endsWith('?')) this.fail(`\`${v}\` cannot name ${what}`, at);
 		return v;
 	}
 
-	private ifStmt(): NowStmt {
-		const at = this.pos();
-		this.eat('ident');
-		const cond = this.expr();
-		if (this.word('then')) this.i++;
-		const then = this.stmts(['elsif', 'else', 'end']);
-		let other: NowStmt[] = [];
-		if (this.word('elsif')) return { k: 'if', cond, then, else: [this.ifStmt()], at };
-		if (this.word('else')) {
-			this.i++;
-			other = this.stmts(['end']);
+	private noSaid(s: SIf) {
+		const said = s.said ?? s.elseSaid;
+		if (said) this.fail('`said:` goes in a rule, not in an order', said.at);
+	}
+
+	private stmt(s: SStmt): NowStmt {
+		const at = this.pos(s.at);
+		switch (s.k) {
+			case 'if':
+				this.noSaid(s);
+				return {
+					k: 'if',
+					cond: this.expr(s.cond),
+					then: this.stmts(s.then),
+					else: this.stmts(s.else),
+					at
+				};
+			case 'return':
+				return { k: 'return', value: this.expr(s.value), at };
+			case 'supervised': {
+				const body = this.stmts(s.body);
+				if (!body.length) this.fail('`supervised` needs something to do inside', s.at);
+				return { k: 'supervised', body, at };
+			}
+			// `for c in citas do … end`, as Ruby has it: read as `citas.each do |c| … end`.
+			case 'for':
+				return {
+					k: 'each',
+					of: this.expr(s.of),
+					param: this.name(s.param, 'the loop variable', s.paramAt),
+					body: this.stmts(s.body),
+					at
+				};
+			case 'on':
+			case 'begin':
+			case 'retry':
+				this.fail(`\`${s.k}\` is not available in an order`, s.at);
+			// eslint-disable-next-line no-fallthrough
+			case 'assign': {
+				if (s.target.k === 'var')
+					return {
+						k: 'let',
+						name: this.name(s.target.name, 'a variable', s.target.at),
+						value: this.expr(s.value),
+						at
+					};
+				if (s.target.k !== 'field')
+					this.fail('only a variable or a field (`x.reminder = …`) can be given a value', s.at);
+				const target = this.expr(s.target) as Expr & { k: 'field' };
+				return { k: 'set', target, value: this.expr(s.value), at };
+			}
+			case 'expr': {
+				const e = s.e;
+				// A name alone (`x`, `music_home`): a value.
+				if (e.k === 'call' && e.bare && !e.args.length)
+					return { k: 'expr', e: this.expr({ k: 'var', name: e.name, at: e.at }), at };
+				if (e.k === 'call') return { k: 'effect', name: e.name, ...this.args(e.args), at };
+				if (e.k === 'method' && e.name === 'each') {
+					if (!e.block)
+						this.fail('`each` needs its block: `each do |x| … end` or `each { … }`', s.at);
+					const block = this.block('each', e.block);
+					return { k: 'each', of: this.expr(e.of), param: block.param, body: block.body, at };
+				}
+				// A value alone: only as the order's last line, its answer (the check says so elsewhere).
+				return { k: 'expr', e: this.expr(e), at };
+			}
 		}
-		this.eat('ident', 'end', 'missing `end` of the `if`');
-		return { k: 'if', cond, then, else: other, at };
+	}
+
+	private args(list: SArg[]) {
+		const args: Expr[] = [];
+		const kw: Record<string, Expr> = {};
+		for (const a of list) {
+			if (a.key !== null) {
+				if (a.key in kw) this.fail(`\`${a.key}\` given twice`, a.at);
+				kw[a.key] = this.expr(a.value);
+			} else {
+				if (Object.keys(kw).length)
+					this.fail('a value without its name goes before the named ones', a.at);
+				args.push(this.expr(a.value));
+			}
+		}
+		return { args, kw };
+	}
+
+	private block(method: string, b: NonNullable<Extract<SExpr, { k: 'method' }>['block']>): Block {
+		const param = b.param === null ? 'it' : this.name(b.param, 'the block variable', b.at);
+		if (!BLOCK_VALUE.has(method)) return { param, body: this.stmts(b.body) };
+		// A block that gives a value (`select { |c| … }`): its one expression.
+		const [only, ...more] = b.body;
+		if (!only || more.length || only.k !== 'expr')
+			this.fail(`\`${method}\`’s block is one value: \`${method} { |x| … }\``, b.at);
+		const e =
+			only.e.k === 'call' && only.e.bare && !only.e.args.length
+				? ({ k: 'var', name: only.e.name, at: only.e.at } as const)
+				: only.e;
+		return { param, body: [{ k: 'expr', e: this.expr(e), at: this.pos(only.at) }] };
+	}
+
+	private expr(e: SExpr): Expr {
+		const at = this.pos(e.at);
+		switch (e.k) {
+			case 'lit':
+				if (typeof e.v === 'string' && e.dq && e.v.includes('#{'))
+					return this.interpolated(e.v, at);
+				return { k: 'lit', v: e.v, ...(e.sym ? { sym: true } : {}), at };
+			case 'list':
+				return { k: 'list', items: e.items.map((x) => this.expr(x)), at };
+			case 'hash':
+				this.fail('expected a value, found `{`', e.at);
+			// eslint-disable-next-line no-fallthrough
+			case 'var':
+				if (WORDS.has(e.name) && e.name !== 'ask' && e.name !== 'it' && e.name !== 'today')
+					this.fail(`unexpected \`${e.name}\``, e.at);
+				return { k: 'var', name: e.name, at };
+			case 'field':
+				return { k: 'field', of: this.expr(e.of), name: e.name, at };
+			case 'method':
+				return {
+					k: 'method',
+					of: this.expr(e.of),
+					name: e.name,
+					args: e.args ? this.args(e.args).args : [],
+					...(e.block ? { block: this.block(e.name, e.block) } : {}),
+					at
+				};
+			case 'call':
+				return { k: 'call', name: e.name, ...this.args(e.args), at };
+			case 'bin':
+				return { k: 'bin', op: e.op, a: this.expr(e.a), b: this.expr(e.b), at };
+			case 'not':
+				return { k: 'not', a: this.expr(e.a), at };
+			case 'if':
+				return this.ifExpr(e);
+		}
 	}
 
 	/**
 	 * `if c then a else b end` as a value (`x = if …`, `return if …`): each branch, its value as
 	 * its last line, maybe after names given for it (`c = citas.first`); nothing done inside.
 	 */
-	private ifExpr(): Expr {
-		const at = this.pos();
-		this.i++;
-		const cond = this.expr();
-		if (this.word('then')) this.i++;
-		const then = this.branch(['elsif', 'else', 'end']);
-		// Its `elsif`: an `if` of its own, which takes the one `end`.
-		if (this.word('elsif')) return { k: 'ifx', cond, then, else: this.ifExpr(), at };
-		let other: Expr | null = null;
-		if (this.word('else')) {
-			this.i++;
-			other = this.branch(['end']);
-		}
-		this.eat('ident', 'end', 'missing `end` of the `if`');
+	private ifExpr(s: SIf): Expr {
+		this.noSaid(s);
+		const at = this.pos(s.at);
+		const cond = this.expr(s.cond);
+		const then = this.branch(s.then, s.at);
+		// Its `elsif`: an `if` of its own.
+		const other = s.elsif
+			? this.ifExpr(s.else[0] as SIf)
+			: s.hasElse
+				? this.branch(s.else, s.at)
+				: null;
 		return { k: 'ifx', cond, then, else: other, at };
 	}
-	private branch(until: string[]): Expr {
-		const t = this.tok;
-		const list = this.stmts(until);
-		const last = list.at(-1);
+
+	private branch(list: SStmt[], at: number): Expr {
+		const stmts = this.stmts(list);
+		const last = stmts.at(-1);
 		if (!last || last.k !== 'expr')
-			this.fail('each branch of an `if` that gives a value ends with its value', t);
-		const lets = list.slice(0, -1).map((x) => {
+			this.fail('each branch of an `if` that gives a value ends with its value', list[0]?.at ?? at);
+		const lets = stmts.slice(0, -1).map((x) => {
 			if (x.k !== 'let')
 				this.fail(
 					'inside an `if` that gives a value, only names and its value: to do something, an `if` on its own line',
-					t
+					list[0]!.at
 				);
 			return { name: x.name, value: x.value, at: x.at };
 		});
 		return lets.length ? { k: 'seq', lets, value: last.e, at: last.at } : last.e;
-	}
-
-	private expr(): Expr {
-		let a = this.and();
-		while (this.word('or') || (this.is('punct', '|') && this.toks[this.i + 1]?.v === '|')) {
-			const at = this.pos();
-			this.i += this.word('or') ? 1 : 2;
-			a = { k: 'bin', op: 'or', a, b: this.and(), at };
-		}
-		return a;
-	}
-	private and(): Expr {
-		let a = this.not();
-		while (this.word('and')) {
-			const at = this.pos();
-			this.i++;
-			a = { k: 'bin', op: 'and', a, b: this.not(), at };
-		}
-		return a;
-	}
-	private not(): Expr {
-		if (this.word('not')) {
-			const at = this.pos();
-			this.i++;
-			return { k: 'not', a: this.not(), at };
-		}
-		return this.compare();
-	}
-	private compare(): Expr {
-		const a = this.sum();
-		const t = this.tok;
-		if (t.t === 'punct' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) {
-			this.i++;
-			return { k: 'bin', op: t.v as BinOp, a, b: this.sum(), at: this.pos(t) };
-		}
-		return a;
-	}
-	/** `a + b - c`, before comparing; `*` and `/` before them, as in arithmetic. */
-	private sum(): Expr {
-		let a = this.product();
-		while (this.is('punct', '+') || this.is('punct', '-')) {
-			const t = this.eat('punct');
-			a = { k: 'bin', op: t.v as BinOp, a, b: this.product(), at: this.pos(t) };
-		}
-		return a;
-	}
-	private product(): Expr {
-		let a = this.postfix();
-		while (this.is('punct', '*') || this.is('punct', '/')) {
-			const t = this.eat('punct');
-			a = { k: 'bin', op: t.v as BinOp, a, b: this.postfix(), at: this.pos(t) };
-		}
-		return a;
-	}
-
-	private postfix(): Expr {
-		let e = this.primary();
-		while (this.is('punct', '.')) {
-			this.i++;
-			const t = this.eat('ident', undefined, 'expected a field or a method after `.`');
-			const name = t.v as string;
-			const at = this.pos(t);
-			const args = this.is('punct', '(') ? this.callArgs().args : null;
-			const block =
-				this.is('punct', '{') || (this.word('do') && name === 'each')
-					? this.block(name)
-					: undefined;
-			e =
-				args || block
-					? { k: 'method', of: e, name, args: args ?? [], block, at }
-					: { k: 'field', of: e, name, at };
-		}
-		return e;
-	}
-
-	private block(method: string): Block {
-		const brace = this.is('punct', '{');
-		this.i++;
-		let param = 'it';
-		if (this.is('punct', '|')) {
-			this.i++;
-			param = this.name('the block variable');
-			this.eat('punct', '|', 'expected `|` after the block variable');
-		}
-		let body: NowStmt[];
-		if (BLOCK_VALUE.has(method)) {
-			this.skipNl();
-			const at = this.pos();
-			body = [{ k: 'expr', e: this.expr(), at }];
-			this.skipNl();
-		} else body = this.stmts([brace ? '}' : 'end']);
-		this.eat(
-			brace ? 'punct' : 'ident',
-			brace ? '}' : 'end',
-			`missing \`${brace ? '}' : 'end'}\` of the block`
-		);
-		return { param, body };
-	}
-
-	private callArgs() {
-		this.eat('punct', '(');
-		const args: Expr[] = [];
-		const kw: Record<string, Expr> = {};
-		for (;;) {
-			this.skipNl();
-			if (this.is('punct', ')')) break;
-			if (this.is('label')) {
-				const l = this.eat('label').v as string;
-				if (l in kw) this.fail(`\`${l}\` given twice`);
-				kw[l] = this.expr();
-			} else {
-				if (Object.keys(kw).length)
-					this.fail('a value without its name goes before the named ones');
-				args.push(this.expr());
-			}
-			this.skipNl();
-			if (!this.is('punct', ',')) break;
-			this.i++;
-		}
-		this.eat('punct', ')', `expected \`)\`, found ${shown(this.tok)}`);
-		return { args, kw };
-	}
-
-	/** Without brackets, until the end of the line. */
-	private bareArgs() {
-		const args: Expr[] = [];
-		const kw: Record<string, Expr> = {};
-		while (!this.is('nl') && !this.is('eof') && !this.is('punct', ';') && !this.is('punct', '}')) {
-			if (this.is('label')) kw[this.eat('label').v as string] = this.expr();
-			else args.push(this.expr());
-			if (!this.is('punct', ',')) break;
-			this.i++;
-		}
-		return { args, kw };
-	}
-
-	private primary(): Expr {
-		const t = this.tok;
-		const at = this.pos(t);
-		if (t.t === 'number') {
-			this.i++;
-			return { k: 'lit', v: t.v, at };
-		}
-		if (t.t === 'symbol') {
-			this.i++;
-			return { k: 'lit', v: t.v, sym: true, at };
-		}
-		if (t.t === 'string') {
-			this.i++;
-			return t.dq && t.v.includes('#{') ? this.interpolated(t.v, at) : { k: 'lit', v: t.v, at };
-		}
-		if (this.is('punct', '[')) {
-			this.i++;
-			const items: Expr[] = [];
-			while (!this.is('punct', ']')) {
-				items.push(this.expr());
-				if (!this.is('punct', ',')) break;
-				this.i++;
-			}
-			this.eat('punct', ']', 'missing `]`');
-			return { k: 'list', items, at };
-		}
-		if (this.is('punct', '(')) {
-			this.i++;
-			const e = this.expr();
-			this.eat('punct', ')', 'missing `)`');
-			return e;
-		}
-		if (t.t === 'ident' && t.v === 'if') return this.ifExpr();
-		if (t.t === 'ident') {
-			if (t.v === 'true' || t.v === 'false') {
-				this.i++;
-				return { k: 'lit', v: t.v === 'true', at };
-			}
-			if (t.v === 'nil') {
-				this.i++;
-				return { k: 'lit', v: null, at };
-			}
-			if (WORDS.has(t.v) && t.v !== 'ask' && t.v !== 'it' && t.v !== 'today')
-				this.fail(`unexpected \`${t.v}\``);
-			this.i++;
-			if (this.is('punct', '(')) return { k: 'call', name: t.v, ...this.callArgs(), at };
-			return { k: 'var', name: t.v, at };
-		}
-		this.fail(`expected a value, found ${shown(t)}`);
 	}
 
 	/** `"Hay #{citas.count} citas"`: its text, and each `#{…}` read as a value. */
@@ -539,7 +349,8 @@ class NowParser {
 			const end = closing(rest, i + 1);
 			if (end < 0) throw new PizcaError(at.line, at.col, 'missing `}` of `#{…}`');
 			const inner = rest.slice(i + 2, end);
-			parts.push(new NowParser(lex(inner), { line: at.line - 1, col: at.col }).exprOnly());
+			const read = readExprSyntax(inner, { line: at.line - 1, col: at.col });
+			parts.push(new OrderRead(read.pos).expr(read.tree));
 			rest = rest.slice(end + 1);
 		}
 		if (rest) parts.push(rest);
@@ -577,7 +388,8 @@ function tail(list: NowStmt[]) {
 }
 
 export function readOrder(text: string): Order {
-	return new NowParser(lex(text)).order();
+	const { tree, pos } = readOrderSyntax(text);
+	return new OrderRead(pos).order(tree.keys, tree.body);
 }
 
 // ——— Checked against the manifest ———

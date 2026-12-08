@@ -314,9 +314,7 @@ describe('what is not Pizca, said where', () => {
 		expect(why('rule do\n  on daily(time: "08:00")\n  notify("x")\n')).toBe(
 			'line 4, column 1: missing `end`'
 		);
-		expect(why(rule('  notify("x"'))).toBe(
-			'line 4, column 1: expected `,` or the end, found `end`'
-		);
+		expect(why(rule('  notify("x"'))).toBe('line 4, column 1: expected `,` or `)`, found `end`');
 		expect(why(rule('  notify("unterminated)'))).toBe('line 3, column 10: unterminated string');
 		expect(why('notify("x")')).toBe('line 1, column 1: a rule starts with `rule`, found `notify`');
 		expect(why('rule do\n  notify("x")\nend')).toBe(
@@ -445,7 +443,7 @@ test('asked of the AI (#711): what is not Pizca, asked again with where and why;
 	const never = await askPizca(async () => 'nada de Pizca', 'sistema', 'x');
 	expect(never).toEqual({
 		problem: 'No la he entendido bien: prueba a decirla de otra forma.',
-		why: 'line 1, column 9: unexpected character `P`',
+		why: 'line 1, column 1: a rule starts with `rule`, found `nada`',
 		attempts: 3
 	});
 });
@@ -513,7 +511,7 @@ end
 	expect(() => readBlock('x = ask("¿?", as: :yes_no)')).toThrow('cannot `ask`');
 	expect(() => readBlock('expand "otra vez"')).toThrow('cannot `expand` again');
 	expect(() => readBlock('on daily(time: "08:00")')).toThrow('`on` goes at the top');
-	expect(() => readBlock('rule do\nend')).toThrow('unknown action `rule`');
+	expect(() => readBlock('rule do\nend')).toThrow('unexpected `rule`');
 });
 
 test("an `expand`'s prompt (#711): its example is steps that read", async () => {

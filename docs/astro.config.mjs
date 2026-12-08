@@ -103,6 +103,7 @@ const seilide = [
 	'musica',
 	'carretera',
 	'mensajes',
+	'pizca',
 	'privacidad-gastos'
 ];
 const guia = [

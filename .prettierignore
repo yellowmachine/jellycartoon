@@ -23,3 +23,5 @@ bun.lockb
 
 # A Go template for Caddy's listing, not HTML that Prettier can read.
 /deploy/cine-browse.html
+# Generated from pizca.ohm (bun run pizca:grammar in nube)
+*.ohm-bundle.*

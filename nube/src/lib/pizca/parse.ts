@@ -28,142 +28,55 @@ import {
 	type KeyType
 } from './shape.ts';
 import type { Stmt } from './print.ts';
+import { PizcaError, type Pos } from './error.ts';
+import {
+	readRuleSyntax,
+	readStepsSyntax,
+	type SArg,
+	type SExpr,
+	type SIf,
+	type SSaid,
+	type SStmt
+} from './syntax.ts';
 
 /**
- * Pizca read (#711): the text of a rule, as the AI writes it, into its tree (#710). Only what Pizca
- * has: one `on`, `if`/`elsif`/`else` (with `do … end`-like `end`, or braces), the known conditions
- * and actions, and `x = ask(…)`; each with the keys it may have, of their kind. Anything else is a
- * `PizcaError` saying where and what, to be told to the AI so it writes it again.
+ * Pizca read (#711): the text of a rule, as the AI writes it, into its tree (#710). Its grammar
+ * (pizca.ohm, syntax.ts) reads what is written; here, only what a rule has: one `on`,
+ * `if`/`elsif`/`else`, the known conditions and actions, and `x = ask(…)`; each with the keys it
+ * may have, of their kind. Anything else is a `PizcaError` saying where and what, to be told to the
+ * AI so it writes it again.
  */
 
-export class PizcaError extends Error {
-	constructor(
-		readonly line: number,
-		readonly col: number,
-		readonly why: string
-	) {
-		super(`line ${line}, column ${col}: ${why}`);
-	}
-}
-
-export type Tok =
-	| { t: 'ident' | 'label' | 'symbol'; v: string; line: number; col: number }
-	/** `dq`, between double quotes: where `#{…}` puts a value in (#711, phase 5). */
-	| { t: 'string'; v: string; line: number; col: number; dq?: boolean }
-	| { t: 'number'; v: number; line: number; col: number }
-	| { t: 'punct'; v: string; line: number; col: number }
-	| { t: 'nl' | 'eof'; v: ''; line: number; col: number };
-
-/** At most this long: a rule is a few lines. */
-const MAX_TEXT = 20_000;
-
-export function lex(text: string): Tok[] {
-	if (text.length > MAX_TEXT) throw new PizcaError(1, 1, 'the text is too long');
-	const out: Tok[] = [];
-	let i = 0;
-	let line = 1;
-	let start = 0;
-	const at = () => ({ line, col: i - start + 1 });
-	// `x-1` is a subtraction; `-1` after an operator or a bracket, a number.
-	const afterValue = () => {
-		const t = out.at(-1);
-		return (
-			!!t &&
-			(t.t === 'number' ||
-				t.t === 'string' ||
-				(t.t === 'ident' &&
-					!['and', 'or', 'not', 'then', 'return', 'if', 'elsif', 'else', 'do'].includes(t.v)) ||
-				(t.t === 'punct' && (t.v === ')' || t.v === ']')))
-		);
-	};
-	while (i < text.length) {
-		const c = text[i]!;
-		if (c === '\n') {
-			out.push({ t: 'nl', v: '', ...at() });
-			i++;
-			line++;
-			start = i;
-		} else if (c === ' ' || c === '\t' || c === '\r') i++;
-		else if (c === '#') while (i < text.length && text[i] !== '\n') i++;
-		else if (c === '"' || c === "'") {
-			const pos = at();
-			let s = '';
-			i++;
-			while (i < text.length && text[i] !== c) {
-				if (text[i] === '\n') throw new PizcaError(pos.line, pos.col, 'unterminated string');
-				// `#{…}` (#711, phase 5), kept as written: it may hold quotes of its own.
-				if (c === '"' && text[i] === '#' && text[i + 1] === '{') {
-					let depth = 0;
-					let quote: string | null = null;
-					const from = i;
-					for (; i < text.length && text[i] !== '\n'; i++) {
-						const x = text[i]!;
-						if (quote) {
-							if (x === quote) quote = null;
-						} else if (x === '"' || x === "'") quote = x;
-						else if (x === '{') depth++;
-						else if (x === '}' && --depth === 0) break;
-					}
-					if (depth) throw new PizcaError(pos.line, pos.col, 'missing `}` of `#{…}`');
-					s += text.slice(from, ++i);
-					continue;
-				}
-				if (text[i] === '\\') {
-					const e = text[++i];
-					s += e === 'n' ? '\n' : (e ?? '');
-				} else s += text[i];
-				i++;
-			}
-			if (i >= text.length) throw new PizcaError(pos.line, pos.col, 'unterminated string');
-			i++;
-			out.push({ t: 'string', v: s, ...pos, ...(c === '"' ? { dq: true } : {}) });
-		} else if (/[0-9]/.test(c) || (c === '-' && /[0-9]/.test(text[i + 1] ?? '') && !afterValue())) {
-			const pos = at();
-			const m = /^-?[0-9]+(\.[0-9]+)?/.exec(text.slice(i))!;
-			i += m[0].length;
-			out.push({ t: 'number', v: Number(m[0]), ...pos });
-		} else if (/^Date\.today(?![a-z0-9_?])/.test(text.slice(i, i + 11))) {
-			// Ruby's `Date.today`: the same as `today` (the only capital Pizca reads).
-			out.push({ t: 'ident', v: 'today', ...at() });
-			i += 10;
-		} else if (/[a-z_]/.test(c)) {
-			const pos = at();
-			// `empty?`, as Ruby names what asks yes or no.
-			const m = /^[a-z_][a-z0-9_]*\??/.exec(text.slice(i))!;
-			i += m[0].length;
-			// `key:` (not `key ::x`): a label.
-			if (text[i] === ':' && text[i + 1] !== ':') {
-				i++;
-				out.push({ t: 'label', v: m[0], ...pos });
-			} else out.push({ t: 'ident', v: m[0], ...pos });
-		} else if (c === ':' && /[a-z_]/.test(text[i + 1] ?? '')) {
-			const pos = at();
-			const m = /^[a-z_][a-z0-9_]*/.exec(text.slice(i + 1))!;
-			i += m[0].length + 1;
-			out.push({ t: 'symbol', v: m[0], ...pos });
-		} else if ('=!<>'.includes(c) && text[i + 1] === '=') {
-			out.push({ t: 'punct', v: `${c}=`, ...at() });
-			i += 2;
-		} else if ('()[]{},=<>;.|+-*/'.includes(c)) {
-			out.push({ t: 'punct', v: c, ...at() });
-			i++;
-		} else {
-			const pos = at();
-			throw new PizcaError(pos.line, pos.col, `unexpected character \`${c}\``);
-		}
-	}
-	out.push({ t: 'eof', v: '', ...at() });
-	return out;
-}
+export { PizcaError };
 
 type Value = string | number | boolean | null | Value[] | { [k: string]: Value };
 type Args = {
-	pos: { v: Value; tok: Tok; symbol: boolean }[];
-	kw: Map<string, { v: Value; tok: Tok }>;
+	pos: { v: Value; at: number; symbol: boolean }[];
+	kw: Map<string, { v: Value; at: number }>;
 };
 
-const said = (t: Tok) =>
-	t.t === 'eof' ? 'the end' : t.t === 'nl' ? 'the end of the line' : `\`${String(t.v)}\``;
+/** A piece of the tree as a message names it: `notify`, `arrive`, `x`. */
+function shown(e: SExpr): string {
+	switch (e.k) {
+		case 'lit':
+			return `\`${e.v === null ? 'nil' : String(e.v)}\``;
+		case 'var':
+		case 'call':
+		case 'method':
+		case 'field':
+			return `\`${e.name}\``;
+		case 'list':
+			return '`[`';
+		case 'hash':
+			return '`{`';
+		case 'not':
+			return '`not`';
+		case 'if':
+			return '`if`';
+		case 'bin':
+			return shown(e.a);
+	}
+}
 
 /** Whether `v` is of `type`, with its words from its list. */
 function fits(v: Value, type: KeyType): boolean {
@@ -191,216 +104,184 @@ export type Read =
 	| (Omit<RuleSpec, 'nodes'> & { nodes: RuleNode[]; understood?: string; whyNot?: undefined })
 	| { whyNot: string; understood?: string };
 
-class Parser {
-	private i = 0;
+/**
+ * A rule's syntax tree checked into its statements: the names it uses, the keys each takes and of
+ * what kind, the answers asked before they are looked at; each said where it is wrong.
+ */
+class RuleCheck {
 	/** The answers asked so far, by name: a condition after looks at one asked before. */
 	private asked = new Set<string>();
 	private when: Trigger | null = null;
-	/** Reading what an `expand` wrote (#711): only what does or looks, nothing that asks again. */
-	private expanded = false;
+	/** Inside a `begin` (#711): another cannot go in it. */
+	private trying = false;
 
-	constructor(private toks: Tok[]) {}
+	/** `expanded`: what an `expand` wrote (#711), only what does or looks, nothing that asks again. */
+	constructor(
+		private pos: (at: number) => Pos,
+		private expanded = false
+	) {}
 
-	private get tok() {
-		return this.toks[this.i]!;
-	}
-	private fail(why: string, t: Tok = this.tok): never {
-		throw new PizcaError(t.line, t.col, why);
-	}
-	private is(t: Tok['t'], v?: string) {
-		return this.tok.t === t && (v === undefined || this.tok.v === v);
-	}
-	private word(v: string) {
-		return this.is('ident', v);
-	}
-	private eat(t: Tok['t'], v?: string, why?: string) {
-		if (!this.is(t, v)) this.fail(why ?? `expected \`${v ?? t}\`, found ${said(this.tok)}`);
-		return this.toks[this.i++]!;
-	}
-	private skipNl() {
-		while (this.is('nl') || this.is('punct', ';')) this.i++;
+	private fail(why: string, at: number): never {
+		const p = this.pos(at);
+		throw new PizcaError(p.line, p.col, why);
 	}
 
-	rule(): Read {
-		this.skipNl();
-		this.eat('ident', 'rule', `a rule starts with \`rule\`, found ${said(this.tok)}`);
-		const head = this.is('label') ? this.args(true) : { pos: [], kw: new Map() };
+	rule(head: SArg[], body: SStmt[], endAt: number): Read {
+		const h = this.args(head);
+		const first = h.pos[0];
+		if (first) this.fail(`expected \`do\` or \`{\`, found \`${String(first.v)}\``, first.at);
 		let once = false;
 		let template: string | undefined;
 		let understood: string | undefined;
 		let whyNot: string | undefined;
-		for (const [k, { v, tok }] of head.kw) {
+		for (const [k, { v, at }] of h.kw) {
 			if (k === 'once' && typeof v === 'boolean') once = v;
 			else if (k === 'template' && typeof v === 'string') template = v;
 			else if (k === 'understood' && typeof v === 'string') understood = v;
 			else if (k === 'whyNot' && typeof v === 'string') whyNot = v;
-			else this.fail(`\`rule\` does not take \`${snake(k)}\``, tok);
+			else this.fail(`\`rule\` does not take \`${snake(k)}\``, at);
 		}
-		const body = this.block();
-		this.skipNl();
-		if (!this.is('eof')) this.fail(`unexpected ${said(this.tok)} after the end of the rule`);
+		const stmts = this.body(body, true);
 		// Not possible (`why_not:`): nothing more needed.
 		if (whyNot !== undefined) return { whyNot, understood };
-		if (!this.when) this.fail('missing `on`: when the rule is checked');
+		if (!this.when) this.fail('missing `on`: when the rule is checked', endAt);
 		return {
 			when: this.when,
-			nodes: lower(body),
+			nodes: lower(stmts),
 			once,
 			...(template ? { template } : {}),
 			...(understood !== undefined ? { understood } : {})
 		};
 	}
 
-	/** `do … end` or `{ … }`. */
-	private block(): Stmt[] {
-		if (this.is('punct', '{')) {
-			this.i++;
-			const body = this.body(['}']);
-			this.eat('punct', '}');
-			return body;
-		}
-		this.eat('ident', 'do', `expected \`do\` or \`{\`, found ${said(this.tok)}`);
-		const body = this.body(['end']);
-		this.eat('ident', 'end', 'missing `end`');
-		return body;
+	/** What an `expand` wrote (#711): statements alone, no `rule` nor `on`. */
+	steps(body: SStmt[]): RuleNode[] {
+		return lower(this.body(body, false));
 	}
 
-	/** Statements until one of `until` (not eaten). */
-	private body(until: string[], top = true): Stmt[] {
+	private body(list: SStmt[], top: boolean): Stmt[] {
 		const out: Stmt[] = [];
-		for (;;) {
-			this.skipNl();
-			if (this.is('eof') && until.includes('eof')) return out;
-			if (this.is('eof')) this.fail(`missing \`${until[0]}\``);
-			if (until.includes(String(this.tok.v)) && (this.is('ident') || this.is('punct'))) return out;
-			if (this.word('supervised')) out.push(...this.supervisedBlock());
+		for (const s of list) {
+			if (s.k === 'supervised') out.push(...this.supervised(s.body, s.at));
 			else {
-				const s = this.stmt(top);
-				if (s) out.push(s);
+				const st = this.stmt(s, top);
+				if (st) out.push(st);
 			}
-			if (this.is('eof') && until.includes('eof')) return out;
-			if (!this.is('nl') && !this.is('punct', ';') && !until.includes(String(this.tok.v)))
-				this.fail(`expected the end of the line, found ${said(this.tok)}`);
 		}
+		return out;
 	}
 
-	private stmt(top: boolean): Stmt | null {
-		const t = this.tok;
+	private stmt(s: SStmt, top: boolean): Stmt | null {
 		// A trigger's name alone at the top of the rule (`daily(time: "08:00")`, as the AI may
 		// write it): its `on`, left out; it can be nothing else there.
 		const bare =
+			s.k === 'expr' &&
+			s.e.k === 'call' &&
 			top &&
 			!this.when &&
-			this.is('ident') &&
-			String(this.tok.v) in TRIGGER_NAMES.in &&
-			!(String(this.tok.v) in ACTION_NAMES.in);
-		if (this.word('on') || bare) {
-			if (!top) this.fail('`on` goes at the top of the rule, not inside an `if`');
-			if (this.when) this.fail('a rule has only one `on`');
-			if (!bare) this.i++;
-			this.when = this.trigger();
+			s.e.name in TRIGGER_NAMES.in &&
+			!(s.e.name in ACTION_NAMES.in);
+		if (s.k === 'on' || bare) {
+			if (!top) this.fail('`on` goes at the top of the rule, not inside an `if`', s.at);
+			if (this.when) this.fail('a rule has only one `on`', s.at);
+			this.when = this.trigger(s.k === 'on' ? s.call : (s.e as SExpr & { k: 'call' }));
 			return null;
 		}
-		if (this.word('if')) return this.ifStmt();
-		if (this.word('begin')) return this.tryStmt();
-		if (this.word('retry')) this.fail('`retry` goes first in a `rescue`, alone on its line', t);
-		if (this.word('expand')) {
-			if (this.expanded) this.fail('what `expand` writes cannot `expand` again', t);
-			this.i++;
-			return this.expandOf(this.args(true), t);
+		switch (s.k) {
+			case 'if':
+				return this.ifStmt(s);
+			case 'begin':
+				return this.tryStmt(s);
+			case 'retry':
+				this.fail('`retry` goes first in a `rescue`, alone on its line', s.at);
+			// eslint-disable-next-line no-fallthrough
+			case 'for':
+			case 'return':
+				this.fail(`\`${s.k}\` is not available in a rule`, s.at);
+			// eslint-disable-next-line no-fallthrough
+			case 'assign': {
+				if (this.expanded) this.fail('what `expand` writes cannot `ask`: it decides', s.at);
+				if (s.target.k !== 'var')
+					this.fail('only an answer is given a name: `x = ask(…)`', s.target.at);
+				const into = s.target.name;
+				if (KEYWORDS.has(into)) this.fail(`\`${into}\` cannot name an answer`, s.at);
+				if (this.asked.has(into)) this.fail(`\`${into}\` has already been asked`, s.at);
+				if (s.value.k !== 'call' || s.value.name !== 'ask')
+					this.fail(`\`${into} =\` must be followed by \`ask\``, s.value.at);
+				const st = this.askOf(into, this.args(s.value.args), s.at);
+				this.asked.add(into);
+				return st;
+			}
+			case 'expr': {
+				const e = s.e;
+				if (e.k !== 'call') this.fail(`unexpected ${shown(e)}`, s.at);
+				if (e.name === 'expand') {
+					if (this.expanded) this.fail('what `expand` writes cannot `expand` again', s.at);
+					return this.expandOf(this.args(e.args), s.at);
+				}
+				const then = ACTION_NAMES.in[e.name];
+				if (!then)
+					this.fail(
+						`unknown action \`${e.name}\`; the actions are ${Object.keys(ACTION_NAMES.in).join(', ')}`,
+						s.at
+					);
+				return this.actStmt(then as RuleAct['then'], this.args(e.args), s.at);
+			}
+			case 'supervised':
+				return null;
 		}
-		if (
-			this.is('ident') &&
-			this.toks[this.i + 1]?.t === 'punct' &&
-			this.toks[this.i + 1]?.v === '='
-		) {
-			if (this.expanded) this.fail('what `expand` writes cannot `ask`: it decides', t);
-			const into = this.eat('ident').v as string;
-			if (KEYWORDS.has(into)) this.fail(`\`${into}\` cannot name an answer`, t);
-			if (this.asked.has(into)) this.fail(`\`${into}\` has already been asked`, t);
-			this.i++;
-			this.eat('ident', 'ask', `\`${into} =\` must be followed by \`ask\``);
-			const a = this.args(true);
-			const s = this.askOf(into, a, t);
-			this.asked.add(into);
-			return s;
-		}
-		if (this.is('ident')) {
-			const name = this.eat('ident').v as string;
-			const then = ACTION_NAMES.in[name];
-			if (!then)
-				this.fail(
-					`unknown action \`${name}\`; the actions are ${Object.keys(ACTION_NAMES.in).join(', ')}`,
-					t
-				);
-			return this.actStmt(then as RuleAct['then'], this.args(true), t);
-		}
-		this.fail(`unexpected ${said(t)}`);
 	}
 
 	/**
 	 * `supervised do … end` (#711): its actions only with the person's yes, offered together. Only
 	 * actions inside: what it looks at or asks goes before it.
 	 */
-	private supervisedBlock(): Stmt[] {
-		const t = this.eat('ident');
-		let body: Stmt[];
-		if (this.is('punct', '{')) {
-			this.i++;
-			body = this.body(['}'], false);
-			this.eat('punct', '}');
-		} else {
-			this.eat('ident', 'do', 'expected `do` or `{` after `supervised`');
-			body = this.body(['end'], false);
-			this.eat('ident', 'end', 'missing `end` of `supervised`');
-		}
-		if (!body.length) this.fail('`supervised` needs an action inside', t);
+	private supervised(list: SStmt[], at: number): Stmt[] {
+		const body = this.body(list, false);
+		if (!body.length) this.fail('`supervised` needs an action inside', at);
 		if (body.some((s) => s.k !== 'do'))
-			this.fail('`supervised` holds only actions: an `if` or an `ask` goes outside it', t);
+			this.fail('`supervised` holds only actions: an `if` or an `ask` goes outside it', at);
 		return body.map((s) => (s.k === 'do' ? { ...s, act: { ...s.act, supervised: true } } : s));
 	}
-
-	/** Inside a `begin` (#711): another cannot go in it. */
-	private trying = false;
 
 	/**
 	 * `begin … rescue :offline, on_failure: :continue  retry 2, wait: 10 … end` (#711, phase 4):
 	 * what it tries, what it attends to (none: any), tried again up to `retry` more times, then
 	 * the rescue's steps; `on_failure: :continue`, if those fail too, go on.
 	 */
-	private tryStmt(): Stmt {
-		const t = this.eat('ident');
-		if (this.trying) this.fail('a `begin` cannot go inside another', t);
+	private tryStmt(s: Extract<SStmt, { k: 'begin' }>): Stmt {
+		if (this.trying) this.fail('a `begin` cannot go inside another', s.at);
 		let saidText = '';
-		if (this.is('label')) {
-			const l = this.eat('label');
-			if (l.v !== 'said') this.fail(`\`begin\` does not take \`${snake(String(l.v))}\``, l);
-			saidText = this.eat('string', undefined, '`said` is a quoted string').v as string;
+		if (s.said) {
+			if (s.said.label !== 'said')
+				this.fail(`\`begin\` does not take \`${snake(s.said.label)}\``, s.said.at);
+			saidText = s.said.text;
 		}
 		this.trying = true;
-		const body = this.body(['rescue', 'end'], false);
-		if (!body.length) this.fail('`begin` needs something to try', t);
-		this.eat('ident', 'rescue', 'a `begin` needs its `rescue`: what if it fails');
-		const head = this.args(true);
-		const errors = head.pos.map(({ v, tok, symbol }) => {
+		const body = this.body(s.body, false);
+		if (!body.length) this.fail('`begin` needs something to try', s.at);
+		if (!s.rescue) this.fail('a `begin` needs its `rescue`: what if it fails', s.at);
+		const head = this.args(s.rescue.args);
+		const errors = head.pos.map(({ v, at, symbol }) => {
 			const e = typeof v === 'string' && symbol ? valueIn('errors', v) : null;
 			if (!e || !(RULE_ERRORS as readonly string[]).includes(e))
-				this.fail(`\`rescue\` attends to ${wordsOut('errors', RULE_ERRORS)}`, tok);
+				this.fail(`\`rescue\` attends to ${wordsOut('errors', RULE_ERRORS)}`, at);
 			return e as RuleError;
 		});
 		let onFailure: RuleTry['try']['onFailure'] = 'parar';
-		for (const [k, { v, tok }] of head.kw) {
+		for (const [k, { v, at }] of head.kw) {
 			const word = typeof v === 'string' ? valueIn('onFailure', v) : null;
 			if (k !== 'onFailure' || (word !== 'parar' && word !== 'seguir'))
-				this.fail('`rescue` takes only `on_failure: :continue` (or `:stop`, as usual)', tok);
+				this.fail('`rescue` takes only `on_failure: :continue` (or `:stop`, as usual)', at);
 			onFailure = word as typeof onFailure;
 		}
-		this.skipNl();
+		let rest = s.rescue.body;
 		let retry = 0;
 		let waitS = 0;
-		if (this.word('retry')) {
-			const rt = this.eat('ident');
-			const a = this.args(true);
+		const first = rest[0];
+		if (first?.k === 'retry') {
+			rest = rest.slice(1);
+			const a = this.args(first.args);
 			const times = a.pos[0]?.v;
 			if (
 				typeof times !== 'number' ||
@@ -409,20 +290,19 @@ class Parser {
 				times > MAX_RETRY ||
 				a.pos.length > 1
 			)
-				this.fail(`\`retry\` says how many more times, from 1 to ${MAX_RETRY}`, rt);
+				this.fail(`\`retry\` says how many more times, from 1 to ${MAX_RETRY}`, first.at);
 			retry = times;
-			for (const [k, { v, tok }] of a.kw) {
+			for (const [k, { v, at }] of a.kw) {
 				if (k !== 'wait' || typeof v !== 'number' || v < 0 || v > MAX_RETRY_WAIT_S)
 					this.fail(
 						`\`retry\` takes only \`wait:\`, the seconds between, at most ${MAX_RETRY_WAIT_S}`,
-						tok
+						at
 					);
 				waitS = v;
 			}
 		}
-		const rescue = this.body(['end'], false);
+		const rescue = this.body(rest, false);
 		this.trying = false;
-		this.eat('ident', 'end', 'missing `end` of the `begin`');
 		return {
 			k: 'try',
 			try: { errors: [...new Set(errors)], retry, waitS, onFailure },
@@ -432,98 +312,76 @@ class Parser {
 		};
 	}
 
-	private ifStmt(): Stmt {
-		this.eat('ident');
-		const conds: Condition[] = [this.condition()];
-		while (this.word('and')) {
-			this.i++;
-			conds.push(this.condition());
-		}
-		let saidText = '';
-		if (this.is('punct', ',')) {
-			this.i++;
-			const l = this.eat('label', undefined, 'expected `said:` after the comma');
-			if (l.v !== 'said') this.fail('expected `said:` after the comma', l);
-			saidText = this.eat('string', undefined, '`said` is a quoted string').v as string;
-		}
-		if (this.is('punct', '{')) {
-			this.i++;
-			const then = this.body(['}'], false);
-			this.eat('punct', '}');
-			let other: Stmt[] = [];
-			if (this.word('elsif')) other = [this.ifStmt()];
-			else if (this.word('else')) {
-				this.i++;
-				this.elseSaid();
-				this.eat('punct', '{', 'expected `{` after `else`');
-				other = this.body(['}'], false);
-				this.eat('punct', '}');
-			}
-			return { k: 'if', conds, said: saidText, then, else: other };
-		}
-		if (this.word('then')) this.i++;
-		const then = this.body(['elsif', 'else', 'end'], false);
-		let other: Stmt[] = [];
-		if (this.word('elsif')) {
-			// The rest, «elsif … end», is the «si no»: it eats the one «end».
-			other = [this.ifStmt()];
-			return { k: 'if', conds, said: saidText, then, else: other };
-		}
-		if (this.word('else')) {
-			this.i++;
-			this.elseSaid();
-			other = this.body(['end'], false);
-		}
-		this.eat('ident', 'end', 'missing `end` of the `if`');
+	private saidText(said: SSaid | null) {
+		if (!said) return '';
+		if (said.label !== 'said') this.fail('expected `said:` after the comma', said.at);
+		return said.text;
+	}
+
+	private ifStmt(s: SIf): Stmt {
+		const conds: Condition[] = [];
+		const flat = (e: SExpr) => {
+			if (e.k === 'bin' && e.op === 'and') {
+				flat(e.a);
+				flat(e.b);
+			} else conds.push(this.condition(e));
+		};
+		flat(s.cond);
+		const saidText = this.saidText(s.said);
+		const then = this.body(s.then, false);
+		// An `else` is no step: its sentence, as the AI may write it, goes.
+		this.saidText(s.elseSaid);
+		const other = this.body(s.else, false);
 		return { k: 'if', conds, said: saidText, then, else: other };
 	}
 
-	/** `else, said: "…"`, as the AI may write it: an `else` is no step, so its sentence goes. */
-	private elseSaid() {
-		if (!this.is('punct', ',')) return;
-		this.i++;
-		const l = this.eat('label', undefined, 'expected `said:` after the comma');
-		if (l.v !== 'said') this.fail('expected `said:` after the comma', l);
-		this.eat('string', undefined, '`said` is a quoted string');
-	}
-
-	private condition(): Condition {
+	private condition(e: SExpr): Condition {
 		let negate = false;
-		if (this.word('not')) {
-			this.i++;
+		if (e.k === 'not') {
 			negate = true;
+			e = e.a;
 		}
-		const t = this.eat('ident', undefined, `expected a condition, found ${said(this.tok)}`);
-		const name = t.v as string;
-		const kind = CONDITION_NAMES.in[name];
-		if (kind) {
-			const a = this.is('punct', '(') ? this.args(false) : { pos: [], kw: new Map() };
-			return this.conditionOf(kind as Condition['kind'], negate, a, t);
+		if (e.k === 'bin' && e.op === 'or')
+			this.fail('a rule has no `or`: each case goes in its own `if`', e.at);
+		if (e.k === 'call' || e.k === 'var') {
+			const kind = CONDITION_NAMES.in[e.name];
+			if (kind)
+				return this.conditionOf(
+					kind as Condition['kind'],
+					negate,
+					this.args(e.k === 'call' ? e.args : []),
+					e.at
+				);
 		}
 		// An answer asked before (`medico`, `dias > 3`, `tipo == "trabajo"`).
-		if (KEYWORDS.has(name) || !this.asked.has(name))
+		const answer = e.k === 'bin' ? e.a : e;
+		if (answer.k !== 'var' && answer.k !== 'call')
+			this.fail(`expected a condition, found ${shown(answer)}`, answer.at);
+		const name = answer.name;
+		if (answer.k === 'call' || KEYWORDS.has(name) || !this.asked.has(name))
 			this.fail(
 				`\`${name}\` is neither a condition nor an answer asked before; the conditions are ${Object.keys(CONDITION_NAMES.in).join(', ')}`,
-				t
+				answer.at
 			);
 		let compare: 'si' | 'mas_de' | 'menos_de' | 'es' = 'si';
 		let value: string | number | null = null;
-		if (this.is('punct', '>') || this.is('punct', '<')) {
-			compare = this.tok.v === '>' ? 'mas_de' : 'menos_de';
-			this.i++;
-			value = this.eat('number', undefined, 'compared with a number').v as number;
-		} else if (this.is('punct', '==')) {
-			this.i++;
-			const v = this.tok;
-			if (v.t !== 'string' && v.t !== 'symbol') this.fail('`==` compares with one of its choices');
-			this.i++;
-			compare = 'es';
-			value = v.v as string;
+		if (e.k === 'bin') {
+			const b = e.b;
+			if (e.op === '>' || e.op === '<') {
+				compare = e.op === '>' ? 'mas_de' : 'menos_de';
+				if (b.k !== 'lit' || typeof b.v !== 'number') this.fail('compared with a number', b.at);
+				value = b.v;
+			} else if (e.op === '==') {
+				if (b.k !== 'lit' || typeof b.v !== 'string')
+					this.fail('`==` compares with one of its choices', b.at);
+				compare = 'es';
+				value = b.v;
+			} else this.fail(`an answer is compared with \`>\`, \`<\` or \`==\`, not \`${e.op}\``, e.at);
 		}
 		return { kind: 'respuesta', words: [], negate, answer: { name, compare, value } };
 	}
 
-	private conditionOf(kind: Condition['kind'], negate: boolean, a: Args, t: Tok): Condition {
+	private conditionOf(kind: Condition['kind'], negate: boolean, a: Args, at: number): Condition {
 		const own = CONDITION_FIELD[kind];
 		const words: string[] = [];
 		const c: Condition = { kind, words, negate };
@@ -533,16 +391,16 @@ class Parser {
 			if (typeof p.v === 'string' && !p.symbol) words.push(p.v);
 			else if (own && 'oneOf' in own && word && own.oneOf.includes(word) && !(own.field in c))
 				Object.assign(c, { [own.field]: word });
-			else this.fail(`\`${name}\` does not take ${said(p.tok)}`, p.tok);
+			else this.fail(`\`${name}\` does not take \`${String(p.v)}\``, p.at);
 		}
 		if (own && 'oneOf' in own && !(own.field in c))
-			this.fail(`\`${name}\` needs one of ${wordsOut(own.field, own.oneOf)}`, t);
+			this.fail(`\`${name}\` needs one of ${wordsOut(own.field, own.oneOf)}`, at);
 		if (own && 'keys' in own)
-			Object.assign(c, { [own.field]: this.object(a.kw, own.keys, name, t) });
+			Object.assign(c, { [own.field]: this.object(a.kw, own.keys, name, at) });
 		else if (a.kw.size)
-			this.fail(`\`${name}\` does not take \`${snake([...a.kw.keys()][0]!)}\``, t);
+			this.fail(`\`${name}\` does not take \`${snake([...a.kw.keys()][0]!)}\``, at);
 		if (kind === 'respuesta' && !this.asked.has(c.answer!.name))
-			this.fail(`\`${c.answer!.name}\` has not been asked before`, t);
+			this.fail(`\`${c.answer!.name}\` has not been asked before`, at);
 		return c;
 	}
 
@@ -551,15 +409,15 @@ class Parser {
 		kw: Args['kw'],
 		keys: Record<string, KeyType>,
 		whose: string,
-		t: Tok,
+		at: number,
 		all = true,
 		names: Record<string, string> = {}
 	) {
 		const out: Record<string, Value> = {};
-		const shown = (k: string) => `\`${snake(names[k] ?? k)}\``;
-		for (const [k, { v: written, tok }] of kw) {
+		const shownKey = (k: string) => `\`${snake(names[k] ?? k)}\``;
+		for (const [k, { v: written, at: kat }] of kw) {
 			const type = keys[k];
-			if (!type) this.fail(`\`${whose}\` does not take ${shown(k)}`, tok);
+			if (!type) this.fail(`\`${whose}\` does not take ${shownKey(k)}`, kat);
 			// Its words as the tree keeps them: `:rain` → «lluvia».
 			const v =
 				typeof written === 'string'
@@ -569,121 +427,113 @@ class Parser {
 						: written;
 			if (!fits(v, type))
 				this.fail(
-					`${shown(k)} cannot be ${JSON.stringify(written)}${type.oneOf ? `; it is one of ${wordsOut(k, type.oneOf)}` : ''}`,
-					tok
+					`${shownKey(k)} cannot be ${JSON.stringify(written)}${type.oneOf ? `; it is one of ${wordsOut(k, type.oneOf)}` : ''}`,
+					kat
 				);
 			out[k] =
 				type.keys && v && typeof v === 'object' && !Array.isArray(v)
 					? this.object(
-							new Map(Object.entries(v).map(([kk, vv]) => [camel(kk), { v: vv, tok }])),
+							new Map(Object.entries(v).map(([kk, vv]) => [camel(kk), { v: vv, at: kat }])),
 							type.keys,
 							k,
-							tok
+							kat
 						)
 					: v;
 		}
 		if (all) {
 			const missing = Object.keys(keys).find((k) => !(k in out) && !keys[k]!.types.includes('nil'));
-			if (missing) this.fail(`\`${whose}\` is missing ${shown(missing)}`, t);
+			if (missing) this.fail(`\`${whose}\` is missing ${shownKey(missing)}`, at);
 		}
 		return out;
 	}
 
-	private trigger(): Trigger {
-		const t = this.eat('ident', undefined, `\`on\` needs a trigger, found ${said(this.tok)}`);
-		const name = t.v as string;
+	private trigger(call: SExpr & { k: 'call' }): Trigger {
+		const name = call.name;
 		const kind = TRIGGER_NAMES.in[name];
 		if (!kind)
 			this.fail(
 				`unknown trigger \`${name}\`; the triggers are ${Object.keys(TRIGGER_NAMES.in).join(', ')}`,
-				t
+				call.at
 			);
-		const a = this.is('punct', '(') ? this.args(false) : this.args(true);
+		const a = this.args(call.args);
 		const words: string[] = [];
 		for (const p of a.pos)
 			if (typeof p.v === 'string' && !p.symbol) words.push(p.v);
-			else this.fail(`\`${name}\` does not take ${said(p.tok)}`, p.tok);
+			else this.fail(`\`${name}\` does not take \`${String(p.v)}\``, p.at);
 		// `cycle:` and `moment:`, the tree's `plug` and `place`.
 		const kw = new Map([...a.kw].map(([k, v]) => [TRIGGER_KEY_NAMES.in[k] ?? k, v]));
-		const rest = this.object(kw, TRIGGER_KEYS, name, t, false, TRIGGER_KEY_NAMES.out);
+		const rest = this.object(kw, TRIGGER_KEYS, name, call.at, false, TRIGGER_KEY_NAMES.out);
 		return { ...TRIGGER_DEFAULT, ...rest, kind, words } as Trigger;
 	}
 
 	/** `expand "what to think about", allow: [:notify]` (#711): steps the AI writes when reached. */
-	private expandOf(a: Args, t: Tok): Stmt {
+	private expandOf(a: Args, at: number): Stmt {
 		const p = a.pos[0];
 		if (!p || typeof p.v !== 'string' || p.symbol || a.pos.length > 1)
-			this.fail('`expand` takes what to think about, as a quoted string', t);
+			this.fail('`expand` takes what to think about, as a quoted string', at);
 		const allowed = a.kw.get('allow')?.v ?? [];
 		if (!Array.isArray(allowed) || !allowed.every((x) => typeof x === 'string'))
 			this.fail(
 				`\`allow\` is a list of actions: ${Object.keys(ACTION_NAMES.in)
 					.map((x) => `:${x}`)
 					.join(', ')}`,
-				t
+				at
 			);
 		const allow = (allowed as string[]).map((x) => {
 			const then = ACTION_NAMES.in[x];
 			if (!then)
 				this.fail(
 					`unknown action \`${x}\` in \`allow\`; the actions are ${Object.keys(ACTION_NAMES.in).join(', ')}`,
-					t
+					at
 				);
 			return then as RuleAct['then'];
 		});
 		for (const k of a.kw.keys())
-			if (!['allow', 'said'].includes(k)) this.fail(`\`expand\` does not take \`${snake(k)}\``, t);
+			if (!['allow', 'said'].includes(k)) this.fail(`\`expand\` does not take \`${snake(k)}\``, at);
 		return {
 			k: 'expand',
 			expand: { prompt: p.v, allow: [...new Set(allow)] },
-			said: this.saidOf(a, t)
+			said: this.saidOf(a, at)
 		};
 	}
 
-	/** What an `expand` wrote (#711): statements alone, no `rule` nor `on`. */
-	block_(): RuleNode[] {
-		this.expanded = true;
-		const body = this.body(['eof'], false);
-		return lower(body);
-	}
-
-	private askOf(into: string, a: Args, t: Tok): Stmt {
+	private askOf(into: string, a: Args, at: number): Stmt {
 		const q = a.pos[0];
 		if (!q || typeof q.v !== 'string' || q.symbol || a.pos.length > 1)
-			this.fail('`ask` takes the question, as a quoted string', t);
+			this.fail('`ask` takes the question, as a quoted string', at);
 		const as = a.kw.get('as')?.v;
 		const returns = typeof as === 'string' ? valueIn('returns', as) : null;
 		if (!(ASK_RETURNS as readonly unknown[]).includes(returns))
-			this.fail(`\`ask\` needs \`as:\`, one of ${wordsOut('returns', ASK_RETURNS)}`, t);
+			this.fail(`\`ask\` needs \`as:\`, one of ${wordsOut('returns', ASK_RETURNS)}`, at);
 		const choices = a.kw.get('choices')?.v ?? [];
 		if (!Array.isArray(choices) || !choices.every((c) => typeof c === 'string'))
-			this.fail('`choices` is a list of strings', t);
+			this.fail('`choices` is a list of strings', at);
 		if (returns === 'opcion' ? choices.length < 2 : choices.length)
-			this.fail('`choices` goes only with `as: :choice`, at least two', t);
+			this.fail('`choices` goes only with `as: :choice`, at least two', at);
 		for (const k of a.kw.keys())
 			if (!['as', 'choices', 'said'].includes(k))
-				this.fail(`\`ask\` does not take \`${snake(k)}\``, t);
+				this.fail(`\`ask\` does not take \`${snake(k)}\``, at);
 		return {
 			k: 'ask',
 			ask: { question: q.v, returns: returns as never, choices: choices as string[], into },
-			said: this.saidOf(a, t)
+			said: this.saidOf(a, at)
 		};
 	}
 
-	private saidOf(a: Args, t: Tok) {
+	private saidOf(a: Args, at: number) {
 		const s = a.kw.get('said');
-		if (s && typeof s.v !== 'string') this.fail('`said` is a quoted string', t);
+		if (s && typeof s.v !== 'string') this.fail('`said` is a quoted string', at);
 		return (s?.v as string | undefined) ?? '';
 	}
 
-	private actStmt(then: RuleAct['then'], a: Args, t: Tok): Stmt {
+	private actStmt(then: RuleAct['then'], a: Args, at: number): Stmt {
 		const act: RuleAct = { then, notice: { ...NOTICE_DEFAULT } };
 		const kw = new Map(a.kw);
-		const saidText = this.saidOf(a, t);
+		const saidText = this.saidOf(a, at);
 		kw.delete('said');
 		const say = kw.get('say');
 		if (say) {
-			if (typeof say.v !== 'boolean') this.fail('`say` is true or false', say.tok);
+			if (typeof say.v !== 'boolean') this.fail('`say` is true or false', say.at);
 			act.say = say.v;
 			kw.delete('say');
 		}
@@ -691,27 +541,28 @@ class Parser {
 		if (then === 'avisar') {
 			const text = a.pos[0];
 			if (a.pos.length > 1 || (text && (typeof text.v !== 'string' || text.symbol)))
-				this.fail('`notify` takes its text, as a quoted string', t);
-			if (text) kw.set('text', { v: text.v, tok: text.tok });
-			Object.assign(act.notice, this.object(kw, NOTICE_KEYS, name, t, false));
-			if (!act.notice.text) this.fail('`notify` needs its text', t);
+				this.fail('`notify` takes its text, as a quoted string', at);
+			if (text) kw.set('text', { v: text.v, at: text.at });
+			Object.assign(act.notice, this.object(kw, NOTICE_KEYS, name, at, false));
+			if (!act.notice.text) this.fail('`notify` needs its text', at);
 			return { k: 'do', act, said: saidText };
 		}
-		if (a.pos.length) this.fail(`\`${name}\` does not take ${said(a.pos[0]!.tok)}`, a.pos[0]!.tok);
+		if (a.pos.length)
+			this.fail(`\`${name}\` does not take \`${String(a.pos[0]!.v)}\``, a.pos[0]!.at);
 		const notice = kw.get('notice');
 		if (notice) {
 			const v = notice.v;
 			if (!v || typeof v !== 'object' || Array.isArray(v))
-				this.fail('`notice` is a hash: {…}', notice.tok);
+				this.fail('`notice` is a hash: {…}', notice.at);
 			const keys = new Map(
-				Object.entries(v).map(([k, vv]) => [camel(k), { v: vv, tok: notice.tok }])
+				Object.entries(v).map(([k, vv]) => [camel(k), { v: vv, at: notice.at }])
 			);
-			Object.assign(act.notice, this.object(keys, NOTICE_KEYS, 'notice', notice.tok, false));
+			Object.assign(act.notice, this.object(keys, NOTICE_KEYS, 'notice', notice.at, false));
 			kw.delete('notice');
 		}
 		const own = ACT_FIELD[then];
-		if (own) Object.assign(act, { [own.field]: this.object(kw, own.keys, name, t) });
-		else if (kw.size) this.fail(`\`${name}\` does not take \`${snake([...kw.keys()][0]!)}\``, t);
+		if (own) Object.assign(act, { [own.field]: this.object(kw, own.keys, name, at) });
+		else if (kw.size) this.fail(`\`${name}\` does not take \`${snake([...kw.keys()][0]!)}\``, at);
 		if (act.expense) {
 			const { amount, ...rest } = act.expense as unknown as { amount: number };
 			act.expense = { ...rest, total: Math.round(amount * 100) } as RuleAct['expense'];
@@ -719,95 +570,35 @@ class Parser {
 		return { k: 'do', act, said: saidText };
 	}
 
-	/** `(a, b, key: v)`, or without brackets until the end of the line (`untilLine`). */
-	private args(untilLine: boolean): Args {
+	/** A call's arguments as data: values, never expressions; each name once, after the values. */
+	private args(list: SArg[]): Args {
 		const out: Args = { pos: [], kw: new Map() };
-		const bracket = this.is('punct', '(');
-		if (bracket) this.i++;
-		else if (!untilLine) return out;
-		const ends = () =>
-			bracket
-				? this.is('punct', ')')
-				: this.is('nl') ||
-					this.is('eof') ||
-					this.is('punct', ';') ||
-					this.is('punct', '}') ||
-					this.word('end') ||
-					this.word('do') ||
-					// A block's «{», not a value's: not right after «key:» or «,».
-					(this.is('punct', '{') &&
-						this.toks[this.i - 1]?.t !== 'label' &&
-						this.toks[this.i - 1]?.t !== 'punct');
-		if (bracket) this.skipNl();
-		while (!ends()) {
-			const tok = this.tok;
-			if (this.is('label')) {
-				this.i++;
-				const k = camel(tok.v as string);
-				if (out.kw.has(k)) this.fail(`\`${tok.v}\` is given twice`, tok);
-				if (bracket) this.skipNl();
-				out.kw.set(k, { v: this.value(), tok });
+		for (const a of list) {
+			if (a.key !== null) {
+				const k = camel(a.key);
+				if (out.kw.has(k)) this.fail(`\`${a.key}\` is given twice`, a.at);
+				out.kw.set(k, { v: this.value(a.value), at: a.at });
 			} else {
-				if (out.kw.size) this.fail('positional arguments go before keyword arguments', tok);
-				const symbol = this.is('symbol');
-				out.pos.push({ v: this.value(), tok, symbol });
+				if (out.kw.size) this.fail('positional arguments go before keyword arguments', a.at);
+				out.pos.push({
+					v: this.value(a.value),
+					at: a.at,
+					symbol: a.value.k === 'lit' && !!a.value.sym
+				});
 			}
-			if (bracket) this.skipNl();
-			if (this.is('punct', ',')) {
-				this.i++;
-				if (bracket) this.skipNl();
-			}
-			// Before a `key:` the comma may be left out, as the AI often does: it can only start one.
-			else if (!ends() && !this.is('label'))
-				this.fail(`expected \`,\` or the end, found ${said(this.tok)}`);
 		}
-		if (bracket) this.eat('punct', ')');
 		return out;
 	}
 
-	private value(): Value {
-		const t = this.tok;
-		if (t.t === 'string' || t.t === 'symbol' || t.t === 'number') {
-			this.i++;
-			return t.v;
-		}
-		if (this.word('true') || this.word('false') || this.word('nil')) {
-			this.i++;
-			return t.v === 'nil' ? null : t.v === 'true';
-		}
-		if (this.is('punct', '[')) {
-			this.i++;
-			const list: Value[] = [];
-			this.skipNl();
-			while (!this.is('punct', ']')) {
-				list.push(this.value());
-				this.skipNl();
-				if (this.is('punct', ',')) this.i++;
-				else if (!this.is('punct', ']'))
-					this.fail(`expected \`,\` or \`]\`, found ${said(this.tok)}`);
-				this.skipNl();
-			}
-			this.i++;
-			return list;
-		}
-		if (this.is('punct', '{')) {
-			this.i++;
+	private value(e: SExpr): Value {
+		if (e.k === 'lit') return e.v;
+		if (e.k === 'list') return e.items.map((x) => this.value(x));
+		if (e.k === 'hash') {
 			const hash: Record<string, Value> = {};
-			this.skipNl();
-			while (!this.is('punct', '}')) {
-				const k = this.eat('label', undefined, `expected \`key:\`, found ${said(this.tok)}`);
-				this.skipNl();
-				hash[k.v as string] = this.value();
-				this.skipNl();
-				if (this.is('punct', ',')) this.i++;
-				else if (!this.is('punct', '}') && !this.is('label'))
-					this.fail(`expected \`,\` or \`}\`, found ${said(this.tok)}`);
-				this.skipNl();
-			}
-			this.i++;
+			for (const p of e.pairs) hash[p.key] = this.value(p.value);
 			return hash;
 		}
-		this.fail(`expected a value, found ${said(t)}`);
+		this.fail(`expected a value, found ${shown(e)}`, e.at);
 	}
 }
 
@@ -860,7 +651,8 @@ export function lower(stmts: Stmt[]): RuleNode[] {
 
 /** A rule in Pizca read into its spec: `{ when, nodes, once }`; or why not, where. */
 export function readRule(text: string): Read {
-	return new Parser(lex(text)).rule();
+	const { tree, pos } = readRuleSyntax(text);
+	return new RuleCheck(pos).rule(tree.head, tree.body, text.length);
 }
 
 /**
@@ -868,7 +660,8 @@ export function readRule(text: string): Read {
  * `rule`, `on`, `ask` nor `expand`. Nothing written (or only comments): nothing to do.
  */
 export function readBlock(text: string): RuleNode[] {
-	return new Parser(lex(text)).block_();
+	const { tree, pos } = readStepsSyntax(text);
+	return new RuleCheck(pos, true).steps(tree);
 }
 
 /** A rule in Pizca that is one: its spec; what is not one (`why_not:`), a `PizcaError`. */
