@@ -15,6 +15,7 @@ import { describeTemperature, TEMPERATURE_DAYS } from '#lib/server/plugs/tempera
 import { describeEnergyForecast } from '#lib/server/energy/forecast-read.ts';
 import { describeAiSpending } from '#lib/server/expenses/ai-costs.ts';
 import { describeWishes } from '#lib/server/wishes.ts';
+import { describeSounding } from '#lib/server/sounding-read.ts';
 
 /**
  * What «Preguntar» can read of the family's sections (#504, phase 2), to answer and to cross them:
@@ -103,6 +104,12 @@ export const READ_TOOLS: Tool[] = [
 	fn(
 		'list_memories',
 		'Lo que esta persona y la familia han pedido a la voz que recuerde («mi talla de zapato», «la clave del wifi»).',
+		{},
+		[]
+	),
+	fn(
+		'what_is_playing',
+		'Lo que suena ahora: en el reproductor de Música de Seilide de esta persona (canción con su artista y álbum, emisora o podcast) y en casa (altavoces y tele). Para «¿qué está sonando?», «¿de quién es esta canción?» o para buscar algo sobre ella.',
 		{},
 		[]
 	),
@@ -309,6 +316,8 @@ export async function runRead(
 				fromDay: text(args.from_day),
 				untilDay: text(args.until_day)
 			});
+		case 'what_is_playing':
+			return describeSounding(k, userId);
 		case 'list_memories':
 			return describeMemories(k, userId);
 		case 'list_rules': {

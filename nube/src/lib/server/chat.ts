@@ -871,7 +871,8 @@ const WITH_ARTICLE: Record<string, string> = {
 	'Previsión de energía': 'la previsión de energía',
 	'Gasto en IA': 'el gasto en IA',
 	Deseos: 'los Deseos',
-	Recetario: 'el Recetario'
+	Recetario: 'el Recetario',
+	'Lo que suena': 'lo que suena'
 };
 
 /** What a tool is doing, said while it waits: «Leyendo los Deseos…». */
@@ -973,7 +974,8 @@ const USED: Record<string, string> = {
 	read_energy_forecast: 'Previsión de energía',
 	read_ai_spending: 'Gasto en IA',
 	read_wishes: 'Deseos',
-	read_recipe: 'Recetario'
+	read_recipe: 'Recetario',
+	what_is_playing: 'Lo que suena'
 };
 
 /** Offered to the quick model only: the question passed on to the more able one, with what it read. */

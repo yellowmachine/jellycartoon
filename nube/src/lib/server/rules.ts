@@ -939,7 +939,7 @@ async function expandInRule(
  * What sounds in the family's house now (#708), as it tells it; why not known, if it has none or
  * it does not answer.
  */
-async function soundingIn(familyId: string): Promise<Sounding[] | string> {
+export async function soundingIn(familyId: string): Promise<Sounding[] | string> {
 	if (!(await familyHasHouse(familyId))) return 'la familia no tiene casa conectada';
 	try {
 		const { sounding } = await sendHouse<SoundingNow>(familyId, '/ahora', { method: 'GET' }, 5000);
