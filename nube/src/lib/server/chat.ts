@@ -510,6 +510,8 @@ async function proposeOrder(
 	const failed = planned.failed.length
 		? ` Ojo: ${planned.failed.join('; ')}. Lo de esa fuente falta: dilo.`
 		: '';
+	// What was left out of what was asked (an hour before on an event without time): said too.
+	const skipped = planned.skipped.length ? ` Fuera: ${planned.skipped.join('; ')}.` : '';
 	const all = [...planned.alone, ...planned.offered];
 	// Told to whom asks: in the answer. To the whole family, a notice on the card like the rest.
 	// What the order comes to: the answer, unless it carries what may not go to the AI.
@@ -529,7 +531,7 @@ async function proposeOrder(
 	const answer = told.length ? `Lo que dice: ${told.join(' ')}` : '';
 	if (!effects.length)
 		return {
-			result: `${answer || 'No hay nada que hacer: no encaja con nada de la Agenda.'}${failed}`,
+			result: `${answer || (skipped ? 'No hay nada que hacer.' : 'No hay nada que hacer: no encaja con nada de la Agenda.')}${skipped}${failed}`,
 			used,
 			code: planned.code
 		};
@@ -544,7 +546,7 @@ async function proposeOrder(
 		result: null
 	};
 	return {
-		result: `${answer ? `${answer} ` : ''}Tarjeta enseñada, sin hacer aún: ${effects.map(effectSaid).join('; ')}. Dilo en una frase; no repitas la lista.${failed}`,
+		result: `${answer ? `${answer} ` : ''}Tarjeta enseñada, sin hacer aún: ${effects.map(effectSaid).join('; ')}. Dilo en una frase; no repitas la lista.${skipped}${failed}`,
 		card,
 		used
 	};
