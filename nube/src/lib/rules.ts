@@ -22,7 +22,7 @@ import { fold } from 'comun/music.ts';
  * that goes up, something the voice is asked to remember, a trip that starts or ends (theirs; the
  * house's, anyone's), every day at `time`; the weather that comes to be (looked at every half
  * hour), a dose still not marked `minutesAfter` its time, something said to the voice (phase 4:
- * «cuando diga que pongo la lavadora», by its words only), a purchase saved in Gastos (#451:
+ * «cuando diga que pongo la lavadora», by its words or its meaning), a purchase saved in Gastos (#451:
  * «si compro bebida», by what it has), a plug's appliance that starts or ends a cycle (#528:
  * «cuando acabe la lavadora», by the plug's name or kind), one day at one time (#557, an
  * errand: «mañana a las 9», once), or arriving at or leaving a place (#593: «cuando llegue a

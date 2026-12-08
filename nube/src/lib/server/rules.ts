@@ -462,8 +462,13 @@ const WHAT: Record<Fitted, string> = {
 	agenda: 'Cita de la Agenda',
 	nevera: 'En la nevera',
 	recuerdo: 'Lo que se pide recordar',
-	compra: 'Línea de un ticket de compra, con su tipo entre paréntesis'
+	compra: 'Línea de un ticket de compra, con su tipo entre paréntesis',
+	// The house's Ollama keeps 40 letters of it: what it means, in DICHO_ONLY below.
+	dicho: 'Lo que le acaban de decir a la voz'
 };
+/** Said to the voice: what has happened, not what is talked about («cuando vuelva» is not «ya he vuelto»). */
+const DICHO_ONLY =
+	'\nSolo si cuenta que ya pasa o ha pasado lo que espera la regla; no si solo habla de ello o lo pide para más adelante.';
 /** The house's Ollama not answering either: not asked again for a while (the clock looks every minute). */
 const HOUSE_AGAIN_MS = 10 * 60_000;
 const houseQuiet = new Map<string, number>();
@@ -483,7 +488,7 @@ const MATCH_SCHEMA = {
 	properties: { encaja: { type: 'boolean' }, porque: { type: 'string' } }
 };
 const matchPrompt = (r: Rule, kind: Fitted, text: string) =>
-	`Regla: «${r.said}».\n${WHAT[kind]}: «${text}».\n¿Es lo que espera la regla?`;
+	`Regla: «${r.said}».\n${WHAT[kind]}: «${text}».\n¿Es lo que espera la regla?${kind === 'dicho' ? DICHO_ONLY : ''}`;
 
 /**
  * By its meaning, what its words did not find: kept in `matches` from before, or asked now and
@@ -1515,7 +1520,8 @@ async function missedMoment(k: Kitchen, r: Rule) {
  * Something happened that rules may wait for: a post-it or something on the list (`nevera`, for
  * every rule), something remembered or deduced (`recuerdo`: a person's, only for their rules; the
  * house's, for all), something said to the voice (`dicho`: by a person, for their rules and the
- * house's; on a satellite, the house's; by its words only, as it is every order), a purchase
+ * house's; on a satellite, the house's; by its words, else by its meaning, «ya he vuelto» for
+ * «cuando vuelva del viaje»), a purchase
  * (`compra`, #451: `onPurchase`), a plug's cycle that starts or ends (`enchufe`, #528: `onPlug`),
  * a person arriving at or leaving a place (`lugar`, #593: `onPlace`), an event marked as done
  * (`cita_hecha`, #600: `onDone`).
@@ -1542,10 +1548,7 @@ export async function onEvent(
 	const w = worldNow(k.familyId);
 	for (const r of rules) {
 		const rk = await kitchenFor(k.familyId, r.userId);
-		const fit =
-			kind === 'dicho'
-				? { ok: hasWords(r.spec.when.words, text), why: '' }
-				: await fits(w, r, r.spec.when.words, kind, text);
+		const fit = await fits(w, r, r.spec.when.words, kind, text);
 		if (!fit.ok) continue;
 		const because =
 			kind === 'nevera'

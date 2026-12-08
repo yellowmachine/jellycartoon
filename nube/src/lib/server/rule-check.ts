@@ -98,7 +98,7 @@ export interface DoseOf {
 }
 
 /** What `fits` asks by meaning: the kind of thing, as the question puts it. */
-export type Fitted = 'agenda' | 'nevera' | 'recuerdo' | 'compra';
+export type Fitted = 'agenda' | 'nevera' | 'recuerdo' | 'compra' | 'dicho';
 
 export interface World {
 	/** The wall's day and time it is looked at. */

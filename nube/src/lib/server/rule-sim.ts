@@ -20,7 +20,6 @@ import {
 	type World
 } from '#lib/server/rule-check.ts';
 import { addDays, dayName } from 'comun/agenda.ts';
-import { hasWords } from '#lib/server/voice/learned.ts';
 import type { HourAhead } from 'comun/weather.ts';
 import {
 	expenseSaid,
@@ -466,10 +465,13 @@ export async function simulate({
 				await attempt(r, start, from, because, []);
 				continue;
 			}
-			const fit =
-				kind === 'dicho'
-					? { ok: hasWords(r.spec.when.words, text), why: '' }
-					: await fits(start, r, r.spec.when.words, kind === 'cita_hecha' ? 'agenda' : kind, text);
+			const fit = await fits(
+				start,
+				r,
+				r.spec.when.words,
+				kind === 'cita_hecha' ? 'agenda' : kind,
+				text
+			);
 			if (!fit.ok) {
 				missed.set(r.id, { minute: from, why: `«${text}» no dice ${quoted(r.spec.when.words)}` });
 				continue;
