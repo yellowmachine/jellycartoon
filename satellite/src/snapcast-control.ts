@@ -174,7 +174,8 @@ export function createSnapControl(deps: SnapControlDeps) {
 			if (answer.error)
 				return {
 					id: order.id,
-					problem: `El snapserver dice: ${answer.error.message ?? 'no'}`
+					// «Unknown: …»: how snapserver passes on its source's own words.
+					problem: `El snapserver dice: ${(answer.error.message ?? 'no').replace(/^Unknown: /, '')}`
 				};
 			return { id: order.id };
 		},

@@ -31,6 +31,8 @@ COPY --from=build /app/scripts ./scripts
 # recreates the container (#20).
 COPY deploy/snapserver.conf /etc/jellycartoon/snapserver.conf
 COPY deploy/pulse.pa /etc/jellycartoon/pulse.pa
+# The control script of the house's source (#751): where snapserver looks for them by name.
+COPY --chmod=755 deploy/snapserver-plugin.ts /usr/share/snapserver/plug-ins/meta_jellycartoon.ts
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 ENV NODE_ENV=production PORT=3000

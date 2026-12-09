@@ -48,6 +48,12 @@ export interface SnapStatus {
 	groups: SnapGroup[];
 }
 
+/**
+ * The house's source on its snapserver (deploy/snapserver.conf): with its control script (#751,
+ * phase 2) it says what plays, but its cover is at the snapserver's own address, only at home.
+ */
+export const HOUSE_STREAM = 'JellyCartoon';
+
 /** The commands of Stream.Control asked from Seilide: seeking is not among them. */
 export const SNAP_COMMANDS = ['play', 'pause', 'next', 'previous', 'stop'] as const;
 export type SnapCommand = (typeof SNAP_COMMANDS)[number];
