@@ -2,157 +2,435 @@
 // This file was generated from pizca.ohm by `ohm generateBundles`.
 
 import {
-  BaseActionDict,
-  Grammar,
-  IterationNode,
-  Node,
-  NonterminalNode,
-  Semantics,
-  TerminalNode
+	BaseActionDict,
+	Grammar,
+	IterationNode,
+	Node,
+	NonterminalNode,
+	Semantics,
+	TerminalNode
 } from 'ohm-js';
 
 export interface PizcaActionDict<T> extends BaseActionDict<T> {
-  Rule?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode, arg2: NonterminalNode, arg3: NonterminalNode, arg4: IterationNode) => T;
-  RuleKeys?: (this: NonterminalNode, arg0: IterationNode, arg1: IterationNode) => T;
-  Order?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode, arg2: IterationNode, arg3: NonterminalNode, arg4: IterationNode) => T;
-  NowKey?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: IterationNode) => T;
-  Steps?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  ExprOnly?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  Block_do?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: NonterminalNode) => T;
-  Block_brace?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: TerminalNode) => T;
-  Block?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  Body?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode, arg2: IterationNode) => T;
-  Seps?: (this: NonterminalNode, arg0: IterationNode) => T;
-  Stmt?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  Modified?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: NonterminalNode) => T;
-  Unless?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: IterationNode, arg3: NonterminalNode, arg4: IterationNode, arg5: IterationNode, arg6: NonterminalNode) => T;
-  On?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  If?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  IfRest_brace?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: TerminalNode, arg3: NonterminalNode, arg4: TerminalNode, arg5: IterationNode) => T;
-  IfRest_end?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode, arg3: NonterminalNode, arg4: NonterminalNode) => T;
-  IfRest?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  BraceTail_elsif?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  BraceTail_else?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: TerminalNode, arg3: NonterminalNode, arg4: TerminalNode) => T;
-  BraceTail?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  EndTail_elsif?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  EndTail_end?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode) => T;
-  EndTail?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  Else?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: NonterminalNode) => T;
-  Said?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: NonterminalNode) => T;
-  Begin?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: NonterminalNode, arg3: IterationNode, arg4: NonterminalNode) => T;
-  BeginSaid?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  Rescue?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: NonterminalNode) => T;
-  Retry?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  Supervised?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  For?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: NonterminalNode, arg3: NonterminalNode, arg4: IterationNode, arg5: NonterminalNode, arg6: NonterminalNode) => T;
-  Return?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  Assign?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: NonterminalNode) => T;
-  Command?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  BareCall?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode, arg2: IterationNode) => T;
-  ExprStmt?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  BareArgs?: (this: NonterminalNode, arg0: IterationNode, arg1: IterationNode) => T;
-  BareArg_key?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  BareArg_value?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  BareArg?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  argSep?: (this: NonterminalNode, arg0: NonterminalNode | TerminalNode) => T;
-  Expr?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode, arg3: IterationNode, arg4: IterationNode) => T;
-  Or?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
-  And?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
-  Not_not?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  Not?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  Compare?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
-  Sum?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
-  Product?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
-  Postfix?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode) => T;
-  PostOp_each?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: IterationNode, arg3: NonterminalNode) => T;
-  PostOp_dot?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: IterationNode, arg3: IterationNode) => T;
-  PostOp_safe?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: IterationNode, arg3: IterationNode) => T;
-  PostOp?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  BraceBlock?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: NonterminalNode, arg3: TerminalNode) => T;
-  DoBlock?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: NonterminalNode, arg3: NonterminalNode) => T;
-  BlockParam?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: TerminalNode) => T;
-  Primary_paren?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: TerminalNode) => T;
-  Primary?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  Call?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
-  CallArgs?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: NonterminalNode, arg3: IterationNode, arg4: IterationNode, arg5: IterationNode, arg6: TerminalNode) => T;
-  callSep?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode | TerminalNode, arg2: IterationNode) => T;
-  Arg_key?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: NonterminalNode) => T;
-  Arg_value?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  Arg?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  List?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: NonterminalNode, arg3: IterationNode, arg4: IterationNode, arg5: IterationNode, arg6: TerminalNode) => T;
-  listSep?: (this: NonterminalNode, arg0: IterationNode, arg1: TerminalNode, arg2: IterationNode) => T;
-  Hash?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: NonterminalNode, arg3: IterationNode, arg4: IterationNode, arg5: IterationNode, arg6: TerminalNode) => T;
-  Pair?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: NonterminalNode) => T;
-  space?: (this: NonterminalNode, arg0: NonterminalNode | TerminalNode) => T;
-  comment?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode) => T;
-  nl?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  sep?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  goesOn?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode) => T;
-  idStart?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  idChar?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  name?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode, arg2: IterationNode) => T;
-  ident?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  label?: (this: NonterminalNode, arg0: NonterminalNode, arg1: TerminalNode) => T;
-  symbol?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode, arg2: IterationNode) => T;
-  number?: (this: NonterminalNode, arg0: IterationNode, arg1: IterationNode, arg2: IterationNode, arg3: IterationNode) => T;
-  str?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  dq?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
-  dqChar?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  interp?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
-  interpChar_nested?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
-  interpChar_dq?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
-  interpChar_sq?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
-  interpChar_char?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  interpChar?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  sq?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
-  sqChar?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  escape?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode) => T;
-  dateToday?: (this: NonterminalNode, arg0: TerminalNode, arg1: TerminalNode) => T;
-  timeNow?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  assign?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  orOp?: (this: NonterminalNode, arg0: NonterminalNode | TerminalNode) => T;
-  compareOp?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  sumOp?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  productOp?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  keyword?: (this: NonterminalNode, arg0: NonterminalNode) => T;
-  rule_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  now_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  on_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  if_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  unless_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  elsif_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  else_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  end_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  do_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  then_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  not_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  and_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  or_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  supervised_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  return_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  true_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  false_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  nil_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  for_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  in_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  begin_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  rescue_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  retry_?: (this: NonterminalNode, arg0: TerminalNode) => T;
-  each_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	Rule?: (
+		this: NonterminalNode,
+		arg0: IterationNode,
+		arg1: NonterminalNode,
+		arg2: NonterminalNode,
+		arg3: NonterminalNode,
+		arg4: IterationNode
+	) => T;
+	RuleKeys?: (this: NonterminalNode, arg0: IterationNode, arg1: IterationNode) => T;
+	Order?: (
+		this: NonterminalNode,
+		arg0: IterationNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode,
+		arg3: NonterminalNode,
+		arg4: IterationNode
+	) => T;
+	NowKey?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode
+	) => T;
+	Steps?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	ExprOnly?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	Block_do?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: NonterminalNode,
+		arg2: NonterminalNode
+	) => T;
+	Block_brace?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: NonterminalNode,
+		arg2: TerminalNode
+	) => T;
+	Block?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	Body?: (
+		this: NonterminalNode,
+		arg0: IterationNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode
+	) => T;
+	Seps?: (this: NonterminalNode, arg0: IterationNode) => T;
+	Stmt?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	Modified?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: NonterminalNode,
+		arg2: NonterminalNode
+	) => T;
+	Unless?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode,
+		arg3: NonterminalNode,
+		arg4: IterationNode,
+		arg5: IterationNode,
+		arg6: NonterminalNode
+	) => T;
+	On?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	If?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	IfRest_brace?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: TerminalNode,
+		arg3: NonterminalNode,
+		arg4: TerminalNode,
+		arg5: IterationNode
+	) => T;
+	IfRest_end?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: IterationNode,
+		arg3: NonterminalNode,
+		arg4: NonterminalNode
+	) => T;
+	IfRest?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	BraceTail_elsif?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	BraceTail_else?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: TerminalNode,
+		arg3: NonterminalNode,
+		arg4: TerminalNode
+	) => T;
+	BraceTail?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	EndTail_elsif?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	EndTail_end?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode) => T;
+	EndTail?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	Else?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode
+	) => T;
+	Said?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: NonterminalNode,
+		arg2: NonterminalNode
+	) => T;
+	Begin?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode,
+		arg3: IterationNode,
+		arg4: NonterminalNode
+	) => T;
+	BeginSaid?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	Rescue?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: NonterminalNode,
+		arg2: NonterminalNode
+	) => T;
+	Retry?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	Supervised?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	For?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: NonterminalNode,
+		arg2: NonterminalNode,
+		arg3: NonterminalNode,
+		arg4: IterationNode,
+		arg5: NonterminalNode,
+		arg6: NonterminalNode
+	) => T;
+	Return?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	Assign?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: NonterminalNode,
+		arg2: NonterminalNode
+	) => T;
+	Command?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	BareCall?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode
+	) => T;
+	ExprStmt?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	BareArgs?: (this: NonterminalNode, arg0: IterationNode, arg1: IterationNode) => T;
+	BareArg_key?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	BareArg_value?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	BareArg?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	argSep?: (this: NonterminalNode, arg0: NonterminalNode | TerminalNode) => T;
+	Expr?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: IterationNode,
+		arg3: IterationNode,
+		arg4: IterationNode
+	) => T;
+	Or?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: IterationNode
+	) => T;
+	And?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: IterationNode
+	) => T;
+	Not_not?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	Not?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	Compare?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: IterationNode
+	) => T;
+	Sum?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: IterationNode
+	) => T;
+	Product?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: IterationNode
+	) => T;
+	Unary_neg?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode) => T;
+	Unary?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	Postfix?: (this: NonterminalNode, arg0: NonterminalNode, arg1: IterationNode) => T;
+	PostOp_each?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode,
+		arg3: NonterminalNode
+	) => T;
+	PostOp_dot?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode,
+		arg3: IterationNode
+	) => T;
+	PostOp_safe?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode,
+		arg3: IterationNode
+	) => T;
+	PostOp_index?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode,
+		arg3: IterationNode,
+		arg4: TerminalNode
+	) => T;
+	PostOp?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	BraceBlock?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode,
+		arg3: TerminalNode
+	) => T;
+	DoBlock?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode,
+		arg3: NonterminalNode
+	) => T;
+	BlockParam?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode,
+		arg3: IterationNode,
+		arg4: TerminalNode
+	) => T;
+	Primary_paren?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: NonterminalNode,
+		arg2: TerminalNode
+	) => T;
+	Primary?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	Call?: (this: NonterminalNode, arg0: NonterminalNode, arg1: NonterminalNode) => T;
+	CallArgs?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode,
+		arg3: IterationNode,
+		arg4: IterationNode,
+		arg5: IterationNode,
+		arg6: TerminalNode
+	) => T;
+	callSep?: (
+		this: NonterminalNode,
+		arg0: IterationNode,
+		arg1: NonterminalNode | TerminalNode,
+		arg2: IterationNode
+	) => T;
+	Arg_key?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode
+	) => T;
+	Arg_pass?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode) => T;
+	Arg_value?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	Arg?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	List?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode,
+		arg3: IterationNode,
+		arg4: IterationNode,
+		arg5: IterationNode,
+		arg6: TerminalNode
+	) => T;
+	listSep?: (
+		this: NonterminalNode,
+		arg0: IterationNode,
+		arg1: TerminalNode,
+		arg2: IterationNode
+	) => T;
+	Hash?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode,
+		arg3: IterationNode,
+		arg4: IterationNode,
+		arg5: IterationNode,
+		arg6: TerminalNode
+	) => T;
+	Pair?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: NonterminalNode
+	) => T;
+	space?: (this: NonterminalNode, arg0: NonterminalNode | TerminalNode) => T;
+	comment?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode) => T;
+	nl?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	sep?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	goesOn?: (this: NonterminalNode, arg0: IterationNode, arg1: NonterminalNode) => T;
+	idStart?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	idChar?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	name?: (
+		this: NonterminalNode,
+		arg0: NonterminalNode,
+		arg1: IterationNode,
+		arg2: IterationNode
+	) => T;
+	ident?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	label?: (this: NonterminalNode, arg0: NonterminalNode, arg1: TerminalNode) => T;
+	symbol?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: NonterminalNode,
+		arg2: IterationNode
+	) => T;
+	number?: (
+		this: NonterminalNode,
+		arg0: IterationNode,
+		arg1: IterationNode,
+		arg2: IterationNode,
+		arg3: IterationNode
+	) => T;
+	str?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	dq?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
+	dqChar?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	interp?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: TerminalNode
+	) => T;
+	interpChar_nested?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: TerminalNode
+	) => T;
+	interpChar_dq?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: TerminalNode
+	) => T;
+	interpChar_sq?: (
+		this: NonterminalNode,
+		arg0: TerminalNode,
+		arg1: IterationNode,
+		arg2: TerminalNode
+	) => T;
+	interpChar_char?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	interpChar?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	sq?: (this: NonterminalNode, arg0: TerminalNode, arg1: IterationNode, arg2: TerminalNode) => T;
+	sqChar?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	escape?: (this: NonterminalNode, arg0: TerminalNode, arg1: NonterminalNode) => T;
+	dateToday?: (this: NonterminalNode, arg0: TerminalNode, arg1: TerminalNode) => T;
+	timeNow?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	assign?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	orOp?: (this: NonterminalNode, arg0: NonterminalNode | TerminalNode) => T;
+	compareOp?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	sumOp?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	productOp?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	keyword?: (this: NonterminalNode, arg0: NonterminalNode) => T;
+	rule_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	now_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	on_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	if_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	unless_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	elsif_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	else_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	end_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	do_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	then_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	not_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	and_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	or_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	supervised_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	return_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	true_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	false_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	nil_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	for_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	in_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	begin_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	rescue_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	retry_?: (this: NonterminalNode, arg0: TerminalNode) => T;
+	each_?: (this: NonterminalNode, arg0: TerminalNode) => T;
 }
 
 export interface PizcaSemantics extends Semantics {
-  addOperation<T>(name: string, actionDict: PizcaActionDict<T>): this;
-  extendOperation<T>(name: string, actionDict: PizcaActionDict<T>): this;
-  addAttribute<T>(name: string, actionDict: PizcaActionDict<T>): this;
-  extendAttribute<T>(name: string, actionDict: PizcaActionDict<T>): this;
+	addOperation<T>(name: string, actionDict: PizcaActionDict<T>): this;
+	extendOperation<T>(name: string, actionDict: PizcaActionDict<T>): this;
+	addAttribute<T>(name: string, actionDict: PizcaActionDict<T>): this;
+	extendAttribute<T>(name: string, actionDict: PizcaActionDict<T>): this;
 }
 
 export interface PizcaGrammar extends Grammar {
-  createSemantics(): PizcaSemantics;
-  extendSemantics(superSemantics: PizcaSemantics): PizcaSemantics;
+	createSemantics(): PizcaSemantics;
+	extendSemantics(superSemantics: PizcaSemantics): PizcaSemantics;
 }
 
 declare const grammar: PizcaGrammar;
 export default grammar;
-

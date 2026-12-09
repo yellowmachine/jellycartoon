@@ -19,7 +19,7 @@ import { typeSaid, type FieldType, type Manifest } from './manifest.ts';
 export type { Pos };
 
 /** What the check found a value to be, for the run (#742): how to add it up, how to write it. */
-export type Kind = 'day' | 'moment' | 'duration' | 'days';
+export type Kind = 'day' | 'moment' | 'duration' | 'days' | 'pair' | 'pairs';
 
 export type Expr = (
 	| { k: 'lit'; v: string | number | boolean | null; sym?: boolean; at: Pos }
@@ -30,6 +30,8 @@ export type Expr = (
 	| { k: 'field'; of: Expr; name: string; safe?: true; at: Pos }
 	| { k: 'method'; of: Expr; name: string; args: Expr[]; block?: Block; safe?: true; at: Pos }
 	| { k: 'call'; name: string; args: Expr[]; kw: Record<string, Expr>; at: Pos }
+	/** `x[k]` (#744): a hash's value by its key, a list's (or a pair's) item by its place. */
+	| { k: 'index'; of: Expr; key: Expr; at: Pos }
 	/** `value`: an `or` of values, not of yes or no (#743): `c.time || "todo el día"`. */
 	| { k: 'bin'; op: BinOp; a: Expr; b: Expr; value?: true; at: Pos }
 	| { k: 'not'; a: Expr; at: Pos }
@@ -45,13 +47,15 @@ import type { BinOp } from './syntax.ts';
 /** `{ |c| … }` or `do |c| … end`; without `|c|`, Ruby's `it`. */
 export interface Block {
 	param: string;
+	/** `|k, v|` (#744): the second part of each pair. */
+	param2?: string;
 	body: NowStmt[];
 }
 
 export type NowStmt =
 	| { k: 'let'; name: string; value: Expr; at: Pos }
 	| { k: 'if'; cond: Expr; then: NowStmt[]; else: NowStmt[]; at: Pos }
-	| { k: 'each'; of: Expr; param: string; body: NowStmt[]; at: Pos }
+	| { k: 'each'; of: Expr; param: string; param2?: string; body: NowStmt[]; at: Pos }
 	/** An effect: `notify("…")`, `remind(citas, before: :hour)`. */
 	| { k: 'effect'; name: string; args: Expr[]; kw: Record<string, Expr>; at: Pos }
 	/** `x.field = value`: the effect the manifest says writes it. */
@@ -105,8 +109,43 @@ const LIST_METHODS = new Set([
 	'flat_map',
 	'take',
 	'drop',
-	'sample'
+	'sample',
+	'tally',
+	'group_by',
+	'to_h'
 ]);
+/** A hash's own (#744); besides, what a list does, on its pairs. */
+const HASH_METHODS = [
+	'keys',
+	'values',
+	'transform_values',
+	'key?',
+	'has_key?',
+	'include?',
+	'to_a',
+	'to_h',
+	'size',
+	'length',
+	'count',
+	'empty?',
+	'any?',
+	'map',
+	'collect',
+	'flat_map',
+	'select',
+	'reject',
+	'find',
+	'all?',
+	'none?',
+	'sum',
+	'min_by',
+	'max_by',
+	'sort_by',
+	'first',
+	'take',
+	'drop',
+	'each'
+];
 const BLOCK_VALUE = new Set([
 	'map',
 	'collect',
@@ -120,7 +159,9 @@ const BLOCK_VALUE = new Set([
 	'sum',
 	'min_by',
 	'max_by',
-	'sort_by'
+	'sort_by',
+	'group_by',
+	'transform_values'
 ]);
 /** What can be put in order (`<`, `sort`, `min`): numbers, days, times, texts. */
 const ORDERED = ['number', 'day', 'time', 'text', 'moment', 'duration'];
@@ -289,7 +330,14 @@ class OrderRead {
 					if (!e.block)
 						this.fail('`each` needs its block: `each do |x| … end` or `each { … }`', s.at);
 					const block = this.block('each', e.block);
-					return { k: 'each', of: this.expr(e.of), param: block.param, body: block.body, at };
+					return {
+						k: 'each',
+						of: this.expr(e.of),
+						param: block.param,
+						...(block.param2 ? { param2: block.param2 } : {}),
+						body: block.body,
+						at
+					};
 				}
 				// A value alone: only as the order's last line, its answer (the check says so elsewhere).
 				return { k: 'expr', e: this.expr(e), at };
@@ -301,6 +349,11 @@ class OrderRead {
 		const args: Expr[] = [];
 		const kw: Record<string, Expr> = {};
 		for (const a of list) {
+			if (a.pass)
+				this.fail(
+					`\`&:${String((a.value as { v: unknown }).v)}\` goes alone, after a list’s method: \`map(&:title)\``,
+					a.at
+				);
 			if (a.key !== null) {
 				if (a.key in kw) this.fail(`\`${a.key}\` given twice`, a.at);
 				kw[a.key] = this.expr(a.value);
@@ -315,7 +368,9 @@ class OrderRead {
 
 	private block(method: string, b: NonNullable<Extract<SExpr, { k: 'method' }>['block']>): Block {
 		const param = b.param === null ? 'it' : this.name(b.param, 'the block variable', b.at);
-		if (!BLOCK_VALUE.has(method)) return { param, body: this.stmts(b.body) };
+		const two =
+			b.param2 === null ? {} : { param2: this.name(b.param2, 'the block variable', b.at) };
+		if (!BLOCK_VALUE.has(method)) return { param, ...two, body: this.stmts(b.body) };
 		// A block that gives a value (`select { |c| … }`): its one expression.
 		const [only, ...more] = b.body;
 		if (!only || more.length || only.k !== 'expr')
@@ -324,7 +379,7 @@ class OrderRead {
 			only.e.k === 'call' && only.e.bare && !only.e.args.length
 				? ({ k: 'var', name: only.e.name, at: only.e.at } as const)
 				: only.e;
-		return { param, body: [{ k: 'expr', e: this.expr(e), at: this.pos(only.at) }] };
+		return { param, ...two, body: [{ k: 'expr', e: this.expr(e), at: this.pos(only.at) }] };
 	}
 
 	private expr(e: SExpr): Expr {
@@ -364,6 +419,8 @@ class OrderRead {
 				};
 			case 'call':
 				return { k: 'call', name: e.name, ...this.args(e.args), at };
+			case 'index':
+				return { k: 'index', of: this.expr(e.of), key: this.expr(e.key), at };
 			case 'bin':
 				return { k: 'bin', op: e.op, a: this.expr(e.a), b: this.expr(e.b), at };
 			case 'not':
@@ -480,20 +537,43 @@ export type Type =
 	| { k: 'record'; name: string }
 	| { k: 'list'; of: Type }
 	| { k: 'nil' }
+	/** `tally`, `group_by` (#744): each key (a text, a number, a day…) and its value. */
+	| { k: 'hash'; key: Type; value: Type }
+	/** One of a hash's: `max_by { |k, v| v }`, `first`; `[0]` its key, `[1]` its value. */
+	| { k: 'pair'; key: Type; value: Type }
 	/** `1.hour`, `fin - inicio` (#742); `days`, made only of days (`7.days`): a day ± it is a day. */
 	| { k: 'duration'; days: boolean };
 type Typed = { t: Type; nullable: boolean };
+type HashType = Extract<Type, { k: 'hash' }>;
 
+const bare = (t: Type) => typeName(t).replace(/^an? /, '');
 const typeName = (t: Type): string =>
 	t.k === 'record'
 		? `${an(t.name)}`
 		: t.k === 'list'
-			? `a list of ${typeName(t.of).replace(/^an? /, '')}s`
+			? `a list of ${bare(t.of)}s`
 			: t.k === 'nil'
 				? 'nil'
 				: t.k === 'duration'
 					? 'a duration'
-					: typeSaid(t);
+					: t.k === 'hash'
+						? `a hash of ${bare(t.key)} to ${bare(t.value)}`
+						: t.k === 'pair'
+							? `a pair (${bare(t.key)}, ${bare(t.value)})`
+							: typeSaid(t);
+
+/** What can be a hash's key (#744): one value, not a record nor a list. */
+const keyLike = (t: Type) => !['record', 'list', 'texts', 'hash', 'pair', 'nil'].includes(t.k);
+/**
+ * What can be written as a text (an answer, `puts`, `#{…}`): not a record nor a list of them; a
+ * hash or a pair (#744) as «Ana: 3, Luis: 1», if its values can.
+ */
+const writable = (t: Type): boolean =>
+	t.k === 'hash' || t.k === 'pair'
+		? keyLike(t.value) || t.value.k === 'texts'
+		: t.k === 'list'
+			? t.of.k === 'pair' && writable(t.of)
+			: t.k !== 'record';
 
 /** At most this many questions to the AI in an order: each, one request (a loop's, all in one). */
 export const MAX_ORDER_ASKS = 2;
@@ -512,6 +592,8 @@ export function checkOrder(order: Order, m: Manifest) {
 		return null;
 	};
 	const define = (name: string, t: Typed, at: Pos) => {
+		// `_`, Ruby's «not used» (`|_, n|`): given again, nothing lost.
+		if (name === '_') return void scopes.at(-1)!.set(name, t);
 		if (lookup(name)) fail(at, `\`${name}\` already has a value: give the new one another name`);
 		if (name in m.collections || name in m.effects)
 			fail(at, `\`${name}\` is a name of the host: choose another`);
@@ -555,6 +637,9 @@ export function checkOrder(order: Order, m: Manifest) {
 		const k = r.t.k;
 		if (k === 'day' || k === 'moment') e.ty = k;
 		if (r.t.k === 'duration') e.ty = r.t.days ? 'days' : 'duration';
+		// A pair, or a list of them, written as «Ana: 3» (#744); a hash is one at the run already.
+		if (r.t.k === 'pair') e.ty = 'pair';
+		if (r.t.k === 'list' && r.t.of.k === 'pair') e.ty = 'pairs';
 		return r;
 	};
 
@@ -583,6 +668,8 @@ export function checkOrder(order: Order, m: Manifest) {
 		}
 		if (of.t.k === 'text') {
 			if (TEXT_METHODS.includes(e.name)) return own({ k: 'text' });
+			// Its letters (#744), as Ruby: `c.title.size`.
+			if (e.name === 'size' || e.name === 'length') return own({ k: 'number' });
 			if (e.name === 'start_with?' || e.name === 'end_with?') {
 				if (e.k !== 'method' || e.args.length !== 1 || e.block)
 					fail(e.at, `\`${e.name}\` takes its text: \`${e.name}("…")\``);
@@ -660,7 +747,12 @@ export function checkOrder(order: Order, m: Manifest) {
 					nullable: false
 				};
 			case 'str':
-				for (const p of e.parts) if (typeof p !== 'string') expr(p, inBlock);
+				for (const p of e.parts) {
+					if (typeof p === 'string') continue;
+					const v = expr(p, inBlock);
+					if ((v.t.k === 'hash' || v.t.k === 'pair' || v.t.k === 'list') && !writable(v.t))
+						fail(p.at, `${typeName(v.t)} cannot go in a text: say what of each, with \`map\``);
+				}
 				return { t: { k: 'text' }, nullable: false };
 			case 'list': {
 				const items = e.items.map((x) => expr(x, inBlock));
@@ -687,6 +779,10 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'field': {
 				const of = expr(e.of, inBlock);
+				if (of.t.k === 'hash' && e.name !== 'present?' && e.name !== 'blank?')
+					return hashMethod(e, of as Typed & { t: HashType }, inBlock);
+				if (of.t.k === 'pair' && (e.name === 'first' || e.name === 'last'))
+					return { t: e.name === 'first' ? of.t.key : of.t.value, nullable: of.nullable };
 				if (
 					(of.t.k === 'list' || of.t.k === 'texts') &&
 					e.name !== 'present?' &&
@@ -709,6 +805,15 @@ export function checkOrder(order: Order, m: Manifest) {
 			}
 			case 'method': {
 				const of = expr(e.of, inBlock);
+				if (of.t.k === 'hash' && e.name !== 'present?' && e.name !== 'blank?')
+					return hashMethod(e, of as Typed & { t: HashType }, inBlock);
+				if (
+					of.t.k === 'pair' &&
+					(e.name === 'first' || e.name === 'last') &&
+					!e.args.length &&
+					!e.block
+				)
+					return { t: e.name === 'first' ? of.t.key : of.t.value, nullable: of.nullable };
 				if (
 					(of.t.k === 'list' || of.t.k === 'texts') &&
 					e.name !== 'present?' &&
@@ -771,6 +876,8 @@ export function checkOrder(order: Order, m: Manifest) {
 					if (!a.optional && !(k in e.kw)) fail(e.at, `\`${e.name}\` needs \`${k}:\``);
 				return { t: { k: 'list', of: { k: 'record', name: c.of } }, nullable: false };
 			}
+			case 'index':
+				return indexOf(e, inBlock);
 			case 'bin': {
 				const a = expr(e.a, inBlock);
 				const b = expr(e.b, inBlock);
@@ -822,9 +929,104 @@ export function checkOrder(order: Order, m: Manifest) {
 		const body = e.block.body[0];
 		if (!body || body.k !== 'expr') fail(e.at, `\`${e.name}\`’s block is one value`);
 		return scoped(() => {
-			define(e.block!.param, item, e.at);
+			params(e.block!.param, e.block!.param2, item, e.at);
 			return expr(body.e, true);
 		});
+	};
+
+	/** A block's names: `|x|` each item; `|k, v|` (#744), each pair's key and value. */
+	const params = (param: string, param2: string | undefined, item: Typed, at: Pos) => {
+		if (param2 === undefined) return define(param, item, at);
+		if (item.t.k !== 'pair')
+			fail(
+				at,
+				`\`|${param}, ${param2}|\` goes over a hash’s pairs; here each is ${typeName(item.t)}`
+			);
+		define(param, { t: item.t.key, nullable: true }, at);
+		define(param2, { t: item.t.value, nullable: false }, at);
+	};
+
+	/**
+	 * `x[k]` (#744): a hash's value by its key (nil if none); a list's item by its place, from 0
+	 * (`-1` the last; nil past its end); a pair's key (`[0]`) or value (`[1]`).
+	 */
+	const indexOf = (e: Expr & { k: 'index' }, inBlock: boolean): Typed => {
+		const of = expr(e.of, inBlock);
+		const key = expr(e.key, inBlock);
+		if (of.t.k === 'hash') {
+			fits(key, of.t.key, true, e.key.at, 'the key');
+			return { t: of.t.value, nullable: true };
+		}
+		if (of.t.k === 'pair') {
+			const i = e.key.k === 'lit' ? e.key.v : null;
+			if (i !== 0 && i !== 1 && i !== -1)
+				fail(e.key.at, 'a pair has `[0]`, its key, and `[1]`, its value');
+			return { t: i === 0 ? of.t.key : of.t.value, nullable: of.nullable };
+		}
+		if (of.t.k === 'list' || of.t.k === 'texts') {
+			fits(key, { k: 'number' }, false, e.key.at, 'a list’s place');
+			return { t: of.t.k === 'texts' ? { k: 'text' } : of.t.of, nullable: true };
+		}
+		fail(
+			e.at,
+			`${typeName(of.t)} has no \`[…]\`: a hash has, by its key, and a list, by its place`
+		);
+	};
+
+	/**
+	 * A hash's (#744): its keys, its values, a value by its key; what a list does, on its pairs,
+	 * as Ruby's Enumerable (`sort_by { |k, v| v }` a list of pairs; `select`, `reject`, a hash).
+	 */
+	const hashMethod = (
+		e: Expr & { k: 'method' | 'field' },
+		of: Typed & { t: HashType },
+		inBlock: boolean
+	): Typed => {
+		const { key, value } = of.t;
+		const args = e.k === 'method' ? e.args : [];
+		const block = e.k === 'method' && e.block;
+		const nothing = () => {
+			if (args.length || block) fail(e.at, `\`${e.name}\` takes nothing`);
+		};
+		const listOf = (t: Type): Type => (t.k === 'text' ? { k: 'texts' } : { k: 'list', of: t });
+		switch (e.name) {
+			case 'keys':
+				nothing();
+				return { t: listOf(key), nullable: of.nullable };
+			case 'values':
+				nothing();
+				return { t: listOf(value), nullable: of.nullable };
+			case 'to_a':
+				nothing();
+				return { t: { k: 'list', of: { k: 'pair', key, value } }, nullable: of.nullable };
+			case 'to_h':
+				nothing();
+				return of;
+			case 'key?':
+			case 'has_key?':
+			case 'include?': {
+				if (args.length !== 1 || block)
+					fail(e.at, `\`${e.name}\` takes the key: \`${e.name}("Ana")\``);
+				const k = expr(args[0]!, inBlock);
+				fits(k, key, true, args[0]!.at, 'the key');
+				return { t: { k: 'bool' }, nullable: k.nullable };
+			}
+			case 'transform_values': {
+				const v = blockValue(e, { t: value, nullable: false });
+				return { t: { k: 'hash', key, value: v.t }, nullable: of.nullable };
+			}
+		}
+		if (!HASH_METHODS.includes(e.name))
+			fail(
+				e.at,
+				`a hash has no \`${e.name}\`; it has ${HASH_METHODS.map((x) => `\`${x}\``).join(', ')}`
+			);
+		const pairs: Typed = {
+			t: { k: 'list', of: { k: 'pair', key, value } },
+			nullable: of.nullable
+		};
+		const got = listMethod(e, pairs, inBlock);
+		return e.name === 'select' || e.name === 'reject' ? of : got;
 	};
 
 	/**
@@ -1009,9 +1211,40 @@ export function checkOrder(order: Order, m: Manifest) {
 					fits(blockValue(e, item), { k: 'bool' }, true, e.at, '`any?`’s block');
 				}
 				return { t: { k: 'bool' }, nullable: false };
+			case 'tally':
+				// How many of each (#744): «Ana» 3 times, «Luis» once.
+				if (args.length || (e.k === 'method' && e.block)) fail(e.at, '`tally` takes nothing');
+				if (!keyLike(item.t))
+					fail(
+						e.at,
+						`\`tally\` counts values, not ${typeName(item.t)}s: \`map { |x| x.title }.tally\` first`
+					);
+				return { t: { k: 'hash', key: item.t, value: { k: 'number' } }, nullable: false };
+			case 'group_by': {
+				// Each key the block gives, with the items that give it (#744).
+				const k = blockValue(e, item);
+				if (!keyLike(k.t))
+					fail(
+						e.at,
+						`\`group_by\` groups by a value (a text, a number, a day…), not ${typeName(k.t)}`
+					);
+				return { t: { k: 'hash', key: k.t, value: of.t }, nullable: false };
+			}
+			case 'to_h':
+				// A list of pairs back to a hash (#744): `sort_by { |k, v| -v }.to_h`.
+				if (args.length || (e.k === 'method' && e.block)) fail(e.at, '`to_h` takes nothing');
+				if (item.t.k !== 'pair')
+					fail(e.at, `\`to_h\` makes a hash of pairs, not of ${typeName(item.t)}s`);
+				return { t: { k: 'hash', key: item.t.key, value: item.t.value }, nullable: false };
 			case 'join':
 				// As Ruby's: each one as text (a symbol, a number, a day…); a record or a list, not.
-				if (item.t.k === 'record' || item.t.k === 'list' || item.t.k === 'texts')
+				if (
+					item.t.k === 'record' ||
+					item.t.k === 'list' ||
+					item.t.k === 'texts' ||
+					item.t.k === 'pair' ||
+					item.t.k === 'hash'
+				)
 					fail(e.at, '`join` puts values together: `map { |x| x.title }.join(", ")` first');
 				if (args.length > 1) fail(e.at, '`join` takes its separator');
 				if (args[0])
@@ -1151,17 +1384,16 @@ export function checkOrder(order: Order, m: Manifest) {
 					break;
 				case 'each': {
 					const of = expr(s.of, false);
-					if (of.t.k !== 'list' && of.t.k !== 'texts')
-						fail(s.of.at, `\`each\` goes over a list, not ${typeName(of.t)}`);
+					if (of.t.k !== 'list' && of.t.k !== 'texts' && of.t.k !== 'hash')
+						fail(s.of.at, `\`each\` goes over a list or a hash, not ${typeName(of.t)}`);
+					const item: Type =
+						of.t.k === 'texts'
+							? { k: 'text' }
+							: of.t.k === 'hash'
+								? { k: 'pair', key: of.t.key, value: of.t.value }
+								: (of.t as { of: Type }).of;
 					scoped(() => {
-						define(
-							s.param,
-							{
-								t: of.t.k === 'texts' ? { k: 'text' } : (of.t as { of: Type }).of,
-								nullable: false
-							},
-							s.at
-						);
+						params(s.param, s.param2, { t: item, nullable: false }, s.at);
 						stmts(s.body, inSupervised);
 					});
 					break;
@@ -1188,7 +1420,7 @@ export function checkOrder(order: Order, m: Manifest) {
 					break;
 				case 'puts': {
 					const v = expr(s.value, false);
-					if (v.t.k === 'record' || v.t.k === 'list')
+					if (!writable(v.t))
 						fail(
 							s.value.at,
 							`\`puts\` says a text or a number, not ${typeName(v.t)}: say what of it, as a text with #{…}`
@@ -1202,8 +1434,8 @@ export function checkOrder(order: Order, m: Manifest) {
 							'`return` goes once, as the last line of the order (or of a branch of its last `if`)'
 						);
 					const v = expr(s.value, false);
-					// An answer: a text, a number, yes or no, a day…; not a whole record.
-					if (v.t.k === 'record' || v.t.k === 'list' || v.t.k === 'nil')
+					// An answer: a text, a number, yes or no, a day, a hash of them (#744); not a whole record.
+					if (v.t.k === 'nil' || !writable(v.t))
 						fail(
 							s.value.at,
 							`what the order comes to is an answer (a text, a number…), not ${typeName(v.t)}: say what of it, as a text with #{…}`

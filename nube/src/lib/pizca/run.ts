@@ -75,7 +75,8 @@ export class RunError extends Error {
 	}
 }
 
-type Val = string | number | boolean | null | Rec | Val[];
+/** A hash (#744) is a `Map`: its keys as they are (a number, a day), in the order first seen. */
+type Val = string | number | boolean | null | Rec | Val[] | Map<Val, Val>;
 const isRec = (v: unknown): v is Rec =>
 	!!v && typeof v === 'object' && !Array.isArray(v) && 'record' in v && 'id' in v;
 
@@ -138,6 +139,12 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		return today && today !== now.slice(0, 10) ? `${today} ${now.slice(11, 16)}` : now;
 	};
 	const withName = (env: Env, name: string, value: T): Env => ({ name, value, up: env });
+	/** A block's names: `|x|` the item; `|k, v|` (#744), a pair's key and value. */
+	const named = (env: Env, param: string, param2: string | undefined, item: T): Env => {
+		if (param2 === undefined) return withName(env, param, item);
+		const [k, v] = Array.isArray(item.v) ? item.v : [null, null];
+		return withName(withName(env, param, T0(k ?? null, item.o)), param2, T0(v ?? null, item.o));
+	};
 	const unknown: (what: string) => never = (what) => {
 		throw new RunError('unknown', `${what} is not known`);
 	};
@@ -196,16 +203,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 						const { v, o: from } = await value(p, ctx);
 						o |= from | (isRec(v) ? FROM.family : 0);
 						// As Ruby: nil is put in as nothing.
-						s +=
-							v === null
-								? ''
-								: Array.isArray(v)
-									? v.map(asText).join(', ')
-									: isRec(v)
-										? v.id
-										: p.ty === 'duration' || p.ty === 'days'
-											? durationText(Number(v))
-											: asText(v);
+						s += v === null ? '' : written(v, p.ty);
 					}
 				}
 				return T0(s, o);
@@ -230,12 +228,14 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 					const full =
 						of.v !== null &&
 						!(typeof of.v === 'string' && !of.v.trim()) &&
-						!(Array.isArray(of.v) && !of.v.length);
+						!(Array.isArray(of.v) && !of.v.length) &&
+						!(of.v instanceof Map && !of.v.size);
 					return T0(e.name === 'present?' ? full : !full, of.o);
 				}
 				// After `&.` (#743): nil gives nil.
 				if (of.v === null && e.safe) return T0(null, of.o);
 				if (of.v === null) unknown(`what has \`${e.name}\``);
+				if (of.v instanceof Map) return hashMethod(e, of as T & { v: Map<Val, Val> }, ctx);
 				if (Array.isArray(of.v)) return listMethod(e, of as T & { v: Val[] }, ctx);
 				if (isRec(of.v))
 					return T0(
@@ -331,6 +331,19 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				const got = await reading(() => host.read(e.name, args));
 				// Which ones: chosen by its arguments; what they hold, by each field (`fieldFrom`).
 				return T0(got.slice(0, c.max), o);
+			}
+			case 'index': {
+				// `x[k]` (#744): which one, chosen by its key too.
+				const of = await value(e.of, ctx);
+				const key = await value(e.key, ctx);
+				if ((of as unknown) === ASKING || (key as unknown) === ASKING)
+					return ASKING as unknown as T;
+				const o = of.o | key.o;
+				if (of.v === null) unknown('what has `[…]`');
+				if (key.v === null) return T0(null, o);
+				if (of.v instanceof Map) return T0(of.v.get(key.v) ?? null, o);
+				if (!Array.isArray(of.v)) return T0(null, o);
+				return T0(of.v.at(Math.trunc(Number(key.v))) ?? null, o);
 			}
 			case 'bin': {
 				// `x || "por defecto"` (#743): the first that is not nil nor false; which one, from `a`.
@@ -429,10 +442,7 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 		// Each item: from where the list is, as a list has one origin for all it holds.
 		// Its variable, its own: all the items at once (their reads through the order's queue).
 		const on = (item: Val, c: Ctx) =>
-			value(body, {
-				...c,
-				env: withName(c.env, block.param, T0(item, items.o))
-			});
+			value(body, { ...c, env: named(c.env, block.param, block.param2, T0(item, items.o)) });
 		const askIn = findAsk(body);
 		if (!askIn) return Promise.all(items.v.map((x) => on(x, ctx)));
 		// First, the questions; then the answers, each its own.
@@ -601,6 +611,30 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				if (!known.length) return T0(null, o);
 				return T0((e.name === 'min_by' ? known[0] : known.at(-1))!.v, o);
 			}
+			case 'tally': {
+				// How many of each (#744), in the order first seen; nil, not counted.
+				const h = new Map<Val, Val>();
+				for (const v of of.v) if (v !== null) h.set(v, Number(h.get(v) ?? 0) + 1);
+				return T0(h, of.o);
+			}
+			case 'group_by': {
+				const keys = await eachValue(e as Expr & { k: 'method' }, of, ctx);
+				const h = new Map<Val, Val>();
+				of.v.forEach((v, i) => {
+					const k = keys[i]!.v;
+					const group = (h.get(k) as Val[] | undefined) ?? [];
+					group.push(v);
+					h.set(k, group);
+				});
+				// Which goes where: chosen by each one's key.
+				return T0(h, joined(keys));
+			}
+			case 'to_h':
+				// Pairs back to a hash: a key seen again, its last value (as Ruby).
+				return T0(
+					new Map(of.v.filter(Array.isArray).map((p) => [p[0] ?? null, p[1] ?? null])),
+					of.o
+				);
 			case 'empty?':
 				return T0(of.v.length === 0, of.o);
 			case 'any?':
@@ -666,6 +700,48 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 			}
 		}
 		throw new RunError('unknown', `a list has no \`${e.name}\``);
+	};
+
+	/**
+	 * A hash's (#744): its own here; the rest as a list of its pairs (Ruby's Enumerable), `select`
+	 * and `reject` a hash again.
+	 */
+	const hashMethod = async (
+		e: Expr & { k: 'field' | 'method' },
+		of: T & { v: Map<Val, Val> },
+		ctx: Ctx
+	): Promise<T> => {
+		switch (e.name) {
+			case 'keys':
+				return T0([...of.v.keys()], of.o);
+			case 'values':
+				return T0([...of.v.values()], of.o);
+			case 'to_h':
+				return of;
+			case 'key?':
+			case 'has_key?':
+			case 'include?': {
+				const k = await value((e as Expr & { k: 'method' }).args[0]!, ctx);
+				return T0(k.v === null ? null : of.v.has(k.v), of.o | k.o);
+			}
+			case 'transform_values': {
+				const values = T0([...of.v.values()], of.o) as T & { v: Val[] };
+				const got = await eachValue(e as Expr & { k: 'method' }, values, ctx);
+				const keys = [...of.v.keys()];
+				return T0(
+					new Map(keys.map((k, i) => [k, got[i]!.v])),
+					got.reduce((o, x) => o | x.o, of.o)
+				);
+			}
+		}
+		const pairs = T0(
+			[...of.v].map(([k, v]) => [k, v]),
+			of.o
+		) as T & { v: Val[] };
+		const got = await listMethod(e, pairs, ctx);
+		if ((e.name === 'select' || e.name === 'reject') && Array.isArray(got.v))
+			return T0(new Map((got.v as Val[][]).map((p) => [p[0]!, p[1]!])), got.o);
+		return got;
 	};
 
 	/**
@@ -745,12 +821,13 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				}
 				case 'each': {
 					const items = await value(s.of, at());
-					const all = items.v as Val[];
+					// A hash's (#744): each pair, its key and its value.
+					const all = items.v instanceof Map ? [...items.v] : (items.v as Val[]);
 					// One after another: what is done keeps its order.
 					for (const item of all)
 						await run(
 							s.body,
-							withName(env, s.param, T0(item, items.o)),
+							named(env, s.param, s.param2, T0(item, items.o)),
 							inSupervised,
 							Math.max(loop, all.length),
 							pc | items.o
@@ -781,21 +858,19 @@ export async function runOrder(order: Order, m: Manifest, host: Host) {
 				case 'puts': {
 					const got = await value(s.value, at());
 					// As Ruby: nil is an empty line; here, none.
-					if (got.v !== null)
-						lines.push(
-							T0(
-								s.value.ty === 'duration' || s.value.ty === 'days'
-									? durationText(Number(got.v))
-									: asText(got.v),
-								got.o | pc
-							)
-						);
+					if (got.v !== null) lines.push(T0(written(got.v, s.value.ty), got.o | pc));
 					break;
 				}
 				case 'return': {
 					// Within a last `if`'s branch: which one, chosen by its condition, comes along.
 					const got = await value(s.value, at());
-					returned = T0(got.v, got.o | pc);
+					// A hash or a pair (#744): the answer is it written, «Ana: 3, Luis: 1».
+					const v =
+						got.v !== null &&
+						(got.v instanceof Map || s.value.ty === 'pair' || s.value.ty === 'pairs')
+							? written(got.v, s.value.ty)
+							: got.v;
+					returned = T0(v, got.o | pc);
 					break;
 				}
 				case 'expr':
@@ -855,13 +930,15 @@ function findAsk(e: Expr): (Expr & { k: 'call' }) | null {
 							? [e.of]
 							: e.k === 'method'
 								? [e.of, ...e.args]
-								: e.k === 'str'
-									? e.parts.filter((p): p is Expr => typeof p !== 'string')
-									: e.k === 'call'
-										? [...e.args, ...Object.values(e.kw)]
-										: e.k === 'list'
-											? e.items
-											: [];
+								: e.k === 'index'
+									? [e.of, e.key]
+									: e.k === 'str'
+										? e.parts.filter((p): p is Expr => typeof p !== 'string')
+										: e.k === 'call'
+											? [...e.args, ...Object.values(e.kw)]
+											: e.k === 'list'
+												? e.items
+												: [];
 	for (const k of kids) {
 		const f = findAsk(k);
 		if (f) return f;
@@ -903,6 +980,25 @@ function compare(x: Val, y: Val): number {
 				? 1
 				: 0
 		: a.localeCompare(b, 'es');
+}
+
+/**
+ * A value as a text: a hash or a list of pairs (#744), «Ana: 3, Luis: 1» (with lists as values,
+ * «; » between them); a pair, «Ana: 3»; a list, its items with «, »; a duration, «1 h 30 min»; a
+ * record, its id.
+ */
+function written(v: Val, ty?: Kind): string {
+	const one = (x: Val): string =>
+		x === null ? '' : Array.isArray(x) ? x.map(one).join(', ') : isRec(x) ? x.id : asText(x);
+	const pairs = (list: Val[][]) =>
+		list
+			.map(([k, x]) => `${one(k ?? null)}: ${one(x ?? null)}`)
+			.join(list.some(([, x]) => Array.isArray(x)) ? '; ' : ', ');
+	if (v instanceof Map) return pairs([...v]);
+	if (ty === 'pairs' && Array.isArray(v)) return pairs(v.filter(Array.isArray));
+	if (ty === 'pair' && Array.isArray(v)) return pairs([v]);
+	if (ty === 'duration' || ty === 'days') return durationText(Number(v));
+	return one(v);
 }
 
 /** A value put in a text: a number as Spanish writes it (`60,47`), the rest as it is. */
@@ -1034,6 +1130,7 @@ function ownOf(name: string, kind: Kind | undefined, v: Val, now: string): Val |
 		if (name === 'capitalize')
 			return v.charAt(0).toLocaleUpperCase('es') + v.slice(1).toLocaleLowerCase('es');
 		if (name === 'strip') return v.trim();
+		if (name === 'size' || name === 'length') return [...v].length;
 	}
 	if ((kind === 'duration' || kind === 'days') && typeof v === 'number') {
 		if (name === 'in_minutes') return v;
