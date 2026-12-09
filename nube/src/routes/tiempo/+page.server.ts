@@ -1,8 +1,10 @@
+import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { weekWeather } from '#lib/server/home.ts';
 import { findPlacesFor } from '#lib/server/places.ts';
-import { listSavedPlaces } from '#lib/server/trips/places.ts';
+import { lookedAtWeather, placesByWeatherUse } from '#lib/server/trips/place-use.ts';
+import { findByName } from 'comun/saved-places.ts';
 import { placeName } from 'comun/weather.ts';
 
 /** A point in the address: «37.64844,-2.07686». */
@@ -17,16 +19,23 @@ function pointOf(value: string | null) {
  * El tiempo: the next 7 days where the family lives, hour by hour, from Open-Meteo (the home page's
  * days lead here). `?dia=YYYY-MM-DD`, the day shown (today). Somewhere else, for a trip:
  * `?sitio=Granada`, the first place found by that name (the others offered), or `?lugar=lat,lon`
- * with `&nombre=`, one chosen (from those, or one of their places kept in Viajes).
+ * with `&nombre=`, one chosen (from those, or one of their places kept in Viajes: the most looked at
+ * first, place-use.ts). One of theirs searched by its name goes to it, as its chip, and counts.
  */
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const k = await kitchenOf(locals.user!.id);
 	const asked = (url.searchParams.get('sitio') ?? '').trim().slice(0, 100);
 	const point = pointOf(url.searchParams.get('lugar'));
-	const [found, saved] = await Promise.all([
-		asked && !point ? findPlacesFor(k, asked, 5).catch(() => []) : Promise.resolve([]),
-		listSavedPlaces(k).catch(() => [])
-	]);
+	const saved = await placesByWeatherUse(k).catch(() => []);
+	const mine = asked && !point ? findByName(saved, asked) : null;
+	if (mine) {
+		await lookedAtWeather(k, mine.id).catch(() => {});
+		redirect(
+			303,
+			`?${new URLSearchParams({ lugar: `${mine.lat.toFixed(5)},${mine.lon.toFixed(5)}`, nombre: mine.name })}`
+		);
+	}
+	const found = asked && !point ? await findPlacesFor(k, asked, 5).catch(() => []) : [];
 	const elsewhere = point
 		? { ...point, name: (url.searchParams.get('nombre') ?? '').slice(0, 120) || 'Ese sitio' }
 		: found[0]
@@ -53,7 +62,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		notFound: Boolean(asked && !point && !found.length),
 		/** The other places by that name, to choose. */
 		others: found.slice(1).map((p) => ({ name: placeName(p), lat: p.lat, lon: p.lon })),
-		/** Their places kept in Viajes, one tap away. */
-		saved: saved.map((p) => ({ name: p.name, lat: p.at[1], lon: p.at[0] }))
+		/** Their places kept in Viajes, one tap away: the most looked at first. */
+		saved
 	};
 };

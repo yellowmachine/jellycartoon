@@ -149,7 +149,13 @@ export const savedPlace = pgTable(
 		lon: doublePrecision('lon').notNull(),
 		lat: doublePrecision('lat').notNull(),
 		/** Its address, if it was found by searching: «Calle Mayor 5, Toledo, España». */
-		address: text('address')
+		address: text('address'),
+		/**
+		 * How much its weather is looked at (El tiempo, Preguntar, the voice): one more each time, and
+		 * half as much a month later (place-use.ts); first in El tiempo the most. As of `weatherAt`.
+		 */
+		weatherScore: doublePrecision('weather_score').notNull().default(0),
+		weatherAt: timestamp('weather_at', { withTimezone: true })
 	},
 	(t) => [
 		index('saved_place_user_idx').on(t.userId),
