@@ -21,116 +21,111 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  # The house's images (#378): the app, Caddy, the nightly copy (Dockerfile.backup, `backup`
+  # profile) and rathole (Dockerfile.rathole: rapiz1/rathole is only for PCs), for a PC (amd64) and a
+  # Raspberry (arm64, a house without video), each on its own runner, not emulated, pushed by digest
+  # and joined below into one image for both, as the satellite's:
+  # https://docs.docker.com/build/ci/github-actions/multi-platform/#distribute-build-across-multiple-runners
+  images:
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - { name: app, suffix: '', file: Dockerfile }
+          - { name: caddy, suffix: -caddy, file: Dockerfile.caddy }
+          - { name: backup, suffix: -backup, file: Dockerfile.backup }
+          - { name: rathole, suffix: -rathole, file: Dockerfile.rathole }
+        arch:
+          - { platform: linux/amd64, runner: ubuntu-latest, pair: linux-amd64 }
+          - { platform: linux/arm64, runner: ubuntu-24.04-arm, pair: linux-arm64 }
+    runs-on: ${{ matrix.arch.runner }}
     steps:
       - uses: actions/checkout@v7
-
       - uses: docker/setup-buildx-action@v4
-
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=raw,value=latest,enable=${{ github.event_name != 'release' }}
-            type=sha
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=stable,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
-
-      - uses: docker/build-push-action@v7
+          images: ${{ env.IMAGE }}${{ matrix.image.suffix }}
+      - id: build
+        uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          file: ${{ matrix.image.file }}
+          platforms: ${{ matrix.arch.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          # What the app shows and compares with the latest release.
+          # What the app shows and compares with the latest release (only the app's uses it).
           build-args: |
             APP_VERSION=${{ github.event_name == 'release' && steps.meta.outputs.version || format('sha-{0}', github.sha) }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  # Caddy for compose.prod.yaml, with the Cloudflare DNS module (Dockerfile.caddy).
-  caddy:
+          outputs: type=image,name=${{ env.IMAGE }}${{ matrix.image.suffix }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.image.name }}-${{ matrix.arch.pair }}
+          cache-to: type=gha,scope=${{ matrix.image.name }}-${{ matrix.arch.pair }},mode=max
+      # The app's image starts what its services run, on each machine: a Raspberry's could break
+      # alone (a Debian package, a native module) and reach its house by WUD. Failing, no tags.
+      - if: matrix.image.name == 'app'
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE@${{ steps.build.outputs.digest }}" -c '
+            set -e
+            bun --version
+            snapserver --version | head -1
+            mpv --version | head -1
+            ffmpeg -version | head -1
+            test -x /usr/share/snapserver/plug-ins/meta_jellycartoon.ts
+            test -f /app/build/handler.js
+          '
+      - run: |
+          mkdir -p ${{ runner.temp }}/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.image.name }}-${{ matrix.arch.pair }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+  # Both platforms of each, under the channels' tags.
+  images-merge:
+    needs: images
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - { name: app, suffix: '' }
+          - { name: caddy, suffix: -caddy }
+          - { name: backup, suffix: -backup }
+          - { name: rathole, suffix: -rathole }
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: docker/setup-buildx-action@v4
-
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.image.name }}-*
+          merge-multiple: true
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
+      - uses: docker/setup-buildx-action@v4
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.IMAGE }}-caddy
+          images: ${{ env.IMAGE }}${{ matrix.image.suffix }}
           tags: |
             type=raw,value=latest,enable=${{ github.event_name != 'release' }}
             type=sha
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=stable,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
-
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Dockerfile.caddy
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # Its own cache scope, apart from the app's.
-          cache-from: type=gha,scope=caddy
-          cache-to: type=gha,scope=caddy,mode=max
-
-  # The nightly copy of the database to Cloudflare R2 (Dockerfile.backup, `backup` profile).
-  backup:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: docker/setup-buildx-action@v4
-
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.IMAGE }}-backup
-          tags: |
-            type=raw,value=latest,enable=${{ github.event_name != 'release' }}
-            type=sha
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=stable,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
-
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Dockerfile.backup
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # Its own cache scope, apart from the others'.
-          cache-from: type=gha,scope=backup
-          cache-to: type=gha,scope=backup,mode=max
+      - working-directory: ${{ runner.temp }}/digests
+        run: |
+          docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf '${{ env.IMAGE }}${{ matrix.image.suffix }}@sha256:%s ' *)
+      - run: docker buildx imagetools inspect ${{ env.IMAGE }}${{ matrix.image.suffix }}:${{ steps.meta.outputs.version }}
 
   # A release to Slack once its images are there (or could not be built): from then on, «Actualizar
   # ahora» installs it. By an incoming webhook, the repository's SLACK_WEBHOOK_URL secret.
@@ -229,7 +224,7 @@ jobs:
       - run: docker buildx imagetools inspect ${{ env.IMAGE }}-satellite:${{ steps.meta.outputs.version }}
 
   slack:
-    needs: [build, caddy, backup, satellite-merge]
+    needs: [images-merge, satellite-merge]
     if: always() && github.event_name == 'release'
     runs-on: ubuntu-latest
     steps:

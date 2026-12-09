@@ -2,8 +2,8 @@
 title: 'Producción'
 ---
 
-Usa las imágenes que construye GitHub Actions (`ghcr.io/yellowmachine/jellycartoon`, `-caddy` y
-`-backup`), en dos canales:
+Usa las imágenes que construye GitHub Actions (`ghcr.io/yellowmachine/jellycartoon`, `-caddy`,
+`-backup` y `-rathole`), para PC (amd64) y Raspberry (arm64) por igual, en dos canales:
 
 - **`stable`**, el que se usa por defecto: la última versión publicada. Cada _release_ de GitHub
   (`v1.2.0`) construye `1.2.0`, `1.2` y `stable`, con sus novedades en las notas del release.

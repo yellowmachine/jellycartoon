@@ -8,10 +8,10 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/yellowmachine/jellycartoon/main/install.sh | sh
 #
-# To try a branch's (#378): JELLYCARTOON_REF, where compose.prod.yaml comes from, and IMAGE_TAG,
-# the images' channel (written to the .env), e.g.
-#   curl -fsSL https://raw.githubusercontent.com/yellowmachine/jellycartoon/experimento/install.sh |
-#     JELLYCARTOON_REF=experimento IMAGE_TAG=experimento sh
+# To try another branch's: JELLYCARTOON_REF, where compose.prod.yaml comes from, and IMAGE_TAG,
+# the images' channel (written to the .env), e.g. main's latest images:
+#   curl -fsSL https://raw.githubusercontent.com/yellowmachine/jellycartoon/main/install.sh |
+#     IMAGE_TAG=latest sh
 set -eu
 
 ref=${JELLYCARTOON_REF:-main}
