@@ -52,6 +52,32 @@
 	const chip = (on: boolean) =>
 		`rounded-full px-3 py-1 text-sm ${on ? 'bg-amber-500 font-medium text-zinc-950' : 'bg-zinc-800 hover:bg-zinc-700'}`;
 	const shownName = $derived(data.away ? page.url.searchParams.get('nombre') : null);
+
+	/**
+	 * Their places, the most looked at first (the server's order), but the one shown before them:
+	 * folded to one line, it is never among the hidden. A tap counts (not the preloading on hover).
+	 */
+	const places = $derived(
+		[...data.saved].sort((a, b) => Number(b.name === shownName) - Number(a.name === shownName))
+	);
+	/** One line of places; «Ver más» opens the rest, only if they do not fit. */
+	let open = $state(false);
+	let chips = $state<HTMLElement>();
+	let hidden = $state(0);
+	$effect(() => {
+		const nav = chips;
+		// Measured again when the places change (another one shown first), not only on resizing.
+		if (!nav || !places.length) return;
+		// Chips below the first line's, hidden by its height: how many.
+		const count = () => {
+			const top = (nav.firstElementChild as HTMLElement | null)?.offsetTop ?? 0;
+			hidden = [...nav.children].filter((c) => (c as HTMLElement).offsetTop > top).length;
+		};
+		const watch = new ResizeObserver(count);
+		watch.observe(nav);
+		count();
+		return () => watch.disconnect();
+	});
 </script>
 
 <svelte:head>
@@ -75,12 +101,30 @@
 		<button class={secondary}>Ver</button>
 	</form>
 	{#if data.saved.length || data.away}
-		<nav class="flex flex-wrap gap-2" aria-label="Sitios">
-			<a href="/tiempo" class={chip(!data.away)}>🏠 Casa</a>
-			{#each data.saved as p (`${p.lat},${p.lon}`)}
-				<a href={placeLink(p)} class={chip(data.away && shownName === p.name)}>{p.name}</a>
-			{/each}
-		</nav>
+		<div class="flex items-start gap-2">
+			<nav
+				bind:this={chips}
+				class="flex min-w-0 flex-1 flex-wrap gap-2 {open ? '' : 'max-h-7 overflow-hidden'}"
+				aria-label="Sitios"
+			>
+				<a href="/tiempo" class={chip(!data.away)}>🏠 Casa</a>
+				{#each places as p (p.id)}
+					<a
+						href={placeLink(p)}
+						class={chip(data.away && shownName === p.name)}
+						onclick={() => navigator.sendBeacon(`/api/tiempo/sitio?id=${p.id}`)}>{p.name}</a
+					>
+				{/each}
+			</nav>
+			{#if hidden || open}
+				<button
+					type="button"
+					class="shrink-0 py-1 text-sm whitespace-nowrap text-amber-400 hover:underline"
+					aria-expanded={open}
+					onclick={() => (open = !open)}>{open ? 'Ver menos' : `Ver más (${hidden})`}</button
+				>
+			{/if}
+		</div>
 	{/if}
 	{#if data.notFound}
 		<p class="text-sm text-red-400">No se encuentra ningún sitio con ese nombre.</p>

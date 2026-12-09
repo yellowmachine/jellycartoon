@@ -43,6 +43,16 @@ const SECTIONS: {
 		orOwn: 'music'
 	},
 	{ path: '/radio', label: 'Radio', icon: 'radio', where: 'nube' },
+	// What the house's speakers (Snapcast) play, and stop it: adults, with a house (#751 for others).
+	{
+		path: '/altavoces',
+		label: 'Altavoces',
+		icon: 'altavoces',
+		where: 'nube',
+		house: true,
+		about:
+			'Qué suena en los altavoces de casa (Snapcast) y pararlo desde donde estés. Solo adultos.'
+	},
 	{ path: '/canales', label: 'Canales', icon: 'canales', where: 'nube' },
 	{ path: '/recetas', label: 'Recetas', icon: 'recetas', where: 'nube' },
 	{ path: '/nevera', label: 'Nevera', icon: 'nevera', where: 'nube' },

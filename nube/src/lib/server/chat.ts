@@ -474,6 +474,9 @@ export function shoppingItems(value: unknown): string[] {
 		.slice(0, MAX_CARD_ITEMS);
 }
 
+/** What a tool comes to: for the AI, its card, what it looked at, its Pizca, whether it asked sources. */
+type Ran = { result: string; card?: ChatCard; used?: string[]; code?: string; sourced?: boolean };
+
 /** An order on several things of the Agenda at once (#711, Pizca's `now`): only proposed here. */
 const PROPOSE_ORDER = fn(
 	'propose_order',
@@ -499,13 +502,15 @@ async function proposeOrder(
 	args: Record<string, unknown>,
 	progress?: Progress,
 	signal?: AbortSignal
-): Promise<{ result: string; card?: ChatCard; used?: string[]; code?: string }> {
+): Promise<Ran> {
 	const said = typeof args.text === 'string' ? args.text.trim().slice(0, 500) : '';
 	if (!said) return { result: 'Falta qué hacer.' };
 	const planned = await planOrder(k, userId, name, said, progress, signal);
 	if ('problem' in planned)
 		return { result: `No se puede: ${planned.problem}`, used: planned.read, code: planned.code };
 	const used = planned.read;
+	// Asked the family's sites: under the answer, «Buscar en la web» too.
+	const sourced = planned.sourced.length > 0;
 	// A source that did not answer: said, so an empty answer is not taken as «nothing there».
 	const failed = planned.failed.length
 		? ` Ojo: ${planned.failed.join('; ')}. Lo de esa fuente falta: dilo.`
@@ -533,7 +538,8 @@ async function proposeOrder(
 		return {
 			result: `${answer || (skipped ? 'No hay nada que hacer.' : 'No hay nada que hacer: no encaja con nada de la Agenda.')}${skipped}${failed}`,
 			used,
-			code: planned.code
+			code: planned.code,
+			sourced
 		};
 	const card: OrderCard = {
 		kind: 'orden',
@@ -548,7 +554,8 @@ async function proposeOrder(
 	return {
 		result: `${answer ? `${answer} ` : ''}Tarjeta enseñada, sin hacer aún: ${effects.map(effectSaid).join('; ')}. Dilo en una frase; no repitas la lista.${skipped}${failed}`,
 		card,
-		used
+		used,
+		sourced
 	};
 }
 
@@ -735,7 +742,7 @@ async function runTool(
 	progress?: Progress,
 	/** Stopped («Parar»): an order reads nothing more. */
 	signal?: AbortSignal
-): Promise<{ result: string; card?: ChatCard; used?: string[]; code?: string }> {
+): Promise<Ran> {
 	const args = parseArgs(call);
 	// The sections' reads (#504): what the person may see of them.
 	if (isRead(call.function.name))
@@ -1014,6 +1021,8 @@ async function rounds(
 	const codes: string[] = [];
 	let text = '';
 	let searches = 0;
+	/** The family's sources asked by an order: «Buscar en la web» under the answer. */
+	let sourced = false;
 	/** One search: what was found, and the card saying what was asked and where it came from. */
 	const searched = async (call: ToolCall): Promise<{ result: string; card?: ChatCard }> => {
 		const raw = parseArgs(call).query;
@@ -1075,7 +1084,7 @@ async function rounds(
 			for (const call of answer.toolCalls) {
 				if (o.signal?.aborted) throw new ChatCancelled();
 				progress(doingSaid(call.function.name), detailOf(call));
-				const ran: { result: string; card?: ChatCard; used?: string[]; code?: string } =
+				const ran: Ran =
 					call.function.name === THINK_MORE.function.name && o.up
 						? (raise(),
 							{
@@ -1094,6 +1103,7 @@ async function rounds(
 				const label = USED[call.function.name];
 				for (const u of label ? [label] : (ran.used ?? [])) used.add(u);
 				if (ran.code) codes.push(ran.code);
+				if (ran.sourced) sourced = true;
 				messages.push({ role: 'tool', tool_call_id: call.id, content: ran.result });
 			}
 		}
@@ -1105,7 +1115,7 @@ async function rounds(
 		throw new ChatError(sayableError(message));
 	}
 	if (!text && !cards.length) text = 'No sé qué contestar a eso. ¿Me lo dices de otra forma?';
-	return { text, cards, used: [...used], codes, model, raised };
+	return { text, cards, used: [...used], codes, model, raised, sourced, searched: searches > 0 };
 }
 
 /** A recipe of the family's book, to send as it is (#555): only in Mensajes' panel. */
@@ -1377,14 +1387,16 @@ export async function askChat(
 			}));
 		});
 	const {
-		value: { text, cards: made, used, codes, model, raised },
+		value: { text, cards: made, used, codes, model, raised, sourced, searched },
 		dollars
 	} = answered;
 	// Answered by the quick one, with a more able one there: «Pensar más» under it.
 	const canMore = Boolean(models.up) && model !== models.up;
+	// Answered from the family's sources, with searching on and nothing searched: «Buscar en la web».
+	const canWeb = settings.web.on && sourced && !searched;
 	// What it looked at, under the answer (and to the AI later, as with the voice's «[Usó: …]»).
 	const cards: ChatCard[] =
-		used.length || codes.length || dollars || raised || canMore
+		used.length || codes.length || dollars || raised || canMore || canWeb
 			? [
 					...made,
 					{
@@ -1394,7 +1406,8 @@ export async function askChat(
 						...(dollars ? { cost: dollars } : {}),
 						model,
 						...(raised ? { raised: true } : {}),
-						...(canMore ? { more: true } : {})
+						...(canMore ? { more: true } : {}),
+						...(canWeb ? { web: true } : {})
 					}
 				]
 			: made;

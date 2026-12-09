@@ -121,6 +121,11 @@ export interface UsedCard {
 	raised?: boolean;
 	/** Answered by the quick model with a more able one there: «Pensar más» asks it again with it. */
 	more?: boolean;
+	/**
+	 * Answered from the family's sources (an order), with searching on and nothing searched: «Buscar
+	 * en la web» asks for it, in case the person wants more.
+	 */
+	web?: boolean;
 }
 
 /** A model's id as said under the box and the answer: «Haiku 5.5», «Sonnet 5.5», else its name. */

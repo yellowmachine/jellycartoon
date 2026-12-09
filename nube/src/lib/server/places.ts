@@ -34,7 +34,12 @@ export async function findWeatherPlace(k: Kitchen, said: string): Promise<Place 
 	const { listSavedPlaces } = await import('#lib/server/trips/places.ts');
 	const saved = k.userId ? await listSavedPlaces(k).catch(() => []) : [];
 	const mine = findByName(saved, said);
-	if (mine)
+	if (mine) {
+		// One more look at it: El tiempo shows it sooner (place-use.ts).
+		const { lookedAtWeather } = await import('#lib/server/trips/place-use.ts');
+		await lookedAtWeather(k, mine.id).catch((error) =>
+			console.warn('[tiempo] No se apuntó el uso del sitio', String(error))
+		);
 		return {
 			name: mine.name,
 			region: null,
@@ -43,6 +48,7 @@ export async function findWeatherPlace(k: Kitchen, said: string): Promise<Place 
 			lon: mine.at[0],
 			exact: true
 		};
+	}
 	const found = await findPlacesFor(k, said, 10).catch(() => []);
 	return found.find((p) => p.country === 'España') ?? found[0] ?? null;
 }

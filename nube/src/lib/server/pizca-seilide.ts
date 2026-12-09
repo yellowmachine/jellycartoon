@@ -582,6 +582,8 @@ export interface PlannedOrder {
 	read: string[];
 	/** The sources that did not answer, and why: «Opiniones de Steam no contestó: …». */
 	failed: string[];
+	/** The family's sources it asked (answered or not), by name: Preguntar then offers the web too. */
+	sourced: string[];
 	/** What was left out of what was asked, and why: «Dentista» no tiene hora: … */
 	skipped: string[];
 }
@@ -631,7 +633,8 @@ function readSaid(reads: Reads, sources: SourceDef[]) {
 		),
 		failed: [...reads]
 			.filter(([, r]) => r.failed)
-			.map(([name, r]) => `${label(name)} no contestó: ${r.failed}`)
+			.map(([name, r]) => `${label(name)} no contestó: ${r.failed}`),
+		sourced: [...reads.keys()].filter((name) => sources.some((x) => x.name === name)).map(label)
 	};
 }
 

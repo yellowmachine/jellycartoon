@@ -394,7 +394,7 @@
 										ondone={(done) => setCard(m.id, i, () => done)}
 									/>
 								{:else if card.kind === 'consultas'}
-									{#if card.items.length || card.cost || card.model}
+									{#if card.items.length || card.cost || card.model || card.web}
 										<p class="mt-1 text-xs text-zinc-500">
 											{[
 												card.items.length ? `Miré: ${card.items.join(' · ')}` : '',
@@ -411,6 +411,18 @@
 													title="Lo pregunta otra vez a un modelo más capaz"
 													onclick={() => goOn('Piénsalo mejor, con más cuidado.', true)}
 													>Pensar más</button
+												>
+											{/if}
+											{#if card.web && m.id === messages.at(-1)?.id && !pending}
+												·
+												<button
+													type="button"
+													class="text-amber-400/80 hover:underline"
+													title="Lo contestado sale de vuestras fuentes: lo busca también en internet"
+													onclick={() =>
+														goOn(
+															'Búscalo también en internet, por si hay algo más o más reciente.'
+														)}>Buscar en la web</button
 												>
 											{/if}
 										</p>

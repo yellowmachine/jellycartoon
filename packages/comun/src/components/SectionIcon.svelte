@@ -10,6 +10,7 @@ Drawn rather than emoji, which depend on the fonts of the PC in the living room.
 		| 'cine'
 		| 'canales'
 		| 'radio'
+		| 'altavoces'
 		| 'podcasts'
 		| 'recetas'
 		| 'viajes'
@@ -110,6 +111,11 @@ Drawn rather than emoji, which depend on the fonts of the PC in the living room.
 		<path d="M7.5 9.5v3M6 11h3" />
 		<circle cx="15.5" cy="10.5" r="0.5" />
 		<circle cx="17.5" cy="12" r="0.5" />
+	{:else if name === 'altavoces'}
+		<!-- A speaker box: its woofer and its tweeter. -->
+		<rect x="5" y="2.5" width="14" height="19" rx="2" />
+		<circle cx="12" cy="14.5" r="3.5" />
+		<circle cx="12" cy="7" r="1.5" />
 	{:else if name === 'podcasts'}
 		<!-- A microphone. -->
 		<rect x="9" y="2.5" width="6" height="11" rx="3" />

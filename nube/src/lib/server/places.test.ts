@@ -18,6 +18,10 @@ const searched: string[] = [];
 mock.module('#lib/server/family-settings.ts', () => ({ orsKey: async () => null }));
 mock.module('#lib/server/road/ors.ts', () => ({ orsFor: () => ({}) }));
 mock.module('#lib/server/trips/places.ts', () => ({ listSavedPlaces: async () => saved }));
+const looked: number[] = [];
+mock.module('#lib/server/trips/place-use.ts', () => ({
+	lookedAtWeather: async (_k: Kitchen, id: number) => void looked.push(id)
+}));
 mock.module('comun/weather.ts', () => ({
 	findPlaces: async (name: string) => (searched.push(name), towns[name] ?? [])
 }));
@@ -36,6 +40,8 @@ test('uno de sus sitios guardados, por su nombre dicho de cualquier manera, con 
 	});
 	expect((await findWeatherPlace(me, 'el trabajo'))?.name).toBe('Trabajo');
 	expect(searched).toEqual([]);
+	// Each one counts, for El tiempo's order.
+	expect(looked).toEqual([1, 2]);
 });
 
 test('si no es uno de los suyos, el pueblo, el de España primero', async () => {
