@@ -899,10 +899,10 @@ describe('the computer’s bookmark', () => {
 		const source = await Bun.file(`${import.meta.dir}/../wishes.ts`).text();
 		const code = source
 			.split('\n')
-			.filter((l) => /^(const (PAGE_TEXT|NEAR_PRICE|SHIPPING) = |\tconst code = )/.test(l))
+			.filter((l) => /^(const (PAGE_TEXT|NEAR_PRICE|SHIPPING|ORDERS) = |\tconst code = )/.test(l))
 			.join('\n');
 		const hash = new Bun.CryptoHasher('sha256').update(code).digest('hex').slice(0, 12);
-		expect({ version: BOOKMARK_VERSION, hash }).toEqual({ version: 5, hash: 'bc4b0f4d8ee3' });
+		expect({ version: BOOKMARK_VERSION, hash }).toEqual({ version: 6, hash: '1cff2ba2cd04' });
 	});
 
 	test('run on an Amazon page, it opens Seilide with its name, price and picture', () => {
@@ -1386,4 +1386,111 @@ test('a Steam wish says its game’s number to the AI: which one, when two share
 		null
 	);
 	expect(await describeWishes(ana, 'ana', { shop: 'Steam' })).toContain('; Steam app 254700');
+});
+
+describe('Amazon’s orders into the wishes (#756)', async () => {
+	const { proposeOrders } = await import('./amazon-orders.ts');
+	const asin = (n: number) => `B0ORDER${String(n).padStart(3, '0')}`;
+	const order = (
+		products: string[],
+		delivery: { expected: string | null; received: string | null } | null,
+		day = '2026-12-05',
+		tracking: string | null = 'https://www.amazon.es/progress-tracker/package?orderId=1'
+	) => ({
+		number: '404-1111111-2222222',
+		day,
+		totalCents: 2500,
+		shipments: [
+			{
+				said: '',
+				note: '',
+				delivery,
+				tracking,
+				products: products.map((a) => ({ asin: a, title: `Producto ${a}` }))
+			}
+		]
+	});
+	const kinds = async (k: Kitchen, userId: string, o: ReturnType<typeof order>) =>
+		(await proposeOrders(k, userId, [o]))[0]!.shipments[0]!.products.map((p) =>
+			p.proposals.map((x) => ('wish' in x ? `${x.kind} ${x.wish.title}` : x.kind))
+		);
+	const coming = { expected: '2026-12-10', received: null };
+
+	test('its wishes to buy, the rest to follow as another purchase while not come', async () => {
+		await addWish(ana, 'ana', false, people.Ana!, product('Mío', `amazon:${asin(1)}`), null);
+		await addWish(ana, 'ana', false, people.Bebé!, product('Del bebé', `amazon:${asin(2)}`), null);
+		expect(await kinds(ana, 'ana', order([asin(1), asin(2), asin(3)], coming))).toEqual([
+			['comprar Mío'],
+			['comprar Del bebé'],
+			['otra']
+		]);
+		// Come: nothing to follow.
+		expect(
+			await kinds(ana, 'ana', order([asin(3)], { expected: null, received: '2026-12-07' }))
+		).toEqual([[]]);
+		// Another family's orders find none of them.
+		expect(await kinds(otro, 'otro', order([asin(1)], coming))).toEqual([['otra']]);
+	});
+
+	test('another adult’s, given by them, said to be secret; one per order', async () => {
+		await addWish(pepe, 'pepe', false, people.Pepe!, product('De Pepe', `amazon:${asin(4)}`), null);
+		// Only once «Lo regalo yo», as in «Comprado».
+		expect(await kinds(ana, 'ana', order([asin(4)], coming))).toEqual([['otra']]);
+		const [mine] = (await listWishes(pepe, 'pepe', false)).wishes;
+		expect(await giveWish(ana, 'ana', false, mine!.id, true)).toBe(true);
+		const [o] = await proposeOrders(ana, 'ana', [
+			order([asin(4)], coming),
+			order([asin(4)], coming)
+		]);
+		const x = o!.shipments[0]!.products[0]!.proposals[0]!;
+		expect(x).toMatchObject({
+			kind: 'comprar',
+			chosen: true,
+			wish: { title: 'De Pepe', secret: true }
+		});
+		const [, second] = await proposeOrders(ana, 'ana', [
+			order([asin(4)], coming),
+			order([asin(4)], coming)
+		]);
+		expect(second!.shipments[0]!.products[0]!.proposals).toEqual([
+			{ kind: 'otra', key: '404-1111111-2222222:' + asin(4) }
+		]);
+	});
+
+	test('bought by them near the order’s day: brought up to date, or already so', async () => {
+		await addWish(ana, 'ana', false, people.Ana!, product('Mío', `amazon:${asin(5)}`), null);
+		const [w] = (await listWishes(ana, 'ana', false)).wishes;
+		expect(await buyWish(ana, 'ana', false, w!.id, '2026-12-05')).toBe(true);
+		expect(await kinds(ana, 'ana', order([asin(5)], coming))).toEqual([['actualizar Mío']]);
+		await setWishDelivery(ana, 'ana', w!.id, {
+			url: 'https://www.amazon.es/progress-tracker/package?orderId=1',
+			expected: '2026-12-10'
+		});
+		expect(await kinds(ana, 'ana', order([asin(5)], coming))).toEqual([['al-dia Mío']]);
+		expect(
+			await kinds(ana, 'ana', order([asin(5)], { expected: null, received: '2026-12-09' }))
+		).toEqual([['actualizar Mío']]);
+		// Bought long before: this order is another purchase of it.
+		expect(await kinds(ana, 'ana', order([asin(5)], coming, '2026-11-01'))).toEqual([['otra']]);
+		// Bought by Ana as their own: Pepe neither buys nor updates it.
+		expect(await kinds(pepe, 'pepe', order([asin(5)], coming))).toEqual([['otra']]);
+	});
+
+	test('another purchase from an order keeps its product, so it is found the next time', async () => {
+		const id = await addDirectPurchase(ana, 'ana', {
+			title: 'Cuerda',
+			shop: 'Amazon',
+			tracking: null,
+			expected: '2026-12-10',
+			url: `https://www.amazon.es/dp/${asin(6)}`,
+			on: '2026-12-05'
+		});
+		expect(id).toBeGreaterThan(0);
+		expect(await kinds(ana, 'ana', order([asin(6)], coming, '2026-12-05', null))).toEqual([
+			['al-dia Cuerda']
+		]);
+		expect(
+			await kinds(ana, 'ana', order([asin(6)], { expected: null, received: '2026-12-08' }))
+		).toEqual([['actualizar Cuerda']]);
+	});
 });
