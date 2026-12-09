@@ -23,6 +23,8 @@ import {
 	clockOk,
 	reportRules,
 	reportPlugTask,
+	reportSpeakerOrder,
+	reportSpeakers,
 	sendOrder,
 	serverName,
 	setHearing,
@@ -37,6 +39,7 @@ import { beep, hush, play, speakerName } from './sound.ts';
 import { fallbackFor, greeting, keepFallbacks, refusedFallback, sayFallback } from './fallback.ts';
 import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { followSnapserver } from './snapclient.ts';
+import { createSnapControl } from './snapcast-control.ts';
 import { doPlugTask } from './plugs.ts';
 import { altaPage, doEnrolTask, homeAddress, pageAddress, passwordGate } from './alta.ts';
 import { startRelay } from './relay.ts';
@@ -664,6 +667,13 @@ async function sayFiller() {
 	}
 }
 
+/** Altavoces (#751): its snapserver watched, what it plays told to Seilide, and its orders done. */
+const speakers = createSnapControl({
+	report: reportSpeakers,
+	answer: reportSpeakerOrder,
+	log
+});
+
 /** What rings where it is, as the server says (#241): all of it, and what it says itself. */
 const firstAlarms: Ringing = { ringing: [], play: [] };
 let alarms: Ringing = firstAlarms;
@@ -686,8 +696,11 @@ if (serverReady)
 			void keepFallbacks(state.voice ?? null, state.greetings ?? [], state.language);
 		if ('hearing' in state) setHearing(state.hearing ?? null);
 		// Only Seilide says it: a house's satellite keeps the snapclient it has, if any.
-		if ('snapserver' in state)
+		if ('snapserver' in state) {
 			followSnapserver(state.snapserver ?? null, state.name ?? null, state.snapclientId ?? null);
+			speakers.follow(state.snapserver ?? null);
+		}
+		if (state.speakerOrders?.length) void speakers.doOrders(state.speakerOrders);
 		if (state.ringing.join() !== was.ringing.join())
 			log(state.ringing.length ? `Sonando: ${state.ringing.join(', ')}` : 'Nada sonando');
 		if (!state.play.length) hush();

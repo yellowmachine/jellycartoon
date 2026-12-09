@@ -1,0 +1,157 @@
+{
+	"id": 1,
+	"jsonrpc": "2.0",
+	"result": {
+		"server": {
+			"groups": [
+				{
+					"clients": [
+						{
+							"config": {
+								"instance": 1,
+								"latency": 0,
+								"name": "",
+								"volume": { "muted": false, "percent": 100 }
+							},
+							"connected": true,
+							"host": {
+								"arch": "x86_64",
+								"ip": "::ffff:127.0.0.1",
+								"mac": "ba:1a:77:32:a2:06",
+								"name": "6ae6b36b5014",
+								"os": "Debian GNU/Linux 13 (trixie)"
+							},
+							"id": "salon",
+							"lastSeen": { "sec": 1796802557, "usec": 909445 },
+							"snapclient": { "name": "Snapclient", "protocolVersion": 2, "version": "0.31.0" }
+						}
+					],
+					"id": "58010ca3-813b-6dbe-b0c2-99f5b35ec90c",
+					"muted": false,
+					"name": "",
+					"stream_id": "default"
+				},
+				{
+					"clients": [
+						{
+							"config": {
+								"instance": 1,
+								"latency": 0,
+								"name": "",
+								"volume": { "muted": false, "percent": 100 }
+							},
+							"connected": true,
+							"host": {
+								"arch": "x86_64",
+								"ip": "::ffff:127.0.0.1",
+								"mac": "ba:1a:77:32:a2:06",
+								"name": "6ae6b36b5014",
+								"os": "Debian GNU/Linux 13 (trixie)"
+							},
+							"id": "dormitorio",
+							"lastSeen": { "sec": 1796802557, "usec": 909440 },
+							"snapclient": { "name": "Snapclient", "protocolVersion": 2, "version": "0.31.0" }
+						}
+					],
+					"id": "032174cb-e22f-249b-3b07-e9ee13db7f8b",
+					"muted": false,
+					"name": "",
+					"stream_id": "default"
+				}
+			],
+			"server": {
+				"host": {
+					"arch": "x86_64",
+					"ip": "",
+					"mac": "",
+					"name": "6ae6b36b5014",
+					"os": "Debian GNU/Linux 13 (trixie)"
+				},
+				"snapserver": {
+					"controlProtocolVersion": 1,
+					"name": "Snapserver",
+					"protocolVersion": 1,
+					"version": "0.31.0"
+				}
+			},
+			"streams": [
+				{
+					"id": "default",
+					"properties": {
+						"canControl": false,
+						"canGoNext": false,
+						"canGoPrevious": false,
+						"canPause": false,
+						"canPlay": false,
+						"canSeek": false
+					},
+					"status": "playing",
+					"uri": {
+						"fragment": "",
+						"host": "",
+						"path": "/tmp/snapfifo",
+						"query": {
+							"chunk_ms": "20",
+							"codec": "flac",
+							"name": "default",
+							"sampleformat": "48000:16:2"
+						},
+						"raw": "pipe:///tmp/snapfifo?chunk_ms=20&codec=flac&name=default&sampleformat=48000:16:2",
+						"scheme": "pipe"
+					}
+				},
+				{
+					"id": "Casa",
+					"properties": {
+						"canControl": false,
+						"canGoNext": false,
+						"canGoPrevious": false,
+						"canPause": false,
+						"canPlay": false,
+						"canSeek": false
+					},
+					"status": "playing",
+					"uri": {
+						"fragment": "",
+						"host": "",
+						"path": "/tmp/snapfifo",
+						"query": {
+							"chunk_ms": "20",
+							"codec": "flac",
+							"name": "Casa",
+							"sampleformat": "48000:16:2"
+						},
+						"raw": "pipe:///tmp/snapfifo?chunk_ms=20&codec=flac&name=Casa&sampleformat=48000:16:2",
+						"scheme": "pipe"
+					}
+				},
+				{
+					"id": "Otra",
+					"properties": {
+						"canControl": false,
+						"canGoNext": false,
+						"canGoPrevious": false,
+						"canPause": false,
+						"canPlay": false,
+						"canSeek": false
+					},
+					"status": "idle",
+					"uri": {
+						"fragment": "",
+						"host": "",
+						"path": "/tmp/otra",
+						"query": {
+							"chunk_ms": "20",
+							"codec": "flac",
+							"mode": "create",
+							"name": "Otra",
+							"sampleformat": "48000:16:2"
+						},
+						"raw": "pipe:///tmp/otra?chunk_ms=20&codec=flac&mode=create&name=Otra&sampleformat=48000:16:2",
+						"scheme": "pipe"
+					}
+				}
+			]
+		}
+	}
+}

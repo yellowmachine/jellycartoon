@@ -3,6 +3,8 @@ import type { RequestHandler } from './$types';
 import { ringingFor, watchAlarms } from '#lib/server/alarms/alarms.ts';
 import { directHearing } from '#lib/server/house.ts';
 import { plugTasksFor } from '#lib/server/plugs/setup.ts';
+import { speakerOrdersFor } from '#lib/server/speakers-satellite.ts';
+import type { SnapOrder } from 'comun/snap-control.ts';
 import { guardsFor, offeredRulesOf } from '#lib/server/plugs/satellite-rules.ts';
 import { watchPlugs } from '#lib/server/plugs/plugs.ts';
 
@@ -42,7 +44,8 @@ import {
  * failing to know it never holds back what rings. And the smart plugs it is to find or set up in
  * its network (`plugTasks`, #396), answered at /api/satelite/enchufes. And the plug rules it is
  * offered (`plugRules`, #651), signed by a device or said to it, and what stops each plug's
- * (`plugGuards`: padlock, pause, long heat).
+ * (`plugGuards`: padlock, pause, long heat). And Altavoces' orders on its snapserver
+ * (`speakerOrders`, #751), to those that can, answered at /api/satelite/altavoces/orden.
  * Again on every change. While open, it is there for «Compañía» (#469), which asks only those that
  * say they can (`SATELLITE_CAN_HEADER`): a `say` with `listen` is a question, its answer sent to
  * /api/satelite/compania.
@@ -62,11 +65,14 @@ export const GET: RequestHandler = async ({ request }) => {
 		plugTasks: PlugTask[];
 		plugRules: OfferedPlugRules | null;
 		plugGuards: Record<string, PlugGuard>;
+		speakerOrders?: SnapOrder[];
 	};
 	const can = (request.headers.get(SATELLITE_CAN_HEADER) ?? '').split(',').map((c) => c.trim());
 	const canAsk = can.includes('compania');
 	// Says its own words in its language (#647): before, only in Spanish.
 	const canLanguages = can.includes('idiomas');
+	// Watches its snapserver and does Altavoces' orders on it (#751).
+	const canSpeakers = can.includes('altavoces');
 	return sseResponse<State>(request, (listener) => {
 		const send = () =>
 			void Promise.all([
@@ -107,7 +113,8 @@ export const GET: RequestHandler = async ({ request }) => {
 						hearing,
 						plugTasks: plugTasksFor(satellite.id),
 						plugRules,
-						plugGuards
+						plugGuards,
+						...(canSpeakers ? { speakerOrders: speakerOrdersFor(satellite.id) } : {})
 					});
 				})
 				.catch((err) => console.warn('[avisos] Para el satélite', err));
