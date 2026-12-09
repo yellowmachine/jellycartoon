@@ -163,6 +163,14 @@ Suena por el mismo altavoz que la voz (`SPEAKER`), o por otro con `SNAPCLIENT_SO
 la Raspberry tenía el `snapclient` de Debian, se quita, para que no suene dos veces:
 `sudo systemctl disable --now snapclient`.
 
+### Altavoces en Seilide
+
+El satélite también vigila ese snapserver por su control (WebSocket en el 1780) y le cuenta a
+Seilide lo que suena y dónde, sin direcciones (`satellite/src/snapcast-control.ts`, #751). Desde
+Altavoces, Seilide le pide solo esto: silenciar o activar un grupo, el volumen de un altavoz y,
+si la fuente lo permite, pausa, seguir, siguiente, anterior y parar. Nada más pasa: el control de
+snapserver no pide contraseña, y alguno de sus métodos haría arrancar un programa en esa máquina.
+
 ## Los enchufes, por el satélite
 
 Los enchufes Shelly no se conectan a Seilide, sino al satélite (#643): su WebSocket de salida apunta

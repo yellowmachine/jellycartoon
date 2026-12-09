@@ -31,6 +31,7 @@ import { startAlarms } from '#lib/server/alarms/alarms.ts';
 import { startClosingSessionsOfGone } from '#lib/server/nube-members.ts';
 import { startWatchingSeilide } from '#lib/server/seilide-watch.ts';
 import { startSendingWatchLog } from '#lib/server/watch-log.ts';
+import { preparePluginKey } from '#lib/server/music/snapserver-plugin.ts';
 import { cinemaRoot, musicRoot, videoEnabled } from '#lib/server/library/paths.ts';
 import { log, startLogCleanup } from '#lib/server/log.ts';
 
@@ -66,6 +67,10 @@ export const init: ServerInit = async () => {
 	startClosingSessionsOfGone();
 	// What is watched here, for Seilide's statistics (#421).
 	startSendingWatchLog();
+	// The key of the control script on snapserver's source (#751), made the first time.
+	void preparePluginKey().catch((error) =>
+		log.error('musica', 'Al preparar la clave de snapserver', { error })
+	);
 	// Started without reaching Seilide: /login offers a restart once it answers (#279).
 	void startWatchingSeilide().catch((error) => log.error('nube', 'Al mirar Seilide', { error }));
 	// The cloud's keys made with the rate limit (#350): without it.

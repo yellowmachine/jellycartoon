@@ -12,6 +12,13 @@ altavoces que tengan snapclient (una Raspberry, Snapdroid en el móvil…). Con
   (monta `/run/dbus`); si el host no tiene Avahi, a los clientes se les da la dirección del equipo
   (`snapclient tcp://salon.local:1704`, o con su IP si el nombre resuelve a una IPv6 `fe80::` que
   no conecta).
+- **Su script de control** (#751): la fuente lleva `controlscript=meta_jellycartoon.ts`
+  (`deploy/snapserver-plugin.ts`, en la imagen). Snapserver lo arranca y por él sabe lo que suena
+  (título, artista, carátula) y pasa a la casa pausar, seguir, siguiente, anterior, parar, ir a un
+  punto, aleatorio y repetir, por el camino estándar de Snapcast (`Stream.Control`). Así lo ven y lo
+  manejan el satélite (Altavoces en Seilide) y cualquier cliente, como Snapweb. Habla con la app en
+  `http://127.0.0.1:3000/api/v1/snapserver`, con una clave que la app deja en
+  `HOST_DATA_DIR/snapserver-plugin.key` al arrancar. Si el script no arrancara, snapserver tampoco.
 - **Cortafuegos:** al ir en la red del host, Docker no le abre puertos como hace con los publicados
   (`ports:`). Con ufw, por ejemplo, para la red local:
   `sudo ufw allow from 192.168.68.0/24 to any port 1704:1705 proto tcp`, lo mismo para el 1780, y

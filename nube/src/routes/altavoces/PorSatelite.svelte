@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import type { SnapcastState } from 'comun/music.ts';
-	import type { SnapStatus, SnapStream } from 'comun/snap-control.ts';
+	import { HOUSE_STREAM, type SnapStatus, type SnapStream } from 'comun/snap-control.ts';
 	import { trackCover } from 'comun/music.ts';
 	import { primary, secondary, section } from '#lib/styles.ts';
 
@@ -23,12 +23,24 @@
 		problem: string | null;
 	} = $props();
 
-	const playing = $derived(status.streams.filter((s) => s.playing));
+	const groupsOf = (s: SnapStream) => status.groups.filter((g) => g.streamId === s.id);
+	/** Playing, and some speaker on it (the house's «Voz» between answers has none). */
+	const playing = $derived(
+		status.streams.filter(
+			(s) => s.playing && groupsOf(s).some((g) => g.clients.some((c) => c.connected))
+		)
+	);
 	/** The house plays something: it is what its pipe brings in. */
 	const houseOn = $derived(Boolean(house?.active && (house.track || house.radio || house.episode)));
-	/** The house's words for a source with none of its own: only if a single one plays. */
-	const houseFor = (s: SnapStream) => (!s.meta && houseOn && playing.length === 1 ? house : null);
-	const groupsOf = (s: SnapStream) => status.groups.filter((g) => g.streamId === s.id);
+	/**
+	 * The house's words: for its own source (its cover, as the snapserver's is only at home), or a
+	 * source with none of its own while a single one plays (a house without its control script).
+	 */
+	const houseFor = (s: SnapStream) =>
+		houseOn && (s.id === HOUSE_STREAM || (!s.meta && playing.length === 1)) ? house : null;
+	/** Only a cover the browser can open from anywhere. */
+	const webCover = (s: SnapStream) =>
+		s.meta?.artUrl?.startsWith('https://') ? s.meta.artUrl : null;
 
 	let busy = $state(false);
 	const sending = () => {
@@ -53,7 +65,8 @@
 
 {#each playing as s (s.id)}
 	{@const h = houseFor(s)}
-	{@const cover = s.meta?.artUrl ?? (h?.track ? trackCover(h.track) : (h?.radio?.favicon ?? null))}
+	{@const cover =
+		(h?.track ? trackCover(h.track) : null) ?? webCover(s) ?? h?.radio?.favicon ?? null}
 	<section class="{section} flex flex-col gap-4">
 		<div class="flex items-center gap-4">
 			{#if cover}<img src={cover} alt="" class="size-20 shrink-0 rounded-md object-cover" />{/if}
