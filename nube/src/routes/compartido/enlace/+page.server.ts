@@ -6,6 +6,7 @@ import { kitchenOf } from '#lib/server/fridge.ts';
 import { openRouterKey } from '#lib/server/family-settings.ts';
 import { analyzeWish } from '#lib/server/wish-analysis.ts';
 import { readDeliveryDay } from '#lib/server/delivery-analysis.ts';
+import { readOrdersPage } from '#lib/server/orders-analysis.ts';
 import { today } from '#lib/server/fridge.ts';
 import { isKidAccount } from '#lib/server/kids.ts';
 import { addWebNote } from '#lib/server/notes.ts';
@@ -174,6 +175,26 @@ export const actions: Actions = {
 		const read = await readDeliveryDay(await kitchenOf(userId), text, today());
 		if ('problem' in read) return fail(503, { message: read.problem });
 		return { delivery: read.day, country: read.country };
+	},
+	/**
+	 * «Leer los pedidos con IA» (#756): a shop's orders page with no reader of its own, its text from
+	 * the bookmark read by the family's AI, to Deseos to be confirmed, after the `#` as the
+	 * bookmark sends Amazon's and IberLibro's.
+	 */
+	orders: async ({ request, locals }) => {
+		const userId = locals.user!.id;
+		if (await isKidAccount(userId)) return fail(403, { message: 'Esto es de los mayores' });
+		const form = await request.formData();
+		const text = form.get('pagina');
+		const link = linkOf(form.get('url'));
+		if (typeof text !== 'string' || !text.trim() || text.length > 2 * MAX_PAGE_TEXT || !link)
+			return fail(400, { message: 'No ha llegado el texto de la página' });
+		const host = new URL(link).hostname.toLowerCase();
+		const read = await readOrdersPage(await kitchenOf(userId), text, host, today());
+		if ('problem' in read) return fail(503, { message: read.problem });
+		if (!read.sent.o.length)
+			return fail(422, { message: 'La IA no ha encontrado pedidos en esta página' });
+		redirect(303, `/deseos/pedidos#pedidos=${encodeURIComponent(JSON.stringify(read.sent))}`);
 	},
 	/** «Suscribirme» (#633): followed in Radio → Podcasts; already, the same. */
 	podcast: async ({ request, locals }) => {

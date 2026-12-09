@@ -16,6 +16,7 @@
 	import { page } from '$app/state';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { looksLikeLightOffer } from '#lib/shared-link.ts';
+	import { looksLikeOrders } from '#lib/shop-orders.ts';
 	import { countryName, flagOf } from '#lib/tracking.ts';
 	import { field, primary, secondary, select } from '#lib/styles.ts';
 	import Espera from '#lib/components/Espera.svelte';
@@ -134,6 +135,11 @@
 			data.lightCompany
 	);
 	let readingOffer = $state(false);
+	/** A shop's orders page (#756), with no reader of its own: to be read by the AI. */
+	const shopOrders = $derived(
+		data.canAnalyze && pageText !== null && !lightOffer && looksLikeOrders(pageText)
+	);
+	let readingOrders = $state(false);
 
 	/** When it comes: by hand, or read by the AI from the page's text. */
 	let expected = $state('');
@@ -179,7 +185,7 @@
 
 <svelte:head><title>Enlace compartido</title></svelte:head>
 
-{#if analyzing || readingOffer}<Espera>La IA está leyendo la página…</Espera>{/if}
+{#if analyzing || readingOffer || readingOrders}<Espera>La IA está leyendo la página…</Espera>{/if}
 
 {#if kept}
 	{@const list = kept.list}
@@ -321,6 +327,33 @@
 					</p>
 				</div>
 			{/if}
+		</div>
+	{/if}
+	{#if shopOrders}
+		<!-- A shop's orders page with no reader of its own (#756): read by the AI, to Deseos. -->
+		<div class="{card} border-amber-500/60 bg-amber-500/5">
+			<h2 class="flex items-center gap-2 font-semibold">
+				<SectionIcon name="deseos" class="h-6 w-6" />Son mis pedidos
+			</h2>
+			<form
+				method="post"
+				action="?/orders"
+				use:enhance={() => {
+					readingOrders = true;
+					return async ({ update }) => {
+						await update();
+						readingOrders = false;
+					};
+				}}
+			>
+				<input type="hidden" name="pagina" value={pageText} />
+				<input type="hidden" name="url" value={data.link} />
+				<button class={primary} disabled={readingOrders}>Leer los pedidos con IA</button>
+				<p class="mt-1 text-xs text-zinc-400">
+					La IA lee tus pedidos en el texto de la página (sin direcciones, correos ni teléfonos) y
+					Seilide te enseña qué es de tu lista de deseos, para confirmarlo.
+				</p>
+			</form>
 		</div>
 	{/if}
 	{#each data.order as place (place)}

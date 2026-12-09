@@ -19,6 +19,7 @@ import type { Kitchen } from '#lib/server/fridge.ts';
 import type { Tool } from '#lib/server/openrouter.ts';
 import { FetchError, fetchPublic } from '#lib/server/public-fetch.ts';
 import { countryName, trackingLabel, trackingNumberOf } from '#lib/tracking.ts';
+import { isbnOf } from '#lib/shop-orders.ts';
 import { addDays } from 'comun/agenda.ts';
 import { today } from '#lib/server/fridge.ts';
 import { clean, findOfType, readPage } from '#lib/server/recipes/schema-org.ts';
@@ -820,17 +821,17 @@ export async function giveWish(k: Kitchen, userId: string, kid: boolean, id: num
 }
 
 /**
- * The wishes of these products (`productKey`, «amazon:<ASIN>») that the one looking may buy, or that
- * they bought (#756): what their orders may mark or bring up to date. Not for children.
+ * For a shop's orders (#756): the wishes of these products (`productKey`: «amazon:<ASIN>»,
+ * «isbn:<13>») that the one looking may buy, or that they bought, and every other one not bought
+ * yet (to be found by its name). Not for children.
  */
-export async function wishesOfProducts(k: Kitchen, userId: string, keys: string[]) {
-	if (!keys.length) return [];
+export async function wishesForOrders(k: Kitchen, userId: string, keys: string[]) {
 	const { people } = await viewer(k, userId, false);
 	const rows = await k.run((tx) =>
 		tx
 			.select()
 			.from(wish)
-			.where(inArray(wish.productKey, keys))
+			.where(or(isNull(wish.boughtOn), keys.length ? inArray(wish.productKey, keys) : undefined))
 			.orderBy(desc(wish.createdAt), desc(wish.id))
 	);
 	return rows.flatMap((w) => {
@@ -842,7 +843,7 @@ export async function wishesOfProducts(k: Kitchen, userId: string, keys: string[
 		return [
 			{
 				id: w.id,
-				key: w.productKey!,
+				key: w.productKey,
 				title: w.title,
 				person: person.name,
 				me: person.me,
@@ -1052,6 +1053,8 @@ export async function addDirectPurchase(
 		expected?: string | null;
 		origin?: string | null;
 		url?: string;
+		/** Its name in the wishes without a page: a book's ISBN («isbn:<13>»). */
+		productKey?: string | null;
 		on?: string;
 	}
 ) {
@@ -1066,7 +1069,7 @@ export async function addDirectPurchase(
 				familyId: k.familyId,
 				personId: Number(mine),
 				url: bought.url ? cleanLink(bought.url).url : '',
-				productKey: bought.url ? cleanLink(bought.url).key : null,
+				productKey: bought.url ? cleanLink(bought.url).key : (bought.productKey ?? null),
 				shop: bought.shop.replace(/\s+/g, ' ').trim().slice(0, 100),
 				title,
 				addedBy: userId,
@@ -1284,9 +1287,12 @@ export function productFromBrowser(get: (name: string) => string | null): Produc
 	const kept = cleanLink(link);
 	const price = priceFromText(get('precio'));
 	const shipping = shippingFromText(get('envio'));
+	// A book outside Amazon (whose ASIN already is its ISBN-10), by its ISBN (#756): found bought
+	// in any shop.
+	const isbn = knownShop(link) === 'Amazon' ? null : isbnOf(get('isbn'));
 	return {
 		url: kept.url,
-		productKey: kept.key,
+		productKey: isbn ? `isbn:${isbn}` : kept.key,
 		shop: shopOf(link),
 		title,
 		imageUrl: imageOf(get('foto'), link),
