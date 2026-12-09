@@ -66,6 +66,7 @@ function shown(e: SExpr): string {
 		case 'field':
 			return `\`${e.name}\``;
 		case 'list':
+		case 'index':
 			return '`[`';
 		case 'hash':
 			return '`{`';

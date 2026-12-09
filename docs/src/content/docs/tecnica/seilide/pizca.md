@@ -220,17 +220,23 @@ Pizca {
       | Compare
   Compare = Sum (compareOp Sum)?
   Sum = Product (sumOp Product)*
-  Product = Postfix (productOp Postfix)*
+  Product = Unary (productOp Unary)*
+  // `-n` (#744), as in `sort_by { |_, n| -n }`: read as `-1 * n`.
+  Unary = "-" ~digit Postfix  -- neg
+        | Postfix
 
-  // `.field`, `.method(…)`, `.method { |x| … }`; `do |x| … end` only after `each`.
+  // `.field`, `.method(…)`, `.method { |x| … }`; `do |x| … end` only after `each`; `x[…]`
+  // (#744): a hash's value by its key, a list's item by its place.
   Postfix = Primary PostOp*
   PostOp = "." each_ CallArgs? (BraceBlock | DoBlock)  -- each
          | "." name CallArgs? BraceBlock?               -- dot
          | "&." name CallArgs? BraceBlock?              -- safe
+         | "[" nl* Expr nl* "]"                         -- index
 
   BraceBlock = "{" BlockParam? Body "}"
   DoBlock = do_ BlockParam? Body end_
-  BlockParam = "|" ident "|"
+  // `|x|`, or `|k, v|` over a hash's pairs (#744).
+  BlockParam = "|" ident ("," ident)? "|"
 
   Primary = "(" Expr ")"  -- paren
           | List
@@ -252,7 +258,9 @@ Pizca {
   // Inside brackets, lines do not matter; a comma may close the list.
   CallArgs = "(" nl* ListOf<Arg, callSep> (nl* ",")? nl* ")"
   callSep = (nl | space)* ("," | &label) (nl | space)*
+  // `map(&:title)` (#744): Ruby's `{ |x| x.title }`.
   Arg = label nl* Expr  -- key
+      | "&" symbol      -- pass
       | Expr            -- value
 
   List = "[" nl* ListOf<Expr, listSep> (nl* ",")? nl* "]"
@@ -419,6 +427,17 @@ cuando, y es mejor leerlo que pedir otro intento:
   `detect` como `select` y `find`. En números, `abs`, `floor`, `ceil`, `clamp(a, b)`, `even?`,
   `odd?`, `zero?`, `positive?`, `negative?` y el resto `%` (con el signo del divisor, como Ruby).
   En textos, `split(",")` (sin nada, por espacios), `to_i` y `to_f` («12,5 €» da 12.5; sin número, 0) y `truncate(n)` de Rails (acaba en «…»).
+- (#744, solo órdenes) **hashes**, como los da Ruby: `tally` (cuántos de cada uno) y `group_by { … }`
+  (los de cada clave) dan un hash; `|k, v|` en sus bloques (`_` para el que no se usa); `keys`,
+  `values`, `h["Ana"]` (nil si no está), `key?`, `transform_values { … }`, `to_a`, y lo de las
+  listas sobre sus pares (`sort_by { |_, n| -n }`, `max_by`, `map`, `first(3)`…: una lista de
+  pares, que `to_h` vuelve a hacer hash; `select` y `reject` dan un hash). Un par tiene `first`,
+  `last`, `[0]` y `[1]`. Escritos en un texto, como respuesta o con `puts`, salen «Ana: 3, Luis:
+  1». Las claves son valores (texto, número, día, símbolo…), nunca registros; en la ejecución
+  un hash es un `Map` de JS, y `checkOrder` marca pares y listas de pares (`ty`: `pair`, `pairs`)
+  para escribirlos. Además `map(&:title)` es `map { |it| it.title }`, `x[i]` el elemento de una
+  lista (desde 0, `-1` el último), `-n` es `-1 * n` y `size` de un texto, sus letras. Sin hashes
+  escritos a mano (`=>`), `partition` ni `zip`.
 
 ## Los mensajes de error
 

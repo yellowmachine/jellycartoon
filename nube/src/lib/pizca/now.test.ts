@@ -1110,3 +1110,58 @@ test('the prompt’s medical example: an hour before only on those with a time, 
 	// The need, told to the AI with the effect.
 	expect(manifestSaid(SEILIDE_MANIFEST)).toContain('Needs with value: :hour_before');
 });
+
+test('hashes (#744): tally, group_by, |k, v|, x[k], &:field, written as «Ana: 3, Luis: 1»', async () => {
+	const answer = async (body: string) => (await runOrder(order(body), M, host().h)).value?.v;
+	const people = '["Ana", "Luis", "Ana", "Eva", "Ana", "Luis"]';
+	// `tally`: how many of each, in the order first seen; an answer written as said.
+	expect(await answer(`return ${people}.tally`)).toBe('Ana: 3, Luis: 2, Eva: 1');
+	expect(await answer(`puts "Citas: #{${people}.tally}"`)).toBe('Citas: Ana: 3, Luis: 2, Eva: 1');
+	// Its key and value, Ruby's way.
+	expect(
+		await answer(
+			`${people}.tally.sort_by { |_, n| -n }.first(2).map { |nombre, n| "#{nombre} (#{n})" }.join(", ")`
+		)
+	).toBe('Ana (3), Luis (2)');
+	expect(await answer(`return ${people}.tally.max_by { |_, n| n }.first`)).toBe('Ana');
+	expect(await answer(`return ${people}.tally.max_by { |_, n| n }[1]`)).toBe(3);
+	expect(await answer(`return ${people}.tally["Luis"]`)).toBe(2);
+	expect(await answer(`return ${people}.tally["Pepe"] || 0`)).toBe(0);
+	expect(await answer(`return ${people}.tally.keys.join(" y ")`)).toBe('Ana y Luis y Eva');
+	expect(await answer(`return ${people}.tally.values.sum`)).toBe(6);
+	expect(await answer(`return ${people}.tally.select { |_, n| n > 1 }`)).toBe('Ana: 3, Luis: 2');
+	expect(await answer(`return ${people}.tally.key?("Eva")`)).toBe(true);
+	expect(await answer(`return ${people}.tally.sort_by { |_, n| n }.to_h`)).toBe(
+		'Eva: 1, Luis: 2, Ana: 3'
+	);
+	expect(
+		await answer(`h = ${people}.tally\nh.each do |nombre, n|\n  puts "#{nombre}: #{n}"\nend`)
+	).toBe('Ana: 3\nLuis: 2\nEva: 1');
+	// `group_by`, with `&:field`; its groups counted or said.
+	expect(await answer('events(days: 7).group_by(&:time).transform_values(&:count)')).toBe(
+		'10:00: 5, : 1'
+	);
+	expect(
+		await answer(
+			'events(days: 7).group_by { |c| c.time.present? }.map { |con, cs| "#{con ? "con hora" : "sin hora"}: #{cs.count}" }.join(", ")'
+		)
+	).toBe('con hora: 5, sin hora: 1');
+	expect(await answer('events(days: 7).map(&:title).first(2).join(", ")')).toBe(
+		'Dentista, Pediatra de Luis'
+	);
+	expect(await answer('return events(days: 7).sum { |c| c.title.size } > 0')).toBe(true);
+	// A list's place.
+	expect(await answer('return "a,b,c".split(",")[1]')).toBe('b');
+	expect(await answer('return [1, 2, 3][-1]')).toBe(3);
+	expect(await answer('return [1, 2, 3][5] || 0')).toBe(0);
+	// What is not: said so.
+	expect(fails('return events(days: 7).tally')).toContain('`tally` counts values');
+	expect(fails('return events(days: 7).group_by { |c| c }')).toContain('groups by a value');
+	expect(fails('return events(days: 7).group_by(&:time)')).toContain('is an answer');
+	expect(fails('return [1, 2].map { |a, b| a }')).toContain('goes over a hash’s pairs');
+	expect(fails('return ["a"].tally[1]')).toContain('the key is');
+	expect(fails('return ["a"].tally.nope')).toContain('a hash has no `nope`');
+	expect(fails('return ["a"].tally.to_a.join(", ")')).toContain('`join` puts values together');
+	expect(fails('notify(&:title)')).toContain('goes alone, after a list’s method');
+	expect(fails('return ["a"].tally.max_by { |_, n| n }[2]')).toContain('a pair has `[0]`');
+});

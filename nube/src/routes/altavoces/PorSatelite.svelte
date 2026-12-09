@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import type { SnapcastState } from 'comun/music.ts';
 	import { HOUSE_STREAM, type SnapStatus, type SnapStream } from 'comun/snap-control.ts';
 	import { trackCover } from 'comun/music.ts';
@@ -101,39 +102,56 @@
 				<form method="POST" action="?/satelite" use:enhance={sending}>
 					<input type="hidden" name="kind" value="control" />
 					<input type="hidden" name="stream" value={s.id} />
-					<button name="command" value="pause" class={secondary} disabled={busy}>⏸ Pausa</button>
+					<button name="command" value="pause" class={secondary} disabled={busy}
+						><MediaIcon name="pause" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Pausa</button
+					>
 				</form>
 			{:else if s.can.play && s.playback !== 'playing'}
 				<form method="POST" action="?/satelite" use:enhance={sending}>
 					<input type="hidden" name="kind" value="control" />
 					<input type="hidden" name="stream" value={s.id} />
-					<button name="command" value="play" class={primary} disabled={busy}>▶ Seguir</button>
+					<button name="command" value="play" class={primary} disabled={busy}
+						><MediaIcon name="play" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Seguir</button
+					>
 				</form>
 			{/if}
 			{#if s.can.next}
 				<form method="POST" action="?/satelite" use:enhance={sending}>
 					<input type="hidden" name="kind" value="control" />
 					<input type="hidden" name="stream" value={s.id} />
-					<button name="command" value="next" class={secondary} disabled={busy}>⏭ Siguiente</button>
+					<button name="command" value="next" class={secondary} disabled={busy}
+						><MediaIcon
+							name="next"
+							class="mr-1.5 inline h-4 w-4 align-[-0.15em]"
+						/>Siguiente</button
+					>
 				</form>
 			{/if}
 			{#if s.can.stop}
 				<form method="POST" action="?/satelite" use:enhance={sending}>
 					<input type="hidden" name="kind" value="control" />
 					<input type="hidden" name="stream" value={s.id} />
-					<button name="command" value="stop" class={secondary} disabled={busy}>⏹ Parar</button>
+					<button name="command" value="stop" class={secondary} disabled={busy}
+						><MediaIcon name="stop" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Parar</button
+					>
 				</form>
 			{:else if h}
 				<!-- Its pipe lets nothing be asked of it: the house's player stops. -->
 				<form method="POST" action="?/control" use:enhance={sending}>
 					{#if h.paused}
-						<button name="what" value="resume" class={primary} disabled={busy}>▶ Seguir</button>
+						<button name="what" value="resume" class={primary} disabled={busy}
+							><MediaIcon name="play" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Seguir</button
+						>
 					{:else}
-						<button name="what" value="pause" class={secondary} disabled={busy}>⏸ Pausa</button>
+						<button name="what" value="pause" class={secondary} disabled={busy}
+							><MediaIcon name="pause" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Pausa</button
+						>
 					{/if}
 				</form>
 				<form method="POST" action="?/control" use:enhance={sending}>
-					<button name="what" value="stop" class={secondary} disabled={busy}>⏹ Parar</button>
+					<button name="what" value="stop" class={secondary} disabled={busy}
+						><MediaIcon name="stop" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Parar</button
+					>
 				</form>
 			{:else}
 				{#each groupsOf(s).filter((g) => !g.muted) as g (g.id)}
@@ -142,7 +160,8 @@
 						<input type="hidden" name="group" value={g.id} />
 						<input type="hidden" name="muted" value="1" />
 						<button class={secondary} disabled={busy}
-							>🔇 Silenciar {g.name || g.clients.map((c) => c.name).join(', ')}</button
+							><MediaIcon name="muted" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Silenciar {g.name ||
+								g.clients.map((c) => c.name).join(', ')}</button
 						>
 					</form>
 				{/each}
@@ -176,7 +195,10 @@
 							<input type="hidden" name="group" value={g.id} />
 							<input type="hidden" name="muted" value={g.muted ? '0' : '1'} />
 							<button class="{secondary} shrink-0" disabled={busy}
-								>{g.muted ? '🔈 Activar' : '🔇 Silenciar'}</button
+								><MediaIcon
+									name={g.muted ? 'volume' : 'muted'}
+									class="mr-1.5 inline h-4 w-4 align-[-0.15em]"
+								/>{g.muted ? 'Activar' : 'Silenciar'}</button
 							>
 						</form>
 					</li>

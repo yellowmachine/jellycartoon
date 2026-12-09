@@ -819,6 +819,53 @@ export async function giveWish(k: Kitchen, userId: string, kid: boolean, id: num
 	return Boolean(done);
 }
 
+/**
+ * The wishes of these products (`productKey`, «amazon:<ASIN>») that the one looking may buy, or that
+ * they bought (#756): what their orders may mark or bring up to date. Not for children.
+ */
+export async function wishesOfProducts(k: Kitchen, userId: string, keys: string[]) {
+	if (!keys.length) return [];
+	const { people } = await viewer(k, userId, false);
+	const rows = await k.run((tx) =>
+		tx
+			.select()
+			.from(wish)
+			.where(inArray(wish.productKey, keys))
+			.orderBy(desc(wish.createdAt), desc(wish.id))
+	);
+	return rows.flatMap((w) => {
+		const person = people.find((p) => p.id === String(w.personId));
+		if (!person) return [];
+		const buys = mayBuy(w, userId, false, person);
+		const mine = Boolean(w.boughtOn) && w.boughtBy === userId;
+		if (!buys && !mine) return [];
+		return [
+			{
+				id: w.id,
+				key: w.productKey!,
+				title: w.title,
+				person: person.name,
+				me: person.me,
+				priceCents: w.priceCents,
+				currency: w.currency,
+				shippingCents: w.shippingCents,
+				extraCents: w.extraCents,
+				/** Another adult's: its name is not said in Dinero, which they see. */
+				secret: !person.me && !person.kid,
+				bought:
+					mine && !buys
+						? {
+								on: w.boughtOn!,
+								tracking: w.trackingUrl,
+								expected: w.expectedOn,
+								received: w.receivedOn
+							}
+						: null
+			}
+		];
+	});
+}
+
 /** What «Comprado» needs of a wish; null if it is not there or not theirs to buy. */
 export async function buyableWish(k: Kitchen, userId: string, kid: boolean, id: number) {
 	const { people } = await viewer(k, userId, kid);
@@ -991,7 +1038,9 @@ export async function untrackedBought(k: Kitchen, userId: string, shown = UNTRAC
 
 /**
  * «Otra compra»: an order that was never a wish, into their own list as bought today by them, with
- * its tracking, only to follow it. Null if they have no list (no person in the family).
+ * its tracking, only to follow it. Null if they have no list (no person in the family). From an
+ * Amazon order (#756): its product's page, so it is found again the next time, and the day it was
+ * bought.
  */
 export async function addDirectPurchase(
 	k: Kitchen,
@@ -999,9 +1048,11 @@ export async function addDirectPurchase(
 	bought: {
 		title: string;
 		shop: string;
-		tracking: string;
+		tracking: string | null;
 		expected?: string | null;
 		origin?: string | null;
+		url?: string;
+		on?: string;
 	}
 ) {
 	const mine = await personOf(k, userId);
@@ -1014,11 +1065,12 @@ export async function addDirectPurchase(
 			.values({
 				familyId: k.familyId,
 				personId: Number(mine),
-				url: '',
+				url: bought.url ? cleanLink(bought.url).url : '',
+				productKey: bought.url ? cleanLink(bought.url).key : null,
 				shop: bought.shop.replace(/\s+/g, ' ').trim().slice(0, 100),
 				title,
 				addedBy: userId,
-				boughtOn: today(),
+				boughtOn: bought.on ?? today(),
 				boughtBy: userId,
 				trackingUrl: bought.tracking,
 				expectedOn: bought.expected ?? null,

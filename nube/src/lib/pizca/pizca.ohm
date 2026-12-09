@@ -109,17 +109,23 @@ Pizca {
       | Compare
   Compare = Sum (compareOp Sum)?
   Sum = Product (sumOp Product)*
-  Product = Postfix (productOp Postfix)*
+  Product = Unary (productOp Unary)*
+  // `-n` (#744), as in `sort_by { |_, n| -n }`: read as `-1 * n`.
+  Unary = "-" ~digit Postfix  -- neg
+        | Postfix
 
-  // `.field`, `.method(…)`, `.method { |x| … }`; `do |x| … end` only after `each`.
+  // `.field`, `.method(…)`, `.method { |x| … }`; `do |x| … end` only after `each`; `x[…]`
+  // (#744): a hash's value by its key, a list's item by its place.
   Postfix = Primary PostOp*
   PostOp = "." each_ CallArgs? (BraceBlock | DoBlock)  -- each
          | "." name CallArgs? BraceBlock?               -- dot
          | "&." name CallArgs? BraceBlock?              -- safe
+         | "[" nl* Expr nl* "]"                         -- index
 
   BraceBlock = "{" BlockParam? Body "}"
   DoBlock = do_ BlockParam? Body end_
-  BlockParam = "|" ident "|"
+  // `|x|`, or `|k, v|` over a hash's pairs (#744).
+  BlockParam = "|" ident ("," ident)? "|"
 
   Primary = "(" Expr ")"  -- paren
           | List
@@ -141,7 +147,9 @@ Pizca {
   // Inside brackets, lines do not matter; a comma may close the list.
   CallArgs = "(" nl* ListOf<Arg, callSep> (nl* ",")? nl* ")"
   callSep = (nl | space)* ("," | &label) (nl | space)*
+  // `map(&:title)` (#744): Ruby's `{ |x| x.title }`.
   Arg = label nl* Expr  -- key
+      | "&" symbol      -- pass
       | Expr            -- value
 
   List = "[" nl* ListOf<Expr, listSep> (nl* ",")? nl* "]"

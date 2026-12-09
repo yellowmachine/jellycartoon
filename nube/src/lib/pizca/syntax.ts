@@ -16,11 +16,15 @@ export type BinOp =
 export interface SArg {
 	key: string | null;
 	value: SExpr;
+	/** `&:title` (#744): Ruby's block of that field; `value` is the symbol. */
+	pass?: true;
 	at: number;
 }
 
 export interface SBlock {
 	param: string | null;
+	/** `|k, v|` (#744): a hash's pair, its two parts. */
+	param2: string | null;
 	body: SStmt[];
 	at: number;
 }
@@ -48,6 +52,8 @@ export type SExpr =
 			safe?: true;
 			at: number;
 	  }
+	/** `x[k]` (#744): a hash's value by its key, a list's item by its place; `at`, the `[`. */
+	| { k: 'index'; of: SExpr; key: SExpr; at: number }
 	/** `bare`: without brackets, to the end of the line (`notify "x"`, `music_home`). */
 	| { k: 'call'; name: string; args: SArg[]; bare: boolean; at: number }
 	/** `at`: the operator. */
@@ -358,6 +364,10 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 	Product(first, ops, rest) {
 		return chain(first, ops, rest, (o) => o as BinOp);
 	},
+	Unary_neg(minus, e) {
+		const one: SExpr = { k: 'lit', v: -1, at: at(minus) };
+		return { k: 'bin', op: '*', a: one, b: e.syn(), at: at(minus) };
+	},
 	Postfix(primary, ops) {
 		let e = primary.syn() as SExpr;
 		for (const op of ops.children) e = (op.syn() as (of: SExpr) => SExpr)(e);
@@ -368,8 +378,7 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 			k: 'method',
 			of,
 			name: 'each',
-			args: opt(args)?.syn() ?? null,
-			block: block.syn(),
+			...passed(opt(args)?.syn() as SArg[] | undefined, block.syn() as SBlock),
 			at: at(each)
 		});
 	},
@@ -382,8 +391,7 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 						k: 'method',
 						of,
 						name: name.sourceString,
-						args: a ? a.syn() : null,
-						...(b ? { block: b.syn() } : {}),
+						...passed(a?.syn() as SArg[] | undefined, b?.syn() as SBlock | undefined),
 						at: at(name)
 					}
 				: { k: 'field', of, name: name.sourceString, at: at(name) };
@@ -397,21 +405,25 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 						k: 'method',
 						of,
 						name: name.sourceString,
-						args: a ? a.syn() : null,
-						...(b ? { block: b.syn() } : {}),
+						...passed(a?.syn() as SArg[] | undefined, b?.syn() as SBlock | undefined),
 						safe: true,
 						at: at(name)
 					}
 				: { k: 'field', of, name: name.sourceString, safe: true, at: at(name) };
 	},
+	PostOp_index(open, _a, key, _b, _close) {
+		return (of: SExpr): SExpr => ({ k: 'index', of, key: key.syn() as SExpr, at: at(open) });
+	},
 	BraceBlock(_o, param, body, _c) {
-		return { param: opt(param)?.syn() ?? null, body: body.syn(), at: at(this) } satisfies SBlock;
+		const [p, p2] = (opt(param)?.syn() as [string, string | null] | undefined) ?? [null, null];
+		return { param: p, param2: p2, body: body.syn(), at: at(this) } satisfies SBlock;
 	},
 	DoBlock(_do, param, body, _end) {
-		return { param: opt(param)?.syn() ?? null, body: body.syn(), at: at(this) } satisfies SBlock;
+		const [p, p2] = (opt(param)?.syn() as [string, string | null] | undefined) ?? [null, null];
+		return { param: p, param2: p2, body: body.syn(), at: at(this) } satisfies SBlock;
 	},
-	BlockParam(_a, name, _b) {
-		return name.sourceString;
+	BlockParam(_a, name, _comma, second, _b) {
+		return [name.sourceString, opt(second)?.sourceString ?? null];
 	},
 	Primary_paren(_o, e, _c) {
 		return e.syn();
@@ -424,6 +436,9 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 	},
 	Arg_key(label, _nl, value) {
 		return { key: label.syn(), value: value.syn(), at: at(label) } satisfies SArg;
+	},
+	Arg_pass(_amp, sym) {
+		return { key: null, value: sym.syn(), pass: true, at: at(this) } satisfies SArg;
 	},
 	Arg_value(value) {
 		return { key: null, value: value.syn(), at: at(this) } satisfies SArg;
@@ -477,6 +492,31 @@ const semantics = grammar.createSemantics().addOperation<unknown>('syn', {
 		return { k: 'var', name: 'Time.now', at: at(this) };
 	}
 });
+
+/**
+ * A method's arguments and block: `map(&:title)` alone (#744) is Ruby's `map { |it| it.title }`,
+ * its block; anywhere else the `&:` stays on its argument, for the check to say so.
+ */
+function passed(
+	args: SArg[] | undefined,
+	block: SBlock | undefined
+): { args: SArg[] | null; block?: SBlock } {
+	const only = args?.length === 1 && !block ? args[0]! : null;
+	if (only?.pass && only.value.k === 'lit') {
+		const it: SExpr = { k: 'var', name: 'it', at: only.at };
+		const field: SExpr = { k: 'field', of: it, name: String(only.value.v), at: only.value.at };
+		return {
+			args: null,
+			block: {
+				param: null,
+				param2: null,
+				body: [{ k: 'expr' as const, e: field, at: only.at }],
+				at: only.at
+			}
+		};
+	}
+	return { args: args ?? null, ...(block ? { block } : {}) };
+}
 
 /** `a op b op c`, from the left; `at`, each operator. */
 function chain(first: Node, ops: Node, rest: Node, op: (o: string) => BinOp): SExpr {
