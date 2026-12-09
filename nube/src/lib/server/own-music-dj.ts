@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { writeWav } from 'comun/wav.ts';
 import { playlistBatch, type DjOptions, type DjVoice, type MusicTrack } from 'comun/music.ts';
+import { djAnecdote } from 'comun/wikidata/music-facts.ts';
 import { asTrack } from '#lib/own-music.ts';
 import type { Kitchen } from './fridge.ts';
 import { openRouterKey } from './family-settings.ts';
@@ -75,8 +76,12 @@ async function words(
 	const facts = [
 		...(playlist ? [`Suena la lista «${playlist}», de la familia.`] : []),
 		`Han sonado: ${played.map(describe).join('; ')}.`,
-		next ? `Ahora suena: ${describe(next)}.` : 'No se sabe qué suena después.'
-	].join('\n');
+		next ? `Ahora suena: ${describe(next)}.` : 'No se sabe qué suena después.',
+		// Now and then, something of the song or its band, from Wikipedia (#749).
+		await djAnecdote(played, next, lang)
+	]
+		.filter(Boolean)
+		.join('\n');
 	try {
 		const { texto } = await completeJson<{ texto: string }>({
 			apiKey,
@@ -85,7 +90,7 @@ async function words(
 				'Eres el locutor de una emisora de radio musical que suena en una casa.',
 				'Entre canción y canción dices en voz alta, en una a tres frases (unos 15 segundos),',
 				'qué ha sonado y qué viene ahora, con naturalidad y simpatía, como en la radio.',
-				'Usa SOLO los datos que te dan: no inventes años, historias, géneros ni nada que no esté.',
+				'Usa SOLO los datos que te dan: no inventes años, historias, géneros ni nada que no esté (a veces te dan un texto de Wikipedia: de ahí sí puedes contar algo).',
 				'Si te dicen qué lista suena, puedes nombrarla alguna vez, sin repetirla siempre.',
 				'Sin emojis ni acotaciones: es texto para leer en voz alta.',
 				english

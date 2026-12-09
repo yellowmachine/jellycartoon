@@ -27,6 +27,24 @@ async function getJson(url: string, params: Record<string, string>) {
 const wikidata = (params: Record<string, string>) =>
 	getJson('https://www.wikidata.org/w/api.php', { format: 'json', ...params });
 
+/**
+ * Items whose label or alias is `query`, as Wikidata's own search box finds them, best first: their
+ * id, the label or alias that matched and their description, in `lang` if there is one.
+ */
+export async function searchItems(query: string, lang: 'es' | 'en', limit = 7) {
+	const body = await wikidata({
+		action: 'wbsearchentities',
+		search: query,
+		language: lang,
+		uselang: lang,
+		type: 'item',
+		limit: String(limit)
+	});
+	return (
+		(body.search ?? []) as { id: string; description?: string; match?: { text?: string } }[]
+	).map((r) => ({ id: r.id, matched: r.match?.text ?? '', description: r.description ?? '' }));
+}
+
 /** Ids of films whose label or aliases match `query`, best first. */
 export async function searchFilms(query: string, limit = 8): Promise<string[]> {
 	const body = await wikidata({
@@ -54,7 +72,7 @@ export interface Entity {
 	sitelinks?: Record<string, { title: string }>;
 }
 
-async function getEntities(ids: string[], props: string): Promise<Entity[]> {
+export async function getEntities(ids: string[], props: string): Promise<Entity[]> {
 	const entities: Entity[] = [];
 	// The API takes up to 50 ids per request.
 	for (let i = 0; i < ids.length; i += 50) {
@@ -81,7 +99,7 @@ function values(entity: Entity, property: string) {
 		.map((s) => s.mainsnak.datavalue!.value);
 }
 
-const itemIds = (entity: Entity, property: string) =>
+export const itemIds = (entity: Entity, property: string) =>
 	values(entity, property).map((v) => (v as { id: string }).id);
 
 /** Earliest publication year: the premiere, not later re-releases. */
@@ -325,7 +343,7 @@ export async function filmDetails(id: string): Promise<FilmDetails> {
 	};
 }
 
-async function wikipediaSummary(lang: string, title: string) {
+export async function wikipediaSummary(lang: string, title: string) {
 	const res = await fetch(
 		`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replaceAll(' ', '_'))}`,
 		{ headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(20_000) }
