@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import { invalidate } from '$app/navigation';
 	import { trackCover } from 'comun/music.ts';
 	import { primary, secondary, section } from '#lib/styles.ts';
@@ -106,19 +107,24 @@
 			>
 				{#if snap.paused}
 					<button name="what" value="resume" class={primary} disabled={Boolean(busy)}
-						>▶ Seguir</button
+						><MediaIcon name="play" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Seguir</button
 					>
 				{:else}
 					<button name="what" value="pause" class={secondary} disabled={Boolean(busy)}
-						>⏸ Pausa</button
+						><MediaIcon name="pause" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Pausa</button
 					>
 				{/if}
 				{#if snap.track && snap.playlistPos !== null && snap.playlistCount !== null && snap.playlistPos < snap.playlistCount}
 					<button name="what" value="next" class={secondary} disabled={Boolean(busy)}
-						>⏭ Siguiente</button
+						><MediaIcon
+							name="next"
+							class="mr-1.5 inline h-4 w-4 align-[-0.15em]"
+						/>Siguiente</button
 					>
 				{/if}
-				<button name="what" value="stop" class={secondary} disabled={Boolean(busy)}>⏹ Parar</button>
+				<button name="what" value="stop" class={secondary} disabled={Boolean(busy)}
+					><MediaIcon name="stop" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Parar</button
+				>
 			</form>
 			{#if form?.problem}<p class="text-sm text-red-400">{form.problem}</p>{/if}
 		</section>
