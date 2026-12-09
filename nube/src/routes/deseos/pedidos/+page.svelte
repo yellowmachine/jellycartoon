@@ -6,7 +6,7 @@
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { EXPENSE_CATEGORIES, euros, monthOf } from 'comun/expenses.ts';
 	import { sameText, type LooksSame } from 'comun/page-notices.ts';
-	import { choiceOf, type Proposal, type ProposedOrder } from '#lib/amazon-orders.ts';
+	import { choiceOf, type Proposal, type ProposedOrder } from '#lib/shop-orders.ts';
 	import { field, primary, secondary, section, select } from '#lib/styles.ts';
 	import { amountField, togetherTotal } from '#lib/wishes.ts';
 	import type { PageProps } from './$types';
@@ -24,7 +24,7 @@
 	let problem = $state<string | null>(null);
 	let saving = $state(false);
 	let repeated = $state<LooksSame | null>(null);
-	/** Each choice (lib/amazon-orders.ts choiceOf), on or off. */
+	/** Each choice (lib/shop-orders.ts choiceOf), on or off. */
 	let chosen = $state<Record<string, boolean>>({});
 	let toDinero = $state(true);
 	let category = $state('Otros');
@@ -78,11 +78,25 @@
 		return c !== null && Boolean(chosen[c]);
 	};
 
-	/** The wishes of an order chosen to be bought. */
+	/** The wishes of an order chosen to be bought; with its price on the page, if it says it. */
 	const buysOf = (o: ProposedOrder) =>
 		o.shipments.flatMap((s) =>
 			s.products.flatMap((p) =>
-				p.proposals.flatMap((x) => (x.kind === 'comprar' && isOn(x) ? [x.wish] : []))
+				p.proposals.flatMap((x) =>
+					x.kind === 'comprar' && isOn(x)
+						? [
+								p.priceCents !== null
+									? {
+											...x.wish,
+											priceCents: p.priceCents,
+											currency: 'EUR',
+											shippingCents: null,
+											extraCents: null
+										}
+									: x.wish
+							]
+						: []
+				)
 			)
 		);
 	/** All its products are wishes being bought: what was paid is its total; else their prices. */
@@ -111,14 +125,16 @@
 		orders !== null && !proposals(orders).some((p) => p.kind !== 'otra')
 	);
 	const changed = () => (repeated = null);
+	/** «Amazon», «IberLibro»: the shops of the orders. */
+	const shops = $derived(orders ? [...new Set(orders.map((o) => o.shop))].join(' y ') : '');
 </script>
 
 <svelte:head>
-	<title>Pedidos de Amazon · Deseos · Seilide</title>
+	<title>Pedidos · Deseos · Seilide</title>
 </svelte:head>
 
 <h1 class="mb-1 flex items-center gap-2 text-2xl font-bold">
-	<SectionIcon name="deseos" class="h-7 w-7" />Pedidos de Amazon
+	<SectionIcon name="deseos" class="h-7 w-7" />Pedidos{shops ? ` de ${shops}` : ''}
 </h1>
 <p class="mb-4 text-sm text-zinc-400">
 	Lo que tus pedidos cambiarían en Deseos. Nada se guarda hasta que pulses «Guardar».
@@ -131,8 +147,10 @@
 {:else if !orders}
 	<section class={section}>
 		<p class="text-sm text-zinc-300">
-			Abre <strong>Mis pedidos</strong> en Amazon y pulsa el marcador «📥 A Seilide»: Seilide busca sus
-			productos en la lista de deseos para marcarlos como comprados, con su entrega y su seguimiento.
+			Abre la página de tus pedidos en la tienda (en Amazon o IberLibro, «Mis pedidos») y pulsa el
+			marcador «📥 A Seilide»: Seilide busca sus productos en la lista de deseos para marcarlos como
+			comprados, con su entrega y su seguimiento. En otras tiendas, la IA lee la página si se lo
+			pides.
 		</p>
 		<a
 			href="/ajustes?seccion=aparato#marcador"
@@ -141,7 +159,7 @@
 	</section>
 {:else if !orders.length}
 	<p class="text-zinc-400">
-		No se ha encontrado ningún pedido en esa página. ¿Era «Mis pedidos», con los pedidos ya
+		No se ha encontrado ningún pedido en esa página. ¿Era la de tus pedidos, con los pedidos ya
 		cargados?
 	</p>
 {:else}
@@ -182,9 +200,11 @@
 							{#if s.note}<span class="font-normal text-zinc-400"> · {s.note}</span>{/if}
 						</p>
 						<ul class="mt-1 space-y-2">
-							{#each s.products as p (p.asin)}
+							{#each s.products as p, pi (pi)}
 								<li class="text-sm">
-									<p class="truncate text-zinc-400" title={p.title}>{p.title}</p>
+									<p class="truncate text-zinc-400" title={p.title}>
+										{p.title}{p.priceCents !== null ? ` · ${euros(p.priceCents)}` : ''}
+									</p>
 									{#each p.proposals as x, xi (xi)}
 										{@const c = choiceOf(x)}
 										{#if x.kind === 'al-dia'}
@@ -203,9 +223,9 @@
 												/>
 												<span>
 													{#if x.kind === 'comprar'}
-														Marcar como comprado «{x.wish.title}», de {whose(x.wish)}{deliveryText(
-															s.delivery
-														)
+														{x.guess ? '¿Es este? ' : ''}Marcar como comprado «{x.wish.title}», de {whose(
+															x.wish
+														)}{deliveryText(s.delivery)
 															? `; ${deliveryText(s.delivery)}`
 															: ''}{s.tracking ? ', con su seguimiento' : ''}.
 													{:else if x.kind === 'actualizar'}

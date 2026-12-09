@@ -899,10 +899,14 @@ describe('the computer’s bookmark', () => {
 		const source = await Bun.file(`${import.meta.dir}/../wishes.ts`).text();
 		const code = source
 			.split('\n')
-			.filter((l) => /^(const (PAGE_TEXT|NEAR_PRICE|SHIPPING|ORDERS) = |\tconst code = )/.test(l))
+			.filter((l) =>
+				/^(const (PAGE_TEXT|NEAR_PRICE|SHIPPING|ORDERS|BOOK_ORDERS|ISBN) = |\tconst code = )/.test(
+					l
+				)
+			)
 			.join('\n');
 		const hash = new Bun.CryptoHasher('sha256').update(code).digest('hex').slice(0, 12);
-		expect({ version: BOOKMARK_VERSION, hash }).toEqual({ version: 6, hash: '1cff2ba2cd04' });
+		expect({ version: BOOKMARK_VERSION, hash }).toEqual({ version: 7, hash: 'ac7ee684498e' });
 	});
 
 	test('run on an Amazon page, it opens Seilide with its name, price and picture', () => {
@@ -1389,7 +1393,7 @@ test('a Steam wish says its game’s number to the AI: which one, when two share
 });
 
 describe('Amazon’s orders into the wishes (#756)', async () => {
-	const { proposeOrders } = await import('./amazon-orders.ts');
+	const { proposeOrders } = await import('./shop-orders.ts');
 	const asin = (n: number) => `B0ORDER${String(n).padStart(3, '0')}`;
 	const order = (
 		products: string[],
@@ -1400,13 +1404,20 @@ describe('Amazon’s orders into the wishes (#756)', async () => {
 		number: '404-1111111-2222222',
 		day,
 		totalCents: 2500,
+		shop: 'Amazon',
+		host: 'www.amazon.es',
 		shipments: [
 			{
 				said: '',
 				note: '',
 				delivery,
 				tracking,
-				products: products.map((a) => ({ asin: a, title: `Producto ${a}` }))
+				products: products.map((a) => ({
+					asin: a,
+					title: `Producto ${a}`,
+					keys: [`amazon:${a}`],
+					priceCents: null
+				}))
 			}
 		]
 	});
@@ -1453,7 +1464,7 @@ describe('Amazon’s orders into the wishes (#756)', async () => {
 			order([asin(4)], coming)
 		]);
 		expect(second!.shipments[0]!.products[0]!.proposals).toEqual([
-			{ kind: 'otra', key: '404-1111111-2222222:' + asin(4) }
+			{ kind: 'otra', key: '404-1111111-2222222:0:0' }
 		]);
 	});
 
@@ -1492,5 +1503,73 @@ describe('Amazon’s orders into the wishes (#756)', async () => {
 		expect(
 			await kinds(ana, 'ana', order([asin(6)], { expected: null, received: '2026-12-08' }))
 		).toEqual([['actualizar Cuerda']]);
+	});
+
+	const bookOrder = (title: string, isbn: string | null) => ({
+		number: '779651680',
+		day: '2026-12-05',
+		totalCents: 523,
+		shop: 'IberLibro',
+		host: 'www.iberlibro.com',
+		shipments: [
+			{
+				said: 'Enviado',
+				note: '',
+				delivery: coming,
+				tracking: null,
+				products: [
+					{
+						title,
+						keys: isbn ? [`isbn:${isbn}`] : [],
+						priceCents: 523,
+						asin: null
+					}
+				]
+			}
+		]
+	});
+
+	test('a book wished in Amazon is found bought in IberLibro by its ISBN', async () => {
+		// Amazon's ASIN for this book is its ISBN-10.
+		await addWish(ana, 'ana', false, people.Ana!, product('Mentes', 'amazon:0140228675'), null);
+		const order = bookOrder('Minds, Brains and Science', '9780140228670');
+		order.shipments[0]!.products[0]!.keys.push('amazon:0140228675');
+		expect(await kinds(ana, 'ana', order as never)).toEqual([['comprar Mentes']]);
+	});
+
+	test('the bookmark keeps a book outside Amazon by its ISBN', () => {
+		const sent: Record<string, string> = {
+			url: 'https://www.iberlibro.com/servlet/BookDetailsPL?bi=123',
+			titulo: 'Minds, Brains and Science',
+			isbn: '0-14-022867-5'
+		};
+		expect(productFromBrowser((n) => sent[n] ?? null)?.productKey).toBe('isbn:9780140228670');
+		// On Amazon, its ASIN as always.
+		sent.url = 'https://www.amazon.es/dp/0140228675';
+		expect(productFromBrowser((n) => sent[n] ?? null)?.productKey).toBe('amazon:0140228675');
+	});
+
+	test('with no name of its own, wishes whose name looks like it are offered, none chosen', async () => {
+		await addWish(
+			ana,
+			'ana',
+			false,
+			people.Ana!,
+			product('Minds, Brains and Science - Searle'),
+			null
+		);
+		await addWish(ana, 'ana', false, people.Ana!, product('Una taza'), null);
+		const [o] = await proposeOrders(ana, 'ana', [
+			bookOrder('Minds, Brains and Science (Pelican)', null) as never
+		]);
+		expect(o!.shipments[0]!.products[0]!.proposals).toMatchObject([
+			{
+				kind: 'comprar',
+				chosen: false,
+				guess: true,
+				wish: { title: 'Minds, Brains and Science - Searle' }
+			},
+			{ kind: 'otra' }
+		]);
 	});
 });

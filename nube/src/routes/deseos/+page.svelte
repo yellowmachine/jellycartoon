@@ -774,7 +774,8 @@
 		En el ordenador, el marcador
 		<a href="/ajustes?seccion=aparato#marcador" class="text-amber-400 hover:underline"
 			>«📥 A Seilide»</a
-		> trae aquí el producto de cualquier tienda, con su precio. Pulsado en «Mis pedidos» de Amazon, marca
-		como comprado lo que estaba en la lista, con su entrega y su seguimiento.
+		> trae aquí el producto de cualquier tienda, con su precio. Pulsado en «Mis pedidos» de Amazon o IberLibro
+		(en otras tiendas, con la IA), marca como comprado lo que estaba en la lista, con su entrega y su
+		seguimiento.
 	</p>
 {/if}

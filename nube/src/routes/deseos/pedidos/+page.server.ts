@@ -1,8 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { isCategory, MAX_CENTS, parseEuros, type ExpenseInput } from 'comun/expenses.ts';
-import { choiceOf, readOrders, readSent, type ProposedWish } from '#lib/amazon-orders.ts';
-import { proposeOrders } from '#lib/server/amazon-orders.ts';
+import { choiceOf, readOrders, readSent, type ProposedWish } from '#lib/shop-orders.ts';
+import { proposeOrders } from '#lib/server/shop-orders.ts';
 import { lookingSame } from '#lib/server/expenses/duplicates.ts';
 import { addExpense } from '#lib/server/expenses/expenses.ts';
 import { kitchenOf, today } from '#lib/server/fridge.ts';
@@ -31,7 +31,7 @@ async function proposalOf(userId: string, form: FormData) {
 	const sent = readSent(String(form.get('pedidos') ?? ''));
 	if (!sent) return null;
 	const k = await kitchenOf(userId);
-	return { k, host: sent.host, orders: await proposeOrders(k, userId, readOrders(sent, today())) };
+	return { k, orders: await proposeOrders(k, userId, readOrders(sent, today())) };
 }
 
 const shortDay = (day: string) =>
@@ -63,7 +63,7 @@ export const actions: Actions = {
 		const read = await proposalOf(userId, form);
 		if (!read)
 			return fail(400, { message: 'No han llegado los pedidos: vuelve a pulsar el marcador' });
-		const { k, host, orders } = read;
+		const { k, orders } = read;
 		const chosen = new Set(form.getAll('elegido').map(String));
 		const toDinero = form.get('dinero') === '1';
 		const category = form.get('categoria');
@@ -79,14 +79,35 @@ export const actions: Actions = {
 							return c !== null && chosen.has(c);
 						})
 						.map((x) => ({ x, s, p }))
+						// Marked as one of the wishes: not also followed as another purchase.
+						.filter(
+							({ x }, _, all) => x.kind !== 'otra' || !all.some((y) => y.x.kind === 'comprar')
+						)
 				)
 			);
-			const buys = items.flatMap(({ x, s }) => (x.kind === 'comprar' ? [{ wish: x.wish, s }] : []));
+			const buys = items.flatMap(({ x, p }) =>
+				x.kind === 'comprar'
+					? [
+							{
+								...x.wish,
+								// Its price on the page, when the shop says it (IberLibro): what was paid.
+								...(p.priceCents !== null
+									? {
+											priceCents: p.priceCents,
+											currency: 'EUR',
+											shippingCents: null,
+											extraCents: null
+										}
+									: {})
+							}
+						]
+					: []
+			);
 			return { o, items, buys };
 		});
 		const seen = new Set<number>();
 		for (const { buys } of work)
-			for (const { wish } of buys) {
+			for (const wish of buys) {
 				if (seen.has(wish.id)) return fail(400, { message: `«${wish.title}» está dos veces` });
 				seen.add(wish.id);
 			}
@@ -99,12 +120,12 @@ export const actions: Actions = {
 					return fail(400, {
 						message: `Falta lo pagado en el pedido del ${shortDay(o.day!)}, en euros: 12,30`
 					});
-				const wishes: ProposedWish[] = buys.map((b) => b.wish);
+				const wishes: ProposedWish[] = buys;
 				expenses.push({
 					at,
 					input: {
 						date: o.day!,
-						store: 'Amazon',
+						store: o.shop,
 						category,
 						total,
 						// With another adult's gift among them: without names, as they see Dinero too.
@@ -166,10 +187,13 @@ export const actions: Actions = {
 				} else if (x.kind === 'otra') {
 					const made = await addDirectPurchase(k, userId, {
 						title: p.title,
-						shop: 'Amazon',
+						shop: o.shop,
 						tracking: s.tracking,
 						expected: coming,
-						url: `https://${host}/dp/${p.asin}`,
+						// Its page on Amazon; a book elsewhere, by its ISBN: found again the next time.
+						...(o.shop === 'Amazon' && p.asin
+							? { url: `https://${o.host}/dp/${p.asin}` }
+							: { productKey: p.keys[0] ?? null }),
 						on: o.day!
 					});
 					if (!made) return fail(403, { message: 'No tienes lista de deseos en la familia' });
