@@ -99,6 +99,24 @@ test('their kept «Casa» and kept places by name, not searched', async () => {
 	expect(searched).toEqual([]);
 });
 
+test('a kept place said their way, with its town; «Casa del pueblo» is not where it sets off', async () => {
+	kept = [
+		{ id: 1, name: 'Casa del pueblo', at: [-2.06, 37.66], address: null },
+		{ id: 2, name: 'Casa de mis tíos', at: [-0.48, 38.35], address: 'Alicante' }
+	];
+	home = { name: 'Murcia', lat: 37.98, lon: -1.13 };
+	searched.length = 0;
+	const { card } = await proposeTrip(k, {
+		name: 'A ver a los tíos',
+		to: 'la casa de mis tíos en Alicante',
+		day: wednesday,
+		time: '10:00'
+	});
+	expect(card?.to.name).toBe('Casa de mis tíos');
+	expect(card?.from).toMatchObject({ name: 'Casa', address: 'Murcia' });
+	expect(searched).toEqual([]);
+});
+
 test('without a day, a time, a place found or a home: asked, no card', async () => {
 	const base = { name: 'ITV', to: 'ITV Vélez-Rubio', day: wednesday, time: '09:00' };
 	expect((await proposeTrip(k, { ...base, time: 'a las 9' })).card).toBeUndefined();

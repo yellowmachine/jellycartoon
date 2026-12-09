@@ -7,11 +7,11 @@ let home: Place | null = null;
 const searched: string[] = [];
 mock.module('#lib/server/family-settings.ts', () => ({ familyPlace: async () => home }));
 mock.module('#lib/server/places.ts', () => ({
-	findPlacesFor: async (_k: Kitchen, name: string) => (
+	findWeatherPlace: async (_k: Kitchen, name: string) => (
 		searched.push(name),
 		name === 'Alicante'
-			? [{ name: 'Alicante', region: 'Valencia', country: 'España', lat: 38.35, lon: -0.48 }]
-			: []
+			? { name: 'Alicante', region: 'Valencia', country: 'España', lat: 38.35, lon: -0.48 }
+			: null
 	)
 }));
 mock.module('comun/agenda.ts', () => ({ localDay: () => '2026-11-15' }));

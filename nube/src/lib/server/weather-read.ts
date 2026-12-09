@@ -2,7 +2,7 @@ import { localDay } from 'comun/agenda.ts';
 import { placeName, readWeather, type DayReading, type Place } from 'comun/weather.ts';
 import { familyPlace } from './family-settings.ts';
 import type { Kitchen } from './fridge.ts';
-import { findPlacesFor } from './places.ts';
+import { findWeatherPlace } from './places.ts';
 
 /**
  * Preguntar's «read_weather»: the weather of some days at home (or somewhere named), from
@@ -63,7 +63,7 @@ export async function weatherOf(
 	const asked = typeof args.place === 'string' ? args.place.trim().slice(0, 100) : '';
 	let place: Place | null;
 	if (asked) {
-		place = (await findPlacesFor(k, asked, 1).catch(() => []))[0] ?? null;
+		place = await findWeatherPlace(k, asked);
 		if (!place) return { problem: `No encuentro ningún sitio llamado «${asked}».` };
 	} else {
 		place = await familyPlace(k);

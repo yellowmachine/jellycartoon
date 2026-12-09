@@ -14,6 +14,13 @@ test('by its name, accents, case and what is said before it aside', () => {
 	expect(findByName(kept, 'luz del tajo')?.name).toBe('Centro comercial Luz del Tajo');
 });
 
+test('with the town said after it, also without it', () => {
+	const family = [{ name: 'Casa de mis tíos' }, { name: 'Casa en la playa' }];
+	expect(findByName(family, 'la casa de mis tíos en Alicante')?.name).toBe('Casa de mis tíos');
+	expect(findByName(family, 'casa en la playa')?.name).toBe('Casa en la playa');
+	expect(findByName(family, 'el puerto en Alicante')).toBeNull();
+});
+
 test('none, or more than one with those words: null, for the search to look', () => {
 	expect(findByName(kept, 'Calle Mayor 5, Madrid')).toBeNull();
 	expect(findByName(kept, '')).toBeNull();

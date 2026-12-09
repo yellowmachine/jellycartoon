@@ -125,7 +125,8 @@ export const READ_TOOLS: Tool[] = [
 		{
 			place: {
 				type: 'string',
-				description: 'Un pueblo o ciudad («Alicante»). Vacío, donde vive la familia.'
+				description:
+					'Un pueblo o ciudad («Alicante»), o uno de sus sitios guardados en Viajes por su nombre («la casa del pueblo»). Vacío, donde vive la familia.'
 			},
 			from_day: { type: 'string', description: 'El primer día, AAAA-MM-DD.' },
 			to_day: { type: 'string', description: 'El último día, AAAA-MM-DD. Vacío, solo el primero.' }

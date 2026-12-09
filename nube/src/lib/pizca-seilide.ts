@@ -280,7 +280,7 @@ export const SEILIDE_MANIFEST: Manifest = {
 				place: {
 					type: { k: 'text' },
 					about:
-						'a town or city («Alicante»), written in the order (not taken from the family’s data); none: where the family lives',
+						'a town or city («Alicante»), or one of their places kept in Viajes by its name («la casa del pueblo»), written in the order (not taken from the family’s data); none: where the family lives',
 					optional: true,
 					leaves: true
 				}

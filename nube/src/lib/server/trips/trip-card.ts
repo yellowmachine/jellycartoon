@@ -1,6 +1,7 @@
 import { isDay, isTime, localDay } from 'comun/agenda.ts';
 import type { LngLat } from 'comun/road.ts';
 import { fold } from 'comun/music.ts';
+import { findByName } from 'comun/saved-places.ts';
 import { personOf } from '#lib/server/agenda/agenda.ts';
 import { familyPlace } from '#lib/server/family-settings.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
@@ -10,10 +11,15 @@ import { tripWhen, type TripCard, type TripPlace } from '#lib/trip-card.ts';
 import { listSavedPlaces } from './places.ts';
 import { addLeg, deleteTrip, saveTrip } from './planned.ts';
 
-/** One of their kept places by its name, as said: «casa», «Casa de la abuela». */
-async function keptPlace(k: Kitchen, said: string): Promise<TripPlace | null> {
+/**
+ * One of their kept places by its name. Said by them («la casa de mis tíos» → «Casa de mis tíos»),
+ * matched as the road mode and the weather do (findByName); `exact`, only that very name: their
+ * «Casa», where a trip sets off, is never «Casa del pueblo».
+ */
+async function keptPlace(k: Kitchen, said: string, exact = false): Promise<TripPlace | null> {
+	const saved = await listSavedPlaces(k);
 	const wanted = fold(said).trim();
-	const kept = (await listSavedPlaces(k)).find((p) => fold(p.name).trim() === wanted);
+	const kept = exact ? saved.find((p) => fold(p.name).trim() === wanted) : findByName(saved, said);
 	return kept ? { name: kept.name, at: kept.at, address: kept.address } : null;
 }
 
@@ -68,7 +74,7 @@ export async function proposeTrip(
 	if (back && `${back.day}T${back.time}` <= `${args.day}T${args.time}`)
 		return { result: 'La vuelta es antes que la ida: pregúntale los días y las horas.' };
 	const fromSaid = typeof args.from === 'string' ? args.from.trim() : '';
-	const house = (await keptPlace(k, 'Casa')) ?? (await home(k));
+	const house = (await keptPlace(k, 'Casa', true)) ?? (await home(k));
 	const from = fromSaid ? await placeOf(k, fromSaid, house?.at ?? null) : house;
 	if (!from)
 		return {

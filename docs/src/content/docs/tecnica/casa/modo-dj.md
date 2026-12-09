@@ -13,6 +13,14 @@ cosa también sale. Las cuentas infantiles no lo tienen.
 El texto lo escribe la IA de OpenRouter (el modelo de la voz, en Ajustes) solo con lo que dicen los
 ficheros: título, artista y álbum. Cuesta unos 0,0001 $ por locución. Sin clave, dice una frase fija.
 
+Una de cada tres veces cuenta además algo de la canción que viene, de su álbum o de su grupo, sacado
+de Wikipedia (#749, `comun/wikidata/music-facts.ts`): busca el grupo en Wikidata y, si lo encuentra,
+la canción o el álbum de ese título que Wikidata dice que son suyos (P175). Así, «Intro» de un grupo
+no trae la de otro. El resumen del artículo, en español o en inglés según el idioma del locutor, se le
+da a la IA como un dato más; no cuenta nada de memoria. El mismo artículo no se repite en 6 horas, y
+si la búsqueda tarda más de 8 segundos o falla, esa vez habla como siempre. Lo mismo hace el modo DJ
+de «Tu música» en Seilide.
+
 Con la clave de OpenRouter, la voz también es de OpenRouter: Gemini 3.8 Flash TTS, de hombre (Puck)
 o de mujer (Laomedeia), a elegir en el diálogo del modo DJ. Dice bien los nombres y títulos en
 inglés dentro de una frase en español, y cuesta alrededor de medio céntimo por locución (unos 5
