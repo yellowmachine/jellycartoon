@@ -28,9 +28,8 @@ descifrar**: el certificado es el de casa y el VPS solo lo pasa. Por ese nombre 
    el mismo reto DNS-01.
 
    La imagen de rathole (`rapiz1/rathole:v0.5.0`) es solo para PC (amd64). En una Raspberry,
-   `RATHOLE_IMAGE="ghcr.io/yellowmachine/jellycartoon-rathole:experimento"`, la de
-   `Dockerfile.rathole`, que de momento solo se construye para la rama `experimento` (#378). WUD no
-   la actualiza: va fijada.
+   `RATHOLE_IMAGE="ghcr.io/yellowmachine/jellycartoon-rathole:stable"`, la de
+   `Dockerfile.rathole`, que se construye con cada versión para las dos (#378).
 
 ## La API de vídeo, para Seilide
 
