@@ -341,6 +341,7 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 				offered: [],
 				read: ['Agenda', 'ProtonDB (2 consultas)'],
 				failed: [],
+				sourced: ['ProtonDB'],
 				skipped: []
 			};
 		if (said.includes('opiniones'))
@@ -352,6 +353,7 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 				offered: [],
 				read: ['Deseos', 'Opiniones de Steam (no contestó)'],
 				failed: ['Opiniones de Steam no contestó: Lleva a otro sitio: login.steampowered.com'],
+				sourced: ['Opiniones de Steam'],
 				skipped: []
 			};
 		if (said.includes('raro'))
@@ -364,6 +366,7 @@ mock.module('#lib/server/pizca-seilide.ts', () => ({
 			offered: [],
 			read: ['Agenda'],
 			failed: [],
+			sourced: [],
 			skipped: []
 		};
 	},
@@ -988,6 +991,45 @@ test('«Buscar en internet»: only when on, three times at most, and what was se
 		});
 		const last = sent[1]!.find((m) => m.role === 'tool' && m.tool_call_id === 'd');
 		expect(String(last?.content)).toContain('no se puede buscar más');
+	} finally {
+		webOn = false;
+	}
+});
+
+test("«Buscar en la web» under an answer from the family's sources: only with searching on and nothing searched", async () => {
+	const fromSources = async () => {
+		answers = [
+			{ content: null, toolCalls: [call('propose_order', { text: 'dime cuántas citas tengo' })] },
+			{ content: 'Tienes 2.', toolCalls: [] }
+		];
+		const [, a] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'cuántas');
+		return a!.cards.find((c) => c.kind === 'consultas');
+	};
+	// Searching off: no button.
+	expect(await fromSources()).not.toHaveProperty('web');
+	webOn = true;
+	try {
+		expect(await fromSources()).toMatchObject({ kind: 'consultas', web: true });
+		// Only the family's data, no source: nothing to offer.
+		answers = [
+			{ content: null, toolCalls: [call('propose_order', { text: 'pon un aviso a los médicos' })] },
+			{ content: 'Hecho.', toolCalls: [] }
+		];
+		const [, b] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'avisos');
+		expect(b!.cards.find((c) => c.kind === 'consultas')).not.toHaveProperty('web');
+		// Searched already in that answer: neither.
+		answers = [
+			{
+				content: null,
+				toolCalls: [
+					call('propose_order', { text: 'dime cuántas citas tengo' }, 'o'),
+					call('web_search', { query: 'juego' }, 'w')
+				]
+			},
+			{ content: 'Tienes 2.', toolCalls: [] }
+		];
+		const [, c] = await chat.askChat(ana, { id: 'ana', name: 'Ana' }, 'cuántas y busca');
+		expect(c!.cards.find((x) => x.kind === 'consultas')).not.toHaveProperty('web');
 	} finally {
 		webOn = false;
 	}
