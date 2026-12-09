@@ -1,5 +1,10 @@
 import type { OfferedRules } from './rules.ts';
 import type { PlugGuard, RuleDone } from '../../packages/comun/src/plug-rules.ts';
+import type {
+	SnapOrder,
+	SnapOrderResult,
+	SnapStatus
+} from '../../packages/comun/src/snap-control.ts';
 import {
 	assistantTurn,
 	HEARING_KEY_HEADER,
@@ -250,6 +255,8 @@ export interface Ringing {
 	plugRules?: OfferedRules | null;
 	/** Seilide's (#651): what stops each plug's rules (padlock, pause, long heat), by its Shelly id. */
 	plugGuards?: Record<string, PlugGuard>;
+	/** Seilide's (#751): orders on its snapserver, for Altavoces. */
+	speakerOrders?: SnapOrder[];
 }
 
 /** After a dropped channel, tried again this long after. */
@@ -269,7 +276,8 @@ export async function followAlarms(onState: (state: Ringing) => void): Promise<n
 				headers: {
 					'x-api-key': KEY!,
 					accept: 'text/event-stream',
-					[SATELLITE_CAN_HEADER]: 'compania,idiomas'
+					// «altavoces» (#751): it watches its snapserver and does Seilide's orders on it.
+					[SATELLITE_CAN_HEADER]: 'compania,idiomas,altavoces'
 				}
 			});
 			if (!res.ok || !res.body) throw new Error(`${res.status}`);
@@ -318,6 +326,20 @@ export const plugAddressStart = SERVER_URL
 /** A plug task done (#396): what it found, or what went wrong. */
 export async function reportPlugTask(result: PlugTaskResult) {
 	await request('/api/satelite/enchufes', JSON.stringify(result), 'application/json');
+}
+
+/** What its snapserver plays now (#751), to Seilide, with which snapserver it is. */
+export async function reportSpeakers(snapserver: string, status: SnapStatus) {
+	await request(
+		'/api/satelite/altavoces',
+		JSON.stringify({ snapserver, status }),
+		'application/json'
+	);
+}
+
+/** An order on its snapserver (#751), done or why not. */
+export async function reportSpeakerOrder(result: SnapOrderResult) {
+	await request('/api/satelite/altavoces/orden', JSON.stringify(result), 'application/json');
 }
 
 /**

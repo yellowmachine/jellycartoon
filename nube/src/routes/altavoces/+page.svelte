@@ -4,10 +4,12 @@
 	import { trackCover } from 'comun/music.ts';
 	import { primary, secondary, section } from '#lib/styles.ts';
 	import type { PageProps } from './$types';
+	import PorSatelite from './PorSatelite.svelte';
 
 	/**
 	 * Altavoces: what the house's speakers play, from anywhere, and its buttons (pause, go on, next,
-	 * stop). Asked again every few seconds while the page is in sight.
+	 * stop). Asked again every few seconds while the page is in sight. At home a satellite watching
+	 * the snapserver rules (#751): PorSatelite, with the house's words where it has none.
 	 */
 	let { data, form }: PageProps = $props();
 
@@ -49,7 +51,14 @@
 <p class="mt-1 text-sm text-zinc-400">Lo que suena en los altavoces de casa, desde donde estés.</p>
 
 <div class="mt-4">
-	{#if 'problem' in data.now}
+	{#if data.satellite}
+		<PorSatelite
+			status={data.satellite.status}
+			at={data.satellite.at}
+			house={snap}
+			problem={form?.problem ?? null}
+		/>
+	{:else if 'problem' in data.now}
 		<p class="{section} text-zinc-400">{data.now.problem}.</p>
 	{:else if !on || !snap}
 		<p class="{section} text-zinc-400">No suena nada en los altavoces.</p>
@@ -115,7 +124,7 @@
 		</section>
 	{/if}
 
-	{#if snap?.speakers?.length}
+	{#if !data.satellite && snap?.speakers?.length}
 		<section class={section}>
 			<h2 class="mb-2 font-semibold">Dónde</h2>
 			{#if listening.length}

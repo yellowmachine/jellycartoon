@@ -12,7 +12,7 @@ import type { PlugTask, PlugTaskResult } from 'comun/voice.ts';
 export const TASK_MS = 15_000;
 
 /** Without the `id`, which is given here. */
-type NewTask = PlugTask extends infer T ? (T extends PlugTask ? Omit<T, 'id'> : never) : never;
+type NewOf<T> = T extends unknown ? Omit<T, 'id'> : never;
 
 export class SatelliteSilent extends Error {
 	constructor() {
@@ -20,9 +20,15 @@ export class SatelliteSilent extends Error {
 	}
 }
 
-export function createSatelliteTasks(nudge: (satelliteId: string) => void) {
-	const tasks = new Map<string, PlugTask[]>();
-	const waiting = new Map<string, (result: PlugTaskResult) => void>();
+/**
+ * Any kind of task for them: the plugs' (by default), Altavoces' orders on their snapserver (#751).
+ */
+export function createSatelliteTasks<
+	Task extends { id: string } = PlugTask,
+	Result extends { id: string } = PlugTaskResult
+>(nudge: (satelliteId: string) => void) {
+	const tasks = new Map<string, Task[]>();
+	const waiting = new Map<string, (result: Result) => void>();
 
 	function drop(satelliteId: string, taskId: string) {
 		const left = (tasks.get(satelliteId) ?? []).filter((t) => t.id !== taskId);
@@ -33,9 +39,9 @@ export function createSatelliteTasks(nudge: (satelliteId: string) => void) {
 
 	return {
 		/** Asked of that satellite: its answer, or SatelliteSilent. */
-		ask(satelliteId: string, task: NewTask, timeoutMs = TASK_MS): Promise<PlugTaskResult> {
+		ask(satelliteId: string, task: NewOf<Task>, timeoutMs = TASK_MS): Promise<Result> {
 			const id = randomUUID();
-			const full = { ...task, id } as PlugTask;
+			const full = { ...task, id } as unknown as Task;
 			tasks.set(satelliteId, [...(tasks.get(satelliteId) ?? []), full]);
 			return new Promise((resolve, reject) => {
 				const timer = setTimeout(() => {
@@ -53,7 +59,7 @@ export function createSatelliteTasks(nudge: (satelliteId: string) => void) {
 		/** What it has to do now. */
 		pendingFor: (satelliteId: string) => tasks.get(satelliteId) ?? [],
 		/** Its answer: only to a task of its own. */
-		answer(satelliteId: string, result: PlugTaskResult) {
+		answer(satelliteId: string, result: Result) {
 			if (!(tasks.get(satelliteId) ?? []).some((t) => t.id === result.id)) return false;
 			waiting.get(result.id)?.(result);
 			return true;
@@ -61,4 +67,7 @@ export function createSatelliteTasks(nudge: (satelliteId: string) => void) {
 	};
 }
 
-export type SatelliteTasks = ReturnType<typeof createSatelliteTasks>;
+export type SatelliteTasks<
+	Task extends { id: string } = PlugTask,
+	Result extends { id: string } = PlugTaskResult
+> = ReturnType<typeof createSatelliteTasks<Task, Result>>;
