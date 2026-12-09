@@ -59,11 +59,19 @@ function key(text: string) {
 
 /**
  * The one said or typed («casa», «llévame al trabajo» as «trabajo», «la ruta del cole»): its name
- * as it is, or else the only one whose name has every word said.
+ * as it is, or else the only one whose name has every word said. Not found, again without the
+ * town said after it: «la casa de mis tíos en Alicante» is «Casa de mis tíos».
  */
 export function findByName<T extends { name: string }>(list: T[], said: string): T | null {
 	const wanted = key(said);
 	if (!wanted) return null;
+	const found = byKey(list, wanted);
+	if (found) return found;
+	const town = wanted.lastIndexOf(' en ');
+	return town > 0 ? byKey(list, wanted.slice(0, town)) : null;
+}
+
+function byKey<T extends { name: string }>(list: T[], wanted: string): T | null {
 	const exact = list.find((item) => key(item.name) === wanted);
 	if (exact) return exact;
 	const words = wanted.split(' ');

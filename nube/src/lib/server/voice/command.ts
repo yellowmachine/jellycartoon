@@ -114,7 +114,7 @@ import type { PlugView } from '#lib/plugs.ts';
 import { forecast, placeName } from 'comun/weather.ts';
 import { homeWeather } from './home-weather.ts';
 import { rememberPrefix } from './warm.ts';
-import { findPlacesFor } from '#lib/server/places.ts';
+import { findWeatherPlace } from '#lib/server/places.ts';
 import {
 	describeMemories,
 	forget,
@@ -337,7 +337,8 @@ function tools(house: boolean, rooms: Room[], salon: boolean, clipMinutes: numbe
 			{
 				place: {
 					type: 'string',
-					description: 'Otro pueblo o ciudad, si lo dice: «Toledo», «Benidorm». Vacío: aquí.'
+					description:
+						'Otro pueblo o ciudad, o uno de sus sitios guardados en Viajes por su nombre, si lo dice: «Toledo», «Benidorm», «la casa del pueblo». Vacío: aquí.'
 				}
 			},
 			[]
@@ -2309,7 +2310,7 @@ async function searchPlace(k: Kitchen, said: string, near: LngLat | null) {
 }
 
 /**
- * The weather, always from here (also with a house): the place said, where the phone is (the road mode's GPS), or where
+ * The weather, always from here (also with a house): the place said (one of theirs kept in Viajes, or a town), where the phone is (the road mode's GPS), or where
  * the family lives (Ajustes, «Dónde vivís»).
  */
 async function cloudWeather(
@@ -2320,9 +2321,7 @@ async function cloudWeather(
 	const asked = typeof args.place === 'string' ? args.place.trim() : '';
 	let where: { lat: number; lon: number; name: string } | null = null;
 	if (asked) {
-		// «Toledo» is first in Ohio: one in Spain if there is one.
-		const found = await findPlacesFor(k, asked, 10);
-		const place = found.find((p) => p.country === 'España') ?? found[0];
+		const place = await findWeatherPlace(k, asked);
 		if (!place) return `No encuentro «${asked}». Díselo.`;
 		where = { lat: place.lat, lon: place.lon, name: placeName(place) };
 	} else if (position) {
