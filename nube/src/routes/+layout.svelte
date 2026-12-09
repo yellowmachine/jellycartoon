@@ -55,14 +55,21 @@
 	 * only after a moment, so a quick change does not flash it.
 	 */
 	const SLOW_MS = 400;
+	/** Before it, a thin bar at the top: a wait under the snail's (a phone's) is told too. */
+	const WAIT_MS = 150;
 	let slow = $state(false);
+	let waiting = $state(false);
 	$effect(() => {
 		if (!navigating.to) {
 			slow = false;
+			waiting = false;
 			return;
 		}
-		const timer = setTimeout(() => (slow = true), SLOW_MS);
-		return () => clearTimeout(timer);
+		const timers = [
+			setTimeout(() => (waiting = true), WAIT_MS),
+			setTimeout(() => (slow = true), SLOW_MS)
+		];
+		return () => timers.forEach(clearTimeout);
 	});
 
 	/** jellycartoon's bar (#253): the cloud's sections (nav.ts). */
@@ -393,6 +400,14 @@
 	{@html themeCss(theme)}
 </svelte:head>
 
+{#if waiting}
+	<div
+		class="pointer-events-none fixed inset-x-0 top-0 z-50 h-1 overflow-hidden"
+		aria-hidden="true"
+	>
+		<div class="h-full w-1/3 animate-[cargando_1s_ease-in-out_infinite] bg-emerald-500"></div>
+	</div>
+{/if}
 {#if slow}
 	<div
 		class="pointer-events-none fixed inset-0 z-50 grid place-items-center"

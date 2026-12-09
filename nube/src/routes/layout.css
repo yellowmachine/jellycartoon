@@ -128,3 +128,20 @@ input[type='checkbox']:indeterminate::before {
 		}
 	}
 }
+
+/* The thin bar at the top while a page is on its way (+layout.svelte): a third that crosses it. */
+@keyframes cargando {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(300%);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.animate-\[cargando_1s_ease-in-out_infinite\] {
+		animation: none;
+		width: 100%;
+		opacity: 0.6;
+	}
+}

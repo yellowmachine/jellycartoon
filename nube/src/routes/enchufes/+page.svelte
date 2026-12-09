@@ -244,7 +244,8 @@
 {/if}
 
 {#if plugs.length}
-	<ul class="mb-8 grid gap-4 sm:grid-cols-2">
+	<!-- grid-cols-1: without it the only column grows to the widest card and leaves the screen on a phone. -->
+	<ul class="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
 		{#each plugs as p (p.id)}
 			{@const on = p.online && p.output === true}
 			<li
