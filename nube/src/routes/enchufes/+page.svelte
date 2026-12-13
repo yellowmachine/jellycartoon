@@ -12,6 +12,7 @@
 		MAX_ON_HOURS,
 		MAX_PLUG_NAME,
 		PLUG_KINDS,
+		POWER_ON,
 		powerText,
 		TIMER_MINUTES,
 		timerLabel,
@@ -102,6 +103,59 @@
 				await applySigned(result.data.sign as ScheduleTarget);
 			await update();
 		};
+
+	/**
+	 * «Al volver la luz» through a satellite that lets nothing unsigned down (#643): signed here and
+	 * sent, as the schedules.
+	 */
+	type PowerOnTarget = {
+		id: string;
+		satellite: string;
+		deviceId: string;
+		params: Record<string, unknown>;
+	};
+	let powerOnProblem = $state<{ id: string; text: string } | null>(null);
+	async function applyPowerOn(target: PowerOnTarget) {
+		const order = await signOrder(
+			target.satellite,
+			target.deviceId,
+			'Switch.SetConfig',
+			target.params
+		);
+		if (!order) {
+			powerOnProblem = {
+				id: target.id,
+				text: 'Guardado en Seilide, pero el enchufe no lo tiene: hace falta un aparato dado de alta'
+			};
+			return;
+		}
+		const body = new FormData();
+		body.set('id', target.id);
+		body.set('signed', JSON.stringify(order));
+		const res = await fetch('?/applyPowerOn', {
+			method: 'POST',
+			body,
+			headers: { 'x-sveltekit-action': 'true' }
+		});
+		const result = deserialize(await res.text());
+		if (result.type === 'failure')
+			powerOnProblem = { id: target.id, text: String(result.data?.problem ?? 'No se pudo') };
+		else if (result.type === 'error') powerOnProblem = { id: target.id, text: 'No se pudo' };
+	}
+	const thenSignPowerOn: SubmitFunction =
+		() =>
+		async ({ result, update }) => {
+			powerOnProblem = null;
+			if (result.type === 'success' && result.data?.signPowerOn)
+				await applyPowerOn(result.data.signPowerOn as PowerOnTarget);
+			await update({ reset: false });
+		};
+	const powerOnLabel = (v: string | null) =>
+		v === null
+			? ''
+			: v === 'otro'
+				? 'otra cosa'
+				: POWER_ON[v as keyof typeof POWER_ON].label.toLowerCase();
 
 	/** The one being sent an order, and the one being changed. */
 	let busy = $state<string | null>(null);
@@ -722,6 +776,38 @@
 						</div>
 						<p class="text-xs text-zinc-500">
 							Llegan al Buzón y al móvil de los adultos de la familia.
+						</p>
+					</form>
+					<form
+						method="post"
+						action="?/powerOn"
+						use:enhance={thenSignPowerOn}
+						class="mt-4 space-y-2 border-t border-zinc-800 pt-3 text-sm"
+					>
+						<input type="hidden" name="id" value={p.id} />
+						<label class="flex flex-wrap items-center gap-2">
+							<span class="font-medium">Al volver la luz</span>
+							<select name="powerOn" value={p.powerOn} class={select}>
+								{#each Object.entries(POWER_ON) as [key, option] (key)}
+									<option value={key}>{option.label}</option>
+								{/each}
+							</select>
+							<button class={secondary}>Guardar</button>
+						</label>
+						{#if p.online && p.powerOnNow !== null && p.powerOnNow !== p.powerOn}
+							<p class="text-amber-300">
+								El enchufe aún tiene «{powerOnLabel(p.powerOnNow)}»: pulsa Guardar para ponérselo.
+							</p>
+						{/if}
+						{#if powerOnProblem?.id === p.id}
+							<p class="text-red-300">{powerOnProblem.text}</p>
+						{:else if form && 'powerOnProblem' in form && form.powerOnProblem === p.id}
+							<p class="text-red-300">{form.problem}</p>
+						{:else if form && 'powerOnSaved' in form && form.powerOnSaved === p.id}
+							<p class="text-emerald-300">✓ Guardado</p>
+						{/if}
+						<p class="text-xs text-zinc-500">
+							Tras un corte de luz. Se guarda en el propio enchufe: sirve sin internet.
 						</p>
 					</form>
 					{#if p.ip}

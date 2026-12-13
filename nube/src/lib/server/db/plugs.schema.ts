@@ -93,6 +93,16 @@ export const plug = pgTable(
 		 */
 		locked: boolean('locked').notNull().default(false),
 		/**
+		 * «Al volver la luz» (lib/plugs.ts POWER_ON): what the plug does after a power cut. Null, by
+		 * its kind (powerOnDefault).
+		 */
+		powerOn: text('power_on', { enum: ['como_estaba', 'encendido', 'apagado'] }),
+		/**
+		 * What the Shelly itself has (its `initial_state`: restore_last, on, off, match_input…), as it
+		 * said on connecting; null, not known.
+		 */
+		powerOnNow: text('power_on_now'),
+		/**
 		 * A temperature sensor's (#508): the one of «la casa», for the rules that say «si en casa hay
 		 * menos de 15 grados» (#557). One per family at most (setHomeSensor).
 		 */

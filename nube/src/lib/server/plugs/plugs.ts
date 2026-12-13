@@ -19,14 +19,18 @@ import type { AnyDb } from '../family-scope.ts';
 import type { Kitchen } from '../fridge.ts';
 import { satelliteKeyScope } from '../satellite-key-scope.ts';
 import { expect, switched, unexpect } from './cause.ts';
-import { createHub, PlugOffline, type Hub, type SignedOrder } from './hub.ts';
+import { createHub, PlugOffline, PlugRefused, type Hub, type SignedOrder } from './hub.ts';
 import { newPlugToken, plugKeyScope } from './plug-key-scope.ts';
 import { isSensorDevice, SWITCH_ID } from './shelly.ts';
 import {
 	MAX_PLUG_NAME,
 	noticeDefaults,
 	PLUG_KINDS,
+	POWER_ON,
+	powerOnDefault,
+	powerOnOfShelly,
 	type PlugKind,
+	type PowerOn,
 	type PlugNotices,
 	type PlugView
 } from '#lib/plugs.ts';
@@ -131,6 +135,10 @@ function makeHub() {
 			void syncPlug(familyId, plugId).catch((e) => {
 				if (!(e instanceof PlugOffline)) console.error(`[enchufes] ${plugId}: sin sincronizar`, e);
 			});
+			void syncPowerOn(familyId, plugId).catch((e) => {
+				if (!(e instanceof PlugOffline))
+					console.error(`[enchufes] ${plugId}: sin saber qué hace al volver la luz`, e);
+			});
 		}
 	});
 }
@@ -175,6 +183,8 @@ async function readPlugs(tx: AnyDb, withIp: boolean): Promise<PlugView[]> {
 			lastSeenAt: plug.lastSeenAt,
 			paused: plug.paused,
 			locked: plug.locked,
+			powerOn: plug.powerOn,
+			powerOnNow: plug.powerOnNow,
 			heatUntil: plug.heatUntil,
 			skipFrom: plug.skipFrom,
 			skipUntil: plug.skipUntil,
@@ -252,6 +262,8 @@ async function readPlugs(tx: AnyDb, withIp: boolean): Promise<PlugView[]> {
 			ip: withIp ? p.ip : null,
 			paused: p.paused,
 			locked: p.locked,
+			powerOn: p.powerOn ?? powerOnDefault(p.kind),
+			powerOnNow: p.powerOnNow === null ? null : (powerOnOfShelly(p.powerOnNow) ?? 'otro'),
 			notices: {
 				done: p.notifyDone,
 				stopped: p.notifyStopped,
@@ -331,6 +343,11 @@ export async function updatePlug(userId: string, id: string, name: string, kind:
 	// Its notices say its name.
 	watcher()?.load(row.familyId, id);
 	hub.changed(row.familyId);
+	// «Al volver la luz», if not chosen, goes by its kind.
+	void syncPowerOn(row.familyId, id).catch((e) => {
+		if (!(e instanceof PlugOffline))
+			console.error(`[enchufes] ${id}: sin poner qué hace al volver la luz`, e);
+	});
 }
 
 /** Whether this plug is the family's: only then is it sent orders. */
@@ -1039,4 +1056,129 @@ export async function setNotices(userId: string, plugId: string, notices: PlugNo
 	if (!row) return;
 	watcher()?.load(row.familyId, plugId);
 	hub.changed(row.familyId);
+}
+
+/**
+ * «Al volver la luz»: what the plug has (Switch.GetConfig, a read any satellite lets up), kept for
+ * its card; and, if it is not what the family chose and Seilide may change it (straight to Seilide,
+ * or «Seilide puede hacerlo solo»), written. Otherwise a device of the family signs it (the card's
+ * «Guardar»). Kept in the plug, it holds without Seilide nor internet.
+ */
+export async function syncPowerOn(familyId: string, plugId: string) {
+	if (!hub.connected(plugId)) return;
+	const [row] = await asFamily(familyId, (tx) =>
+		tx
+			.select({ kind: plug.kind, powerOn: plug.powerOn, deviceId: plug.deviceId })
+			.from(plug)
+			.where(eq(plug.id, plugId))
+	);
+	if (!row || isSensorDevice(row.deviceId)) return;
+	let config: { initial_state?: unknown } | null;
+	try {
+		config = (await hub.call(plugId, 'Switch.GetConfig', { id: SWITCH_ID })) as typeof config;
+	} catch (e) {
+		// A satellite from before this setting does not let it be read: not known, nothing to do.
+		if (e instanceof PlugRefused) return;
+		throw e;
+	}
+	let now = typeof config?.initial_state === 'string' ? config.initial_state : null;
+	const want = POWER_ON[row.powerOn ?? powerOnDefault(row.kind)].shelly;
+	const live = hub.liveOf(plugId);
+	if (now !== want && (!live.relayed || live.auto)) {
+		await hub.call(plugId, 'Switch.SetConfig', powerOnParams(want));
+		now = want;
+	}
+	await keepPowerOnNow(familyId, plugId, now);
+}
+
+/** What Switch.SetConfig is sent: only its `initial_state` (what a satellite lets down). */
+const powerOnParams = (state: string) => ({ id: SWITCH_ID, config: { initial_state: state } });
+
+async function keepPowerOnNow(familyId: string, plugId: string, now: string | null) {
+	await asFamily(familyId, (tx) =>
+		tx.update(plug).set({ powerOnNow: now }).where(eq(plug.id, plugId))
+	);
+	hub.changed(familyId);
+}
+
+/** What a device is to sign for «Al volver la luz» (#643): its satellite lets it down. */
+export interface PowerOnTarget {
+	id: string;
+	satellite: string;
+	deviceId: string;
+	params: ReturnType<typeof powerOnParams>;
+}
+
+/**
+ * «Al volver la luz», chosen: saved, and written to the plug if Seilide may. If not (through a
+ * satellite that lets nothing unsigned down), what this device is to sign; null, done or to be done
+ * when it connects. False if it is not the family's.
+ */
+export async function setPowerOn(userId: string, plugId: string, choice: PowerOn) {
+	const [row] = await withFamily(userId, (tx, { familyId }) =>
+		tx
+			.update(plug)
+			.set({ powerOn: choice })
+			.where(eq(plug.id, plugId))
+			.returning({ familyId: sql<string>`${familyId}`, deviceId: plug.deviceId })
+	);
+	if (!row) return false;
+	hub.changed(row.familyId);
+	return powerOnTarget(row.familyId, plugId, choice, row.deviceId);
+}
+
+async function powerOnTarget(
+	familyId: string,
+	plugId: string,
+	choice: PowerOn,
+	deviceId: string | null
+): Promise<PowerOnTarget | null> {
+	const live = hub.liveOf(plugId);
+	if (live.online && live.relayed && !live.auto && live.satellite && deviceId)
+		return {
+			id: plugId,
+			satellite: live.satellite,
+			deviceId,
+			params: powerOnParams(POWER_ON[choice].shelly)
+		};
+	try {
+		await syncPowerOn(familyId, plugId);
+	} catch (e) {
+		if (!(e instanceof PlugOffline)) throw e;
+	}
+	return null;
+}
+
+/**
+ * What a device signed for «Al volver la luz» (#643), done by its satellite: only a
+ * Switch.SetConfig of that plug with what the family chose; then read back. False if not.
+ */
+export async function applySignedPowerOn(userId: string, plugId: string, signed: SignedOrder) {
+	const [row] = await withFamily(userId, (tx, { familyId }) =>
+		tx
+			.select({
+				familyId: sql<string>`${familyId}`,
+				kind: plug.kind,
+				powerOn: plug.powerOn,
+				deviceId: plug.deviceId
+			})
+			.from(plug)
+			.where(eq(plug.id, plugId))
+	);
+	if (!row) return false;
+	const want = POWER_ON[row.powerOn ?? powerOnDefault(row.kind)].shelly;
+	try {
+		const e = JSON.parse(signed.envelope) as {
+			plug?: unknown;
+			method?: unknown;
+			params?: { config?: { initial_state?: unknown } };
+		};
+		if (e.plug !== row.deviceId || e.method !== 'Switch.SetConfig') return false;
+		if (e.params?.config?.initial_state !== want) return false;
+	} catch {
+		return false;
+	}
+	await hub.callSigned(plugId, signed);
+	await keepPowerOnNow(row.familyId, plugId, want);
+	return true;
 }
