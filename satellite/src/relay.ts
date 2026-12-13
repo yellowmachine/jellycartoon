@@ -58,11 +58,15 @@ function switchSet(p: unknown) {
 	return typeof s === 'number' && Number.isFinite(s) && s > 0 && s <= MAX_TOGGLE_S;
 }
 
+/** «Al volver la luz»: as it was, on or off (Shelly's `initial_state`). */
+const INITIAL_STATES = new Set(['restore_last', 'on', 'off']);
+
 /** Only reading: whatever it is asked. */
 const READ = new Set([
 	'Shelly.GetDeviceInfo',
 	'Wifi.GetStatus',
 	'Switch.GetStatus',
+	'Switch.GetConfig',
 	'Sys.GetConfig',
 	'Schedule.List'
 ]);
@@ -80,6 +84,14 @@ const CHANGE: Record<string, (p: unknown) => boolean> = {
 		onlyKeys(p.config.location, ['tz']) &&
 		typeof p.config.location.tz === 'string' &&
 		p.config.location.tz.length <= 64,
+	// What it does when the power comes back («Al volver la luz»): nothing else of its switch.
+	'Switch.SetConfig': (p) =>
+		isObject(p) &&
+		onlyKeys(p, ['id', 'config']) &&
+		p.id === SWITCH_ID &&
+		isObject(p.config) &&
+		onlyKeys(p.config, ['initial_state']) &&
+		INITIAL_STATES.has(p.config.initial_state as string),
 	// A schedule may call any method: only Switch.Set.
 	'Schedule.Create': (p) =>
 		isObject(p) &&

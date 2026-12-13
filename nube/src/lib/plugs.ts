@@ -56,6 +56,35 @@ export function noticeDefaults(kind: PlugKind) {
 	};
 }
 
+/**
+ * What a plug does when the power comes back after a cut: as it was, on or off. Written to the
+ * Shelly itself (Switch.SetConfig's `initial_state`), so it holds without Seilide nor internet.
+ */
+export const POWER_ON = {
+	como_estaba: { label: 'Como estaba', shelly: 'restore_last' },
+	encendido: { label: 'Encendido', shelly: 'on' },
+	apagado: { label: 'Apagado', shelly: 'off' }
+} as const;
+
+export type PowerOn = keyof typeof POWER_ON;
+
+export const isPowerOn = (value: unknown): value is PowerOn =>
+	typeof value === 'string' && Object.hasOwn(POWER_ON, value);
+
+/**
+ * As each kind starts: a fridge always on; a water heater off, as after a cut without internet the
+ * plug has no time and its schedule would not switch it off; the rest as they were.
+ */
+export const powerOnDefault = (kind: PlugKind): PowerOn =>
+	kind === 'nevera' ? 'encendido' : kind === 'termo' ? 'apagado' : 'como_estaba';
+
+/** What the Shelly says it does (`initial_state`), as chosen here; null, something else. */
+export function powerOnOfShelly(state: unknown): PowerOn | null {
+	for (const [key, value] of Object.entries(POWER_ON))
+		if (value.shelly === state) return key as PowerOn;
+	return null;
+}
+
 /** Where a plug connects, with its token: what is pasted into its own page. */
 export const PLUG_PATH = '/api/enchufe/';
 
@@ -98,6 +127,13 @@ export interface PlugView {
 	paused: boolean;
 	/** «Con candado»: not switched, paused nor given schedules from Seilide, against a slip. */
 	locked: boolean;
+	/** «Al volver la luz»: as chosen, or by its kind. */
+	powerOn: PowerOn;
+	/**
+	 * What the plug itself has, as it said on connecting: `otro`, something else (from its own
+	 * page); null, not known (never asked, or its satellite would not let it be read).
+	 */
+	powerOnNow: PowerOn | 'otro' | null;
 	/** A long heat going on (a water heater after a long pause), until then. */
 	heatUntil: string | null;
 	/** Its own timer (by voice, «media hora»): when it switches back by itself. */

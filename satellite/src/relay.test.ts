@@ -99,6 +99,9 @@ describe('what goes down to the plug', () => {
 				calls: [{ method: 'Switch.Set', params: { id: 0, on: true } }]
 			}),
 			ask('Schedule.Delete', { id: 3 }),
+			ask('Switch.GetConfig', { id: 0 }),
+			ask('Switch.SetConfig', { id: 0, config: { initial_state: 'restore_last' } }),
+			ask('Switch.SetConfig', { id: 0, config: { initial_state: 'off' } }),
 			ask('Ws.SetConfig', { config: { enable: false } }),
 			ask('Shelly.Reboot')
 		])
@@ -124,6 +127,9 @@ describe('what goes down to the plug', () => {
 			ask('Switch.Set', { id: 0, on: true, extra: 1 }),
 			ask('Switch.Set', { id: 1, on: true }),
 			ask('Switch.SetConfig', { id: 0, config: { auto_off: true } }),
+			ask('Switch.SetConfig', { id: 0, config: { initial_state: 'on', auto_off: true } }),
+			ask('Switch.SetConfig', { id: 0, config: { initial_state: 'match_input' } }),
+			ask('Switch.SetConfig', { id: 1, config: { initial_state: 'on' } }),
 			ask('HTTP.GET', { url: 'http://192.168.1.1' }),
 			JSON.stringify({ id: 7, method: 'Switch.Set', params: { id: 0, on: true }, auth: {} }),
 			'no es json',

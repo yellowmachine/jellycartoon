@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The VPS's Dokploy apps (Seilide, Langua, Librarian, Scholio) to Cloudflare R2, every night, by
+# The VPS's Dokploy apps (Seilide, Langua, Librarian, Scholio, Amigos) to Cloudflare R2, every night, by
 # root's cron (deploy/vps-backup.cron), with the houses' copy (Dockerfile.backup, backup-r2.sh) on
 # each app's network: its database, its Environment and its files, each encrypted with age, the
 # last 7 nights kept (#320).

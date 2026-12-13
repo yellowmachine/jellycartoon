@@ -40,6 +40,8 @@ const {
 	setKwhPrice,
 	setLocked,
 	setPaused,
+	setPowerOn,
+	applySignedPowerOn,
 	applySignedSchedules,
 	planNow,
 	scheduleTarget,
@@ -71,6 +73,8 @@ class FakePlug implements PlugSocket {
 	];
 	nextJob = 2;
 	tz: string | null = null;
+	/** As it comes from the factory: off after a power cut. */
+	initialState = 'off';
 	output = false;
 	timer: number | null = null;
 	send(text: string) {
@@ -89,6 +93,11 @@ class FakePlug implements PlugSocket {
 		if (frame.method === 'Schedule.Delete') this.jobs = this.jobs.filter((j) => j.id !== p.id);
 		if (frame.method === 'Sys.GetConfig') result = { location: { tz: this.tz } };
 		if (frame.method === 'Sys.SetConfig') this.tz = p.config.location.tz;
+		if (frame.method === 'Switch.GetConfig') result = { id: 0, initial_state: this.initialState };
+		if (frame.method === 'Switch.SetConfig') {
+			this.initialState = p.config.initial_state;
+			result = { restart_required: false };
+		}
 		if (frame.method === 'Switch.Set') {
 			result = { was_on: this.output };
 			this.output = p.on;
@@ -852,6 +861,54 @@ describe('horarios, pausa y calentamiento', () => {
 		await deleteSchedule('ana', termo, view!.schedules[0]!.id);
 		expect(ours()).toEqual([]);
 		expect(ws.jobs.map((j) => j.id)).toEqual([1]);
+	});
+});
+
+describe('al volver la luz', () => {
+	test('by its kind until chosen: written to the plug on connecting; chosen, at once', async () => {
+		const { id, token } = await createPlug('ana', 'Nevera', 'nevera');
+		const ws = new FakePlug();
+		await hub.attach(token, ws);
+		await new Promise((r) => setTimeout(r, 150));
+		expect(ws.initialState).toBe('on');
+		let [view] = (await listPlugs('ana')).filter((p) => p.id === id);
+		expect(view).toMatchObject({ powerOn: 'encendido', powerOnNow: 'encendido' });
+
+		// Straight to Seilide: nothing to sign, done.
+		expect(await setPowerOn('ana', id, 'como_estaba')).toBeNull();
+		expect(ws.initialState).toBe('restore_last');
+		[view] = (await listPlugs('ana')).filter((p) => p.id === id);
+		expect(view).toMatchObject({ powerOn: 'como_estaba', powerOnNow: 'como_estaba' });
+		// Another family's: no.
+		expect(await setPowerOn('otra', id, 'apagado')).toBe(false);
+		expect(ws.initialState).toBe('restore_last');
+
+		// Changed from its own page: seen on connecting, and put back.
+		ws.initialState = 'match_input';
+		await hub.attach(token, ws);
+		await new Promise((r) => setTimeout(r, 150));
+		expect(ws.initialState).toBe('restore_last');
+	});
+
+	test('signed: only a Switch.SetConfig of that plug with what was chosen', async () => {
+		const { id } = await createPlug('ana', 'Lámpara', 'lampara', 'shellyplugmg3-luz');
+		const order = (method: string, state: string, plug = 'shellyplugmg3-luz') => ({
+			envelope: JSON.stringify({
+				v: 1,
+				plug,
+				method,
+				params: { id: 0, config: { initial_state: state } }
+			}),
+			sig: 'x'
+		});
+		expect(await applySignedPowerOn('ana', id, order('Switch.Set', 'restore_last'))).toBe(false);
+		expect(await applySignedPowerOn('ana', id, order('Switch.SetConfig', 'on'))).toBe(false);
+		expect(
+			await applySignedPowerOn('ana', id, order('Switch.SetConfig', 'restore_last', 'otro'))
+		).toBe(false);
+		expect(await applySignedPowerOn('otra', id, order('Switch.SetConfig', 'restore_last'))).toBe(
+			false
+		);
 	});
 });
 

@@ -6,3 +6,4 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 45 3 * * * root vps-backup.sh langua langua-langua-icqd75 postgres volume:app:/data/clips >>/var/log/vps-backup.log 2>&1
 0 4 * * * root vps-backup.sh librarian librarian-librarian-jorlsm db >>/var/log/vps-backup.log 2>&1
 15 4 * * * root vps-backup.sh scholio scholio-scholio-tozw1h db s3:rustfs:scholio >>/var/log/vps-backup.log 2>&1
+30 4 * * * root vps-backup.sh amigos amigos-amigos-hlwkxh db >>/var/log/vps-backup.log 2>&1

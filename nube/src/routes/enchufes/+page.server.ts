@@ -20,7 +20,9 @@ import {
 	setPaused,
 	setSkipIn,
 	applySignedSchedules,
+	applySignedPowerOn,
 	permitPlug,
+	setPowerOn,
 	scheduleTarget,
 	switchPlug,
 	updatePlug
@@ -35,7 +37,14 @@ import {
 	searchPlugs
 } from '#lib/server/plugs/setup.ts';
 import { offerSignedRules, satelliteRulesState } from '#lib/server/plugs/satellite-rules.ts';
-import { isPlugKind, MAX_ON_HOURS, MAX_PLUG_NAME, plugAddress, TIMER_MINUTES } from '#lib/plugs.ts';
+import {
+	isPlugKind,
+	isPowerOn,
+	MAX_ON_HOURS,
+	MAX_PLUG_NAME,
+	plugAddress,
+	TIMER_MINUTES
+} from '#lib/plugs.ts';
 
 /** Enchufes (#396): the family's smart plugs, on and off, and what they use. */
 export const load: PageServerLoad = async ({ locals }) => {
@@ -353,6 +362,51 @@ export const actions: Actions = {
 			aloud: form.get('aloud') === 'on'
 		});
 		return { noticesSaved: id };
+	},
+	/**
+	 * «Al volver la luz»: saved, and written to the plug; through a satellite that lets nothing
+	 * unsigned down, what this device is to sign (`signPowerOn`). The same again writes it again: a
+	 * plug that has something else.
+	 */
+	powerOn: async ({ request, locals }) => {
+		const form = await request.formData();
+		const id = String(form.get('id') ?? '');
+		const choice = form.get('powerOn');
+		if (!isPowerOn(choice))
+			return fail(400, { powerOnProblem: id, problem: 'Elige qué hace al volver la luz' });
+		try {
+			const done = await setPowerOn(locals.user!.id, id, choice);
+			if (done === false) return fail(404, { problem: 'Ese enchufe ya no está' });
+			return { powerOnSaved: id, signPowerOn: done };
+		} catch (e) {
+			if (e instanceof PlugRefused)
+				return fail(403, { powerOnProblem: id, problem: refusedProblem(e) });
+			return fail(500, {
+				powerOnProblem: id,
+				problem: e instanceof Error ? e.message : 'No se pudo'
+			});
+		}
+	},
+	/** «Al volver la luz», signed by this device (#643): done by its satellite. */
+	applyPowerOn: async ({ request, locals }) => {
+		const form = await request.formData();
+		const id = String(form.get('id') ?? '');
+		const signed = signedOf(form);
+		if (!signed) return fail(400, { powerOnProblem: id, problem: 'Falta la firma' });
+		try {
+			if (!(await applySignedPowerOn(locals.user!.id, id, signed)))
+				return fail(400, { powerOnProblem: id, problem: 'La firma no es de esta orden' });
+		} catch (e) {
+			if (e instanceof PlugOffline)
+				return fail(409, { powerOnProblem: id, problem: 'El enchufe no está conectado' });
+			if (e instanceof PlugRefused)
+				return fail(403, { powerOnProblem: id, problem: refusedProblem(e) });
+			return fail(500, {
+				powerOnProblem: id,
+				problem: e instanceof Error ? e.message : 'No se pudo'
+			});
+		}
+		return { powerOnSaved: id };
 	},
 	/** What a kWh costs, «0,15»; empty, unknown. */
 	price: async ({ request, locals }) => {
