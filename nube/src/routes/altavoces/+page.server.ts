@@ -49,7 +49,10 @@ export const actions: Actions = {
 		const why = await controlSpeakers({ id: locals.user!.id, email: locals.user!.email }, what);
 		if (why) return fail(503, { problem: why });
 	},
-	/** An order on the snapserver, by the satellite (#751): a group silent or back, a source's player. */
+	/**
+	 * An order on the snapserver, by the satellite (#751): a group silent or back, a source's player,
+	 * a speaker's volume.
+	 */
 	satelite: async ({ request, locals }) => {
 		const form = await request.formData();
 		const k = await kitchenOf(locals.user!.id);
@@ -73,6 +76,13 @@ export const actions: Actions = {
 				streamId,
 				command: command as SnapCommand
 			});
+		} else if (kind === 'volumen') {
+			// A speaker's volume (#762): also with nothing playing, as an alarm's music rises to it.
+			const clientId = text(form, 'client');
+			const percent = Number(form.get('percent'));
+			if (!clientId || !Number.isInteger(percent) || percent < 0 || percent > 100)
+				return fail(400, { problem: 'Orden no válida' });
+			why = await orderSpeakers(k.familyId, { kind: 'volumen', clientId, percent });
 		} else return fail(400, { problem: 'Orden no válida' });
 		if (why) return fail(503, { problem: why });
 	}
