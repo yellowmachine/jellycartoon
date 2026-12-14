@@ -8,7 +8,13 @@ import {
 	type AlarmInput,
 	type AlarmPlace
 } from 'comun/alarms.ts';
-import { alarm, alarmPerson, familyPerson } from '#lib/server/db/schema.ts';
+import {
+	alarm,
+	alarmPerson,
+	familyPerson,
+	musicHouse as musicHouseTable,
+	voiceSatellite
+} from '#lib/server/db/schema.ts';
 import type { AnyDb } from '#lib/server/family-scope.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { familyHasHouse, houseAsleep, tellHouse } from '#lib/server/house.ts';
@@ -19,6 +25,21 @@ import { familySatellites, snapclientIdOf, snapserverOf } from '#lib/server/sate
  * which the tests of alarms do not load.
  */
 const musicHouse = () => import('#lib/server/music-house.ts');
+
+/** Whether the music house plays in this satellite's room (#762): its snapserver is the house's. */
+async function musicHouseRoom(k: Kitchen, satelliteId: string) {
+	return k.run(async (tx) => {
+		const [home] = await tx
+			.select({ snapserver: musicHouseTable.snapserver })
+			.from(musicHouseTable);
+		if (!home) return false;
+		const [satellite] = await tx
+			.select({ snapserver: voiceSatellite.snapserver })
+			.from(voiceSatellite)
+			.where(eq(voiceSatellite.id, satelliteId));
+		return satellite?.snapserver === home.snapserver;
+	});
+}
 import { tell } from '#lib/server/inbox.ts';
 import { toldOf } from '#lib/server/agenda/agenda.ts';
 import { nextRing } from './next.ts';
@@ -722,8 +743,7 @@ async function musicOf(k: Kitchen, row: Pick<Row, 'action' | 'music' | 'place'>)
 	if (row.action !== 'musica' || !row.music) return null;
 	const satellite = row.place.startsWith('satelite:') ? row.place.slice('satelite:'.length) : null;
 	if (row.music.house === 'musica') {
-		if (!satellite || !(await (await musicHouse()).musicHousePlace(k.familyId, row.place)))
-			return null;
+		if (!satellite || !(await musicHouseRoom(k, satellite))) return null;
 		return {
 			trackIds: row.music.trackIds,
 			speakerId: snapclientIdOf(satellite),
@@ -897,14 +917,19 @@ async function ringingAt(k: Kitchen, place: AlarmPlace) {
  */
 export async function ringingFor(k: Kitchen, satelliteId: string) {
 	const rows = await ringingAt(k, `satelite:${satelliteId}`);
+	const wholeHouse = rows.some((r) => r.place === 'casa');
+	const snapserver = wholeHouse ? await snapserverOf(k, satelliteId) : null;
+	// Its snapserver the music house's (#762): the house's Snapcast does not reach its room, so the
+	// whole house's (its music too) it says itself.
+	const apart = snapserver !== null && (await musicHouseRoom(k, satelliteId));
 	const bySnapcast =
-		rows.some((r) => r.place === 'casa') &&
-		Boolean(await snapserverOf(k, satelliteId)) &&
-		(await familyHasHouse(k.familyId));
+		wholeHouse && snapserver !== null && !apart && (await familyHasHouse(k.familyId));
 	// Waking with music (#703): the house plays it there; the satellite only stops it.
 	// Played by no house (#762): said here, as one with no music.
 	const withMusic = new Set<number>();
-	for (const r of rows) if (!unplayed.has(r.id) && (await musicOf(k, r))) withMusic.add(r.id);
+	for (const r of rows)
+		if (!unplayed.has(r.id) && !(apart && r.place === 'casa') && (await musicOf(k, r)))
+			withMusic.add(r.id);
 	return {
 		ringing: rows.map((r) => r.label),
 		play: rows

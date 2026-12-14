@@ -280,6 +280,12 @@ describe('alarms with its songs', () => {
 		await until(async () => (await ringingFor(k, 'cocina')).ringing.includes('Con la casa'));
 		await Bun.sleep(20);
 		expect(await ringingFor(k, 'cocina')).toEqual({ ringing: ['Con la casa'], play: [] });
+		// The bedroom plays from the music house's snapserver: the house's Snapcast does not reach
+		// it, so it says it itself.
+		expect(await ringingFor(k, 'dormitorio')).toEqual({
+			ringing: ['Con la casa'],
+			play: ['Con la casa']
+		});
 		const [row] = await db.select().from(alarm).where(eq(alarm.label, 'Con la casa'));
 		expect(row!.ringingSince).not.toBeNull();
 	});
