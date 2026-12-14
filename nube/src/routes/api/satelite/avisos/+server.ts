@@ -5,6 +5,8 @@ import { directHearing } from '#lib/server/house.ts';
 import { plugTasksFor } from '#lib/server/plugs/setup.ts';
 import { speakerOrdersFor } from '#lib/server/speakers-satellite.ts';
 import type { SnapOrder } from 'comun/snap-control.ts';
+import { HOUSE_CALL_CAN, type HouseCall } from 'comun/house-call.ts';
+import { houseCallsFor } from '#lib/server/music-house.ts';
 import { guardsFor, offeredRulesOf } from '#lib/server/plugs/satellite-rules.ts';
 import { watchPlugs } from '#lib/server/plugs/plugs.ts';
 
@@ -45,7 +47,9 @@ import {
  * its network (`plugTasks`, #396), answered at /api/satelite/enchufes. And the plug rules it is
  * offered (`plugRules`, #651), signed by a device or said to it, and what stops each plug's
  * (`plugGuards`: padlock, pause, long heat). And Altavoces' orders on its snapserver
- * (`speakerOrders`, #751), to those that can, answered at /api/satelite/altavoces/orden.
+ * (`speakerOrders`, #751), to those that can, answered at /api/satelite/altavoces/orden. And the
+ * calls to the family's music house (`houseCalls`, #762), to those that can, answered at
+ * /api/satelite/casa-musica.
  * Again on every change. While open, it is there for «Compañía» (#469), which asks only those that
  * say they can (`SATELLITE_CAN_HEADER`): a `say` with `listen` is a question, its answer sent to
  * /api/satelite/compania.
@@ -66,6 +70,7 @@ export const GET: RequestHandler = async ({ request }) => {
 		plugRules: OfferedPlugRules | null;
 		plugGuards: Record<string, PlugGuard>;
 		speakerOrders?: SnapOrder[];
+		houseCalls?: HouseCall[];
 	};
 	const can = (request.headers.get(SATELLITE_CAN_HEADER) ?? '').split(',').map((c) => c.trim());
 	const canAsk = can.includes('compania');
@@ -73,6 +78,8 @@ export const GET: RequestHandler = async ({ request }) => {
 	const canLanguages = can.includes('idiomas');
 	// Watches its snapserver and does Altavoces' orders on it (#751).
 	const canSpeakers = can.includes('altavoces');
+	// Calls the music house for Seilide (#762).
+	const canCall = can.includes(HOUSE_CALL_CAN);
 	return sseResponse<State>(request, (listener) => {
 		const send = () =>
 			void Promise.all([
@@ -114,7 +121,8 @@ export const GET: RequestHandler = async ({ request }) => {
 						plugTasks: plugTasksFor(satellite.id),
 						plugRules,
 						plugGuards,
-						...(canSpeakers ? { speakerOrders: speakerOrdersFor(satellite.id) } : {})
+						...(canSpeakers ? { speakerOrders: speakerOrdersFor(satellite.id) } : {}),
+						...(canCall ? { houseCalls: houseCallsFor(satellite.id) } : {})
 					});
 				})
 				.catch((err) => console.warn('[avisos] Para el satélite', err));

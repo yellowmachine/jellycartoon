@@ -92,7 +92,7 @@ const PROBLEMS: Record<number, string> = {
  * house makes it one of its children (its media-api.ts), giving it only what is for them; an
  * adult, their name, for the account the house makes them the first time.
  */
-async function personHeaders(userId: string): Promise<Record<string, string>> {
+export async function personHeaders(userId: string): Promise<Record<string, string>> {
 	// As themselves (#682): their own account is all the app sees without a family.
 	const [person] = await asUser(userId, (tx) =>
 		tx.select({ name: user.name }).from(user).where(eq(user.id, userId))

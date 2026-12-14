@@ -7,7 +7,7 @@ import { fromCloud } from '#lib/server/media-api.ts';
 /**
  * One of the family's alarms whose time has come (#253), told by the cloud, which keeps them: it
  * rings here, where it is to sound, until someone stops it; or the music stops. Back, where it
- * sounds, for the phones' notice.
+ * sounds, for the phones' notice, and whether its music is on (#762).
  */
 export const POST: RequestHandler = async ({ request }) => {
 	await fromCloud(request);
@@ -23,13 +23,14 @@ export const POST: RequestHandler = async ({ request }) => {
 		: [];
 	const speakerId = typeof body?.speakerId === 'string' ? body.speakerId : null;
 	if (action === 'musica' && !trackIds.length) error(400, 'Aviso sin canciones');
-	return json({
-		where: await ringFromCloud({
+	// And whether its music is on (#762): if not, the cloud has its satellites say it themselves.
+	return json(
+		await ringFromCloud({
 			id,
 			label,
 			place: body.place,
 			action,
 			...(action === 'musica' ? { music: { trackIds, speakerId } } : {})
 		})
-	});
+	);
 };

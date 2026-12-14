@@ -27,6 +27,7 @@
 	import ComoTeAviso from './ComoTeAviso.svelte';
 	import Noticias from './Noticias.svelte';
 	import Satelites from './Satelites.svelte';
+	import CasaMusica from './CasaMusica.svelte';
 	import Compania from './Compania.svelte';
 	import Guardado from 'comun/components/Guardado.svelte';
 	import { avatar, isAvatar } from 'comun/avatars.ts';
@@ -865,6 +866,8 @@
 				<p class="mt-3 text-sm text-red-400">{form.houseProblem}</p>
 			{/if}
 		</section>
+
+		<CasaMusica {data} {form} {tab} />
 
 		<section class={section} id="clave-casa">
 			<h2 class="mb-1 font-semibold">Clave para la casa</h2>

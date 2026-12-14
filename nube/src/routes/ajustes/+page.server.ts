@@ -103,6 +103,12 @@ import {
 } from '#lib/server/satellites.ts';
 import { parseSnapserver } from '#lib/snapserver.ts';
 import {
+	forgetMusicHouse,
+	musicHouseLink,
+	saveMusicHouse,
+	tellMusicHouse
+} from '#lib/server/music-house.ts';
+import {
 	askSoon,
 	COMPANION_LIMITS,
 	companionSettings,
@@ -202,6 +208,8 @@ export const load: PageServerLoad = async ({ locals, request, cookies, url }) =>
 		/** Their news reader's address and user (#428, #638). */
 		news: await news.linkOf(locals.user!.id),
 		house: await houseLink(locals.user!.id),
+		/** The music house (#762): its administrator connects it. */
+		musicHouse: admin ? await musicHouseLink(locals.user!.id) : null,
 		openRouter: await openRouterKeyStart(k),
 		/** The key before, still alive in OpenRouter until deleted there: how it starts and ends. */
 		openRouterOld: admin ? await oldOpenRouterKey(k) : null,
@@ -1205,6 +1213,58 @@ export const actions: Actions = {
 		if (denied) return denied;
 		await forgetHouse(locals.user!.id);
 		return { saved: 'house' };
+	},
+	/**
+	 * The music house (#762): its address in the home's network, the snapserver it feeds (as its
+	 * satellites have it) and the key made in its Ajustes → Casa → «Seilide».
+	 */
+	saveMusicHouse: async ({ request, locals }) => {
+		const denied = await requireAdmin(locals.user!.id, 'musicHouseProblem');
+		if (denied) return denied;
+		const form = await request.formData();
+		const url = houseUrl(String(form.get('url') ?? ''));
+		if (!url)
+			return fail(400, { musicHouseProblem: 'La dirección, con https://, sin nada detrás' });
+		const snapserver = parseSnapserver(String(form.get('snapserver') ?? ''));
+		if (!snapserver)
+			return fail(400, {
+				musicHouseProblem: 'Su snapserver, como lo tienen sus satélites: una IP o un nombre'
+			});
+		const key = String(form.get('key') ?? '').trim() || null;
+		if (key && !/^casita_\w{20,}$/.test(key))
+			return fail(400, {
+				musicHouseProblem:
+					'Esa no es una clave de jellycartoon: empiezan por casita_ (Ajustes → Casa → «Seilide»)'
+			});
+		if (!key && !(await musicHouseLink(locals.user!.id)))
+			return fail(400, { musicHouseProblem: 'Falta la clave' });
+		await saveMusicHouse(locals.user!.id, { url, snapserver, key });
+		return { saved: 'musicHouse' };
+	},
+	forgetMusicHouse: async ({ locals }) => {
+		const denied = await requireAdmin(locals.user!.id, 'musicHouseProblem');
+		if (denied) return denied;
+		await forgetMusicHouse(locals.user!.id);
+		return { saved: 'musicHouse' };
+	},
+	/** The music house asked through a satellite: its albums, as an alarm's song will be looked for. */
+	testMusicHouse: async ({ locals }) => {
+		const k = await kitchenOf(locals.user!.id);
+		try {
+			const { albums } = await tellMusicHouse<{ albums: unknown[] }>(
+				k.familyId,
+				'/musica/catalogo',
+				{
+					method: 'GET',
+					person: { userId: locals.user!.id, email: locals.user!.email },
+					timeoutMs: 25_000
+				}
+			);
+			return { musicHouseOk: `La casa de música contesta: ${albums.length} discos` };
+		} catch (error) {
+			if (error instanceof HouseProblem) return fail(502, { musicHouseProblem: error.message });
+			throw error;
+		}
 	},
 	/** The house asked in this person's name: its series, as the road mode will. */
 	testHouse: async ({ locals }) => {

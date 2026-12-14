@@ -24,6 +24,7 @@ import {
 	reportRules,
 	reportPlugTask,
 	reportSpeakerOrder,
+	reportHouseCall,
 	reportSpeakers,
 	sendOrder,
 	serverName,
@@ -40,6 +41,7 @@ import { fallbackFor, greeting, keepFallbacks, refusedFallback, sayFallback } fr
 import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { followSnapserver } from './snapclient.ts';
 import { createSnapControl } from './snapcast-control.ts';
+import { createHouseCalls } from './house-call.ts';
 import { doPlugTask } from './plugs.ts';
 import { altaPage, doEnrolTask, homeAddress, pageAddress, passwordGate } from './alta.ts';
 import { startRelay } from './relay.ts';
@@ -674,6 +676,9 @@ const speakers = createSnapControl({
 	log
 });
 
+/** The music house (#762): Seilide's calls to it, made in the home's network. */
+const houseCalls = createHouseCalls({ answer: reportHouseCall, log });
+
 /** What rings where it is, as the server says (#241): all of it, and what it says itself. */
 const firstAlarms: Ringing = { ringing: [], play: [] };
 let alarms: Ringing = firstAlarms;
@@ -701,6 +706,7 @@ if (serverReady)
 			speakers.follow(state.snapserver ?? null);
 		}
 		if (state.speakerOrders?.length) void speakers.doOrders(state.speakerOrders);
+		if (state.houseCalls) void houseCalls.doCalls(state.houseCalls);
 		if (state.ringing.join() !== was.ringing.join())
 			log(state.ringing.length ? `Sonando: ${state.ringing.join(', ')}` : 'Nada sonando');
 		if (!state.play.length) hush();

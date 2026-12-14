@@ -18,6 +18,7 @@
 		people={data.people}
 		satellites={data.satellites}
 		house={data.house}
+		musicHouseRooms={data.musicHouseRooms}
 		me={data.me}
 		readonly={data.readonly}
 	/>

@@ -6,6 +6,11 @@ import type {
 	SnapStatus
 } from '../../packages/comun/src/snap-control.ts';
 import {
+	HOUSE_CALL_CAN,
+	type HouseCall,
+	type HouseCallResult
+} from '../../packages/comun/src/house-call.ts';
+import {
 	assistantTurn,
 	HEARING_KEY_HEADER,
 	SATELLITE_CAN_HEADER,
@@ -257,6 +262,8 @@ export interface Ringing {
 	plugGuards?: Record<string, PlugGuard>;
 	/** Seilide's (#751): orders on its snapserver, for Altavoces. */
 	speakerOrders?: SnapOrder[];
+	/** Seilide's (#762): calls to the family's music house, in the home's network. */
+	houseCalls?: HouseCall[];
 }
 
 /** After a dropped channel, tried again this long after. */
@@ -277,7 +284,8 @@ export async function followAlarms(onState: (state: Ringing) => void): Promise<n
 					'x-api-key': KEY!,
 					accept: 'text/event-stream',
 					// «altavoces» (#751): it watches its snapserver and does Seilide's orders on it.
-					[SATELLITE_CAN_HEADER]: 'compania,idiomas,altavoces'
+					// And it calls the music house for Seilide (#762).
+					[SATELLITE_CAN_HEADER]: `compania,idiomas,altavoces,${HOUSE_CALL_CAN}`
 				}
 			});
 			if (!res.ok || !res.body) throw new Error(`${res.status}`);
@@ -340,6 +348,11 @@ export async function reportSpeakers(snapserver: string, status: SnapStatus) {
 /** An order on its snapserver (#751), done or why not. */
 export async function reportSpeakerOrder(result: SnapOrderResult) {
 	await request('/api/satelite/altavoces/orden', JSON.stringify(result), 'application/json');
+}
+
+/** A call to the music house (#762): what it answered, or why it was not reached. */
+export async function reportHouseCall(result: HouseCallResult) {
+	await request('/api/satelite/casa-musica', JSON.stringify(result), 'application/json');
 }
 
 /**

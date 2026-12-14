@@ -152,7 +152,7 @@ export async function ringFromCloud(ring: {
 	action: 'sonar' | 'parar_musica' | 'musica';
 	/** With `musica` (#703): its songs, and the one speaker (null, the whole house). */
 	music?: { trackIds: number[]; speakerId: string | null };
-}) {
+}): Promise<{ where: string; music: boolean }> {
 	const where = placeName(ring.place);
 	if (ring.action === 'musica' && ring.music) {
 		const tracks = await tracksById(ring.music.trackIds);
@@ -165,7 +165,7 @@ export async function ringFromCloud(ring: {
 					ring.music.speakerId ? { speakerId: ring.music.speakerId } : 'house'
 				);
 				log.info('avisos', `Suena con música: «${ring.label}»`, { cloudId: ring.id });
-				return where;
+				return { where, music: true };
 			} catch (error) {
 				log.warn('avisos', 'Sin música para la alarma: suena', {
 					cloudId: ring.id,
@@ -177,7 +177,7 @@ export async function ringFromCloud(ring: {
 		log.info('avisos', `Para la música: «${ring.label}»`);
 		if (!(await stopAfterTrackOnSnapcast().catch(() => false)))
 			await controlSnapcast({ action: 'stop' }).catch(() => {});
-		return where;
+		return { where, music: false };
 	}
 	// The same one again (put off, or the cloud asking twice): only once.
 	await db.delete(alarm).where(eq(alarm.cloudId, ring.id));
@@ -191,7 +191,8 @@ export async function ringFromCloud(ring: {
 	log.info('avisos', `Suena: «${ring.label}»`, { place: ring.place, cloudId: ring.id });
 	changed();
 	void ringServer();
-	return where;
+	// With music asked for (#762): not on, so the cloud has a satellite say it where it is.
+	return { where, music: false };
 }
 
 /** Stopped in the cloud (its Agenda, a phone, put off), or gone there: quiet here too. */

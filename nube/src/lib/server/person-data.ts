@@ -777,6 +777,12 @@ export const PERSON_DATA: Record<string, PersonData> = {
 		joining: 'dropped',
 		zip: false
 	},
+	music_house: {
+		leaving: 'stays',
+		joining: 'dropped',
+		zip: false,
+		note: 'The music house (#762): goes with its satellites, which a joining family drops'
+	},
 	house_key: {
 		leaving: 'stays',
 		joining: 'dropped',

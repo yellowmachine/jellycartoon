@@ -22,6 +22,7 @@ import {
 	heard,
 	house,
 	houseKey,
+	musicHouse,
 	inbox,
 	chatMessage,
 	report,
@@ -194,7 +195,8 @@ export function familyJoinScope(
 		const [connected] = await tx.select({ id: house.familyId }).from(house);
 		const [key] = await tx.select({ id: houseKey.id }).from(houseKey);
 		const [satellite] = await tx.select({ id: voiceSatellite.id }).from(voiceSatellite);
-		if (connected || key || satellite)
+		const [music] = await tx.select({ id: musicHouse.familyId }).from(musicHouse);
+		if (connected || key || satellite || music)
 			return 'Tu familia tiene una casa o satélites conectados: desconéctalos antes en Ajustes → Conexiones';
 		return null;
 	}
