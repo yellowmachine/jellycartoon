@@ -4,20 +4,24 @@ import { stopDjOnSnapcast } from './dj.ts';
 import { controlSnapcast, queueOnSnapcast, snapcastNow, soundOn } from './snapcast.ts';
 
 /**
- * An alarm's music (#703): where it rings (one speaker or the whole house), from low, rising to
- * the volume each speaker had in a minute; stopped by the alarm, each one back to it. A speaker
- * someone moves meanwhile is left as they put it.
+ * An alarm's music (#703): where it rings (one speaker or the whole house), from low, rising in a
+ * minute to the volume each speaker had, or to `LEAST_END` if it had less (a speaker left at 25 %
+ * woke no one, 2026-12-14); stopped by the alarm, each one back to what it had. A speaker someone
+ * moves meanwhile is left as they put it.
  */
 
 /** Where it starts: this part of each one's volume, never under `LOWEST`. */
 const START = 0.15;
 const LOWEST = 5;
+/** Where it ends at least, whatever the speaker had. */
+const LEAST_END = 60;
 const RAMP_MS = 60_000;
 const STEP_MS = 3_000;
 
 let waking: {
 	alarmId: number;
-	speakers: { id: string; to: number; now: number }[];
+	/** `back`: what it had, for when it stops; `to`: where it rises. */
+	speakers: { id: string; back: number; to: number; now: number }[];
 	timer: ReturnType<typeof setInterval>;
 } | null = null;
 
@@ -35,11 +39,10 @@ export async function wakeUpWith(
 	const on = (snapcastNow().speakers ?? []).filter(
 		(s) => s.connected && !s.muted && (where === 'house' || s.id === where.speakerId)
 	);
-	const speakers = on.map((s) => ({
-		id: s.id,
-		to: s.volume,
-		now: Math.max(LOWEST, Math.round(s.volume * START))
-	}));
+	const speakers = on.map((s) => {
+		const to = Math.max(s.volume, LEAST_END);
+		return { id: s.id, back: s.volume, to, now: Math.max(LOWEST, Math.round(to * START)) };
+	});
 	await Promise.all(speakers.map((s) => setVolume(s.id, s.now)));
 	await queueOnSnapcast(tracks, { replace: true });
 	const started = Date.now();
@@ -55,10 +58,8 @@ export async function wakeUpWith(
 				void setVolume(s.id, next);
 			}
 		}
-		if (done === 1 && waking?.timer === timer) {
-			clearInterval(timer);
-			waking = { ...waking, speakers: [] };
-		}
+		// Up: kept, to go back to what each had when it stops.
+		if (done === 1) clearInterval(timer);
 	}, STEP_MS);
 	waking = { alarmId, speakers, timer };
 	log.info('avisos', 'Despierta con música', { alarmId, tracks: tracks.length, where });
@@ -78,6 +79,6 @@ export async function endWakeUp() {
 	await Promise.all(
 		was.speakers
 			.filter((s) => known.find((k) => k.id === s.id)?.volume === s.now)
-			.map((s) => setVolume(s.id, s.to))
+			.map((s) => setVolume(s.id, s.back))
 	);
 }
