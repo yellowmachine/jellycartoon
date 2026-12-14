@@ -9,7 +9,8 @@
 	/**
 	 * Altavoces as a satellite sees the snapserver (#751): each source playing with what it is (its
 	 * own words; else the house's, if it plays), its buttons where it lets them be (else the house's
-	 * «Parar», else silence for its speakers), and each group of speakers, to silence or bring back.
+	 * «Parar», else silence for its speakers), and each group of speakers, to silence or bring back,
+	 * with each speaker's volume, also with nothing playing (#762).
 	 */
 	let {
 		status,
@@ -179,16 +180,42 @@
 			{#each status.groups as g (g.id)}
 				{@const on = g.clients.filter((c) => c.connected)}
 				{#if on.length}
-					<li class="flex items-center justify-between gap-3">
-						<div class="min-w-0">
+					<li class="flex items-start justify-between gap-3">
+						<div class="min-w-0 flex-1">
 							<p class="truncate {g.muted ? 'text-zinc-500' : ''}">
 								{on.map((c) => `${c.name}${c.muted ? ' (en silencio)' : ''}`).join(', ')}
 							</p>
 							<p class="text-xs text-zinc-500">
-								{g.muted ? 'En silencio' : `«${g.streamId}»`} · {on
-									.map((c) => `${c.volume} %`)
-									.join(', ')}
+								{g.muted ? 'En silencio' : `«${g.streamId}»`}
 							</p>
+							<!-- Each speaker's volume, also with nothing playing: an alarm's music rises to it (#762). -->
+							{#each on as c (c.id)}
+								<form
+									method="POST"
+									action="?/satelite"
+									use:enhance={sending}
+									class="mt-2 flex items-center gap-2"
+								>
+									<input type="hidden" name="kind" value="volumen" />
+									<input type="hidden" name="client" value={c.id} />
+									<label class="flex min-w-0 flex-1 items-center gap-2 text-xs text-zinc-400">
+										{#if on.length > 1}<span class="w-20 shrink-0 truncate">{c.name}</span>{/if}
+										<input
+											type="range"
+											name="percent"
+											min="0"
+											max="100"
+											step="5"
+											value={c.volume}
+											aria-label="Volumen de {c.name}"
+											class="min-w-0 flex-1 accent-amber-500"
+											disabled={busy}
+											onchange={(e) => e.currentTarget.form?.requestSubmit()}
+										/>
+										<span class="w-10 shrink-0 text-right tabular-nums">{c.volume} %</span>
+									</label>
+								</form>
+							{/each}
 						</div>
 						<form method="POST" action="?/satelite" use:enhance={sending}>
 							<input type="hidden" name="kind" value="silencio" />
