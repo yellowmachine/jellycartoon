@@ -34,6 +34,11 @@ export const isAlarmPlace = (value: unknown): value is AlarmPlace =>
 export interface AlarmMusic {
 	trackIds: number[];
 	title: string;
+	/**
+	 * Whose songs (#762): `musica`, the family's music house (the one that plays in some satellites'
+	 * rooms); none, the house's.
+	 */
+	house?: 'musica';
 }
 
 /** One of the house's songs to pick for it in Agenda (#703); `then`, the rest of its album. */
@@ -61,7 +66,8 @@ export const isAlarmMusic = (v: unknown): v is AlarmMusic => {
 		m.trackIds.length <= 500 &&
 		m.trackIds.every((t) => Number.isInteger(t)) &&
 		typeof m.title === 'string' &&
-		m.title.length <= 300
+		m.title.length <= 300 &&
+		(m.house === undefined || m.house === 'musica')
 	);
 };
 

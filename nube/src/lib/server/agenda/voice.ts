@@ -18,6 +18,7 @@ import {
 	type AlarmMusic
 } from 'comun/alarms.ts';
 import { HouseProblem, tellHouse } from '#lib/server/house.ts';
+import { musicHousePlace, tellMusicHouse } from '#lib/server/music-house.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import {
 	addAlarm,
@@ -167,16 +168,25 @@ export async function setAlarmByVoice(
 		const me = place || !k.userId ? null : await personOf(k, k.userId);
 		people = me ? [me] : [];
 	}
-	// With a song (#703): looked for now in the house's music, not when it rings.
+	// With a song (#703): looked for now in the house's music, not when it rings; in the music
+	// house's (#762) if it is the one that plays in this satellite's room.
 	const song = typeof args.song === 'string' ? args.song.trim() : '';
 	let music: AlarmMusic | null = null;
 	if (song) {
-		if (!withHouse) return 'Para despertar con una canción hace falta la casa, con su música.';
+		const fromMusicHouse = place ? await musicHousePlace(k.familyId, place) : false;
+		if (!withHouse && !fromMusicHouse)
+			return 'Para despertar con una canción hace falta la casa, con su música.';
+		const asked = { song, artist: typeof args.artist === 'string' ? args.artist : '' };
 		try {
-			music = await tellHouse<AlarmMusic>(k.familyId, '/musica/cancion', {
-				song,
-				artist: typeof args.artist === 'string' ? args.artist : ''
-			});
+			music = fromMusicHouse
+				? {
+						...(await tellMusicHouse<AlarmMusic>(k.familyId, '/musica/cancion', {
+							body: asked,
+							satelliteId: place!.slice('satelite:'.length)
+						})),
+						house: 'musica'
+					}
+				: await tellHouse<AlarmMusic>(k.familyId, '/musica/cancion', asked);
 		} catch (err) {
 			// A 404 of its own says it is not there; any other, a house from before (#703).
 			if (err instanceof HouseProblem && err.status === 404)

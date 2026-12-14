@@ -24,6 +24,7 @@ import {
 	reportRules,
 	reportPlugTask,
 	reportSpeakerOrder,
+	reportHouseCall,
 	reportSpeakers,
 	sendOrder,
 	serverName,
@@ -35,11 +36,12 @@ import {
 	stopAlarms,
 	type Ringing
 } from './server.ts';
-import { beep, hush, play, speakerName } from './sound.ts';
+import { beep, hush, hushRinging, play, speakerName } from './sound.ts';
 import { fallbackFor, greeting, keepFallbacks, refusedFallback, sayFallback } from './fallback.ts';
 import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { followSnapserver } from './snapclient.ts';
 import { createSnapControl } from './snapcast-control.ts';
+import { createHouseCalls } from './house-call.ts';
 import { doPlugTask } from './plugs.ts';
 import { altaPage, doEnrolTask, homeAddress, pageAddress, passwordGate } from './alta.ts';
 import { startRelay } from './relay.ts';
@@ -674,6 +676,9 @@ const speakers = createSnapControl({
 	log
 });
 
+/** The music house (#762): Seilide's calls to it, made in the home's network. */
+const houseCalls = createHouseCalls({ answer: reportHouseCall, log });
+
 /** What rings where it is, as the server says (#241): all of it, and what it says itself. */
 const firstAlarms: Ringing = { ringing: [], play: [] };
 let alarms: Ringing = firstAlarms;
@@ -701,9 +706,11 @@ if (serverReady)
 			speakers.follow(state.snapserver ?? null);
 		}
 		if (state.speakerOrders?.length) void speakers.doOrders(state.speakerOrders);
+		if (state.houseCalls) void houseCalls.doCalls(state.houseCalls);
 		if (state.ringing.join() !== was.ringing.join())
 			log(state.ringing.length ? `Sonando: ${state.ringing.join(', ')}` : 'Nada sonando');
-		if (!state.play.length) hush();
+		// Only what rings: an answer or a «buenos días» playing now goes on.
+		if (!state.play.length) hushRinging();
 		else void ring();
 		void sayOnce();
 		doPlugTasks(state.plugTasks ?? []);
@@ -880,11 +887,11 @@ async function ring() {
 						said = { text, voice: null, failedAt: Date.now() };
 					}
 				}
-				if (said?.voice && alarms.play.length) await play(said.voice);
+				if (said?.voice && alarms.play.length) await play(said.voice, true);
 				else if (alarms.play.length) {
 					// No voice for it: at least its own «din-don».
-					await beep(880);
-					await beep(660);
+					await beep(880, false, true);
+					await beep(660, false, true);
 				}
 			}
 			await sleep(RING_PAUSE_MS);

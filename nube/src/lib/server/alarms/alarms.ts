@@ -13,6 +13,12 @@ import type { AnyDb } from '#lib/server/family-scope.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { familyHasHouse, houseAsleep, tellHouse } from '#lib/server/house.ts';
 import { familySatellites, snapclientIdOf, snapserverOf } from '#lib/server/satellites.ts';
+
+/**
+ * The music house (#762), loaded only when one plays through it: it reaches the family's secrets,
+ * which the tests of alarms do not load.
+ */
+const musicHouse = () => import('#lib/server/music-house.ts');
 import { tell } from '#lib/server/inbox.ts';
 import { toldOf } from '#lib/server/agenda/agenda.ts';
 import { nextRing } from './next.ts';
@@ -227,8 +233,39 @@ export async function stopAlarm(k: Kitchen, id: number, { fromHouse = false } = 
 	changed(k.familyId);
 }
 
+/**
+ * Ringing with music through the music house (#762), by the satellite where it plays: stopped
+ * there, not in the house. In memory: after a restart, the house is told, and the music house's
+ * wake-up ends by itself.
+ */
+const byMusicHouse = new Map<number, string>();
+
+/**
+ * Ringing where no house plays it (#762): off, without its tunnel, its music gone, no satellite to
+ * call the music house. The satellites there say it themselves then (`ringingFor`), as one with no
+ * music: never an alarm that sounds nowhere. In memory, as long as it rings.
+ */
+const unplayed = new Set<number>();
+
 /** The house stops sounding it: stopped here, or gone. */
 async function quietAtHouse(familyId: string, id: number) {
+	unplayed.delete(id);
+	const satelliteId = byMusicHouse.get(id);
+	if (satelliteId) {
+		byMusicHouse.delete(id);
+		await musicHouse()
+			.then(({ tellMusicHouse }) =>
+				tellMusicHouse(familyId, '/avisos/parar', { body: { id }, satelliteId })
+			)
+			.catch((error) => {
+				if (!houseAsleep(error))
+					console.warn('[avisos] La casa de música no se enteró de que se ha parado', {
+						id,
+						error: String(error)
+					});
+			});
+		return;
+	}
 	await tellHouse(familyId, '/avisos/parar', { id }).catch((error) => {
 		if (!houseAsleep(error))
 			console.warn('[avisos] La casa no se enteró de que se ha parado', {
@@ -576,6 +613,9 @@ export async function ringDue(k: Kitchen) {
 			familyId: k.familyId,
 			place: row.place
 		});
+		// Rung again (it repeats, or was put off): played by a house or not, as it goes now.
+		unplayed.delete(row.id);
+		byMusicHouse.delete(row.id);
 		void ringAtHouse(k, row).catch((error) => console.warn('[avisos] Al avisar', error));
 	}
 	// Only a notice, no one to stop it: over when the house's would stop sounding.
@@ -600,31 +640,63 @@ export async function ringDue(k: Kitchen) {
 /**
  * The house rings it (or stops its music), and says where; and the phones of whom it is for, or of
  * everyone if it is the house's, are told, with the app closed (Web Push). With the app open, the
- * banner says it.
+ * banner says it. Its music through the music house (#762) when it plays in that satellite's room.
+ * Not played by any house: its satellites say it themselves (`unplayed`).
  */
 async function ringAtHouse(k: Kitchen, row: Row) {
 	const own = await familySatellites(k.familyId);
 	let where = placeName(row.place, own);
 	// One of Seilide's satellites hears it itself (`ringingFor`); «casa» without a house, too.
-	// Its music (#703): the house plays it, also where one of Seilide's satellites is (its speaker).
+	// Its music (#703): the house plays it, also where one of Seilide's satellites is (its speaker);
+	// or the music house (#762), if it is the one that plays there.
 	const music = await musicOf(k, row);
 	const atHouse =
+		!music?.satelliteId &&
 		row.place !== 'movil' &&
 		(music !== null || !own.some((s) => `satelite:${s.id}` === row.place)) &&
 		(row.place !== 'casa' || (await familyHasHouse(k.familyId)));
-	if (atHouse)
+	const ring = {
+		id: row.id,
+		label: row.label,
+		place: row.place,
+		action: music ? 'musica' : row.action,
+		...(music ? { trackIds: music.trackIds, speakerId: music.speakerId } : {})
+	};
+	// What the house answers: where; and, since #762, whether its music is on (none: it is).
+	type Rung = { where: string; music?: boolean };
+	const missed = () => {
+		if (row.action === 'parar_musica') return;
+		unplayed.add(row.id);
+		changed(k.familyId);
+	};
+	if (music?.satelliteId)
 		try {
-			({ where } = await tellHouse<{ where: string }>(k.familyId, '/avisos', {
-				id: row.id,
-				label: row.label,
-				place: row.place,
-				action: music ? 'musica' : row.action,
-				...music
-			}));
+			const { tellMusicHouse } = await musicHouse();
+			const rung = await tellMusicHouse<Rung>(k.familyId, '/avisos', {
+				body: ring,
+				satelliteId: music.satelliteId
+			});
+			byMusicHouse.set(row.id, music.satelliteId);
+			// Its songs not there, or no Snapcast: it rings as one with no music, where it is.
+			if (rung.music === false) missed();
+		} catch (error) {
+			if (!houseAsleep(error))
+				console.warn('[avisos] La casa de música no contesta', {
+					id: row.id,
+					error: String(error)
+				});
+			missed();
+		}
+	else if (atHouse)
+		try {
+			const rung = await tellHouse<Rung>(k.familyId, '/avisos', ring);
+			where = rung.where;
+			if (music && rung.music === false) missed();
 		} catch (error) {
 			if (!houseAsleep(error))
 				console.warn('[avisos] La casa no contesta', { id: row.id, error: String(error) });
-			where = 'la casa, que no contesta';
+			where = own.length ? 'los satélites, que la casa no contesta' : 'la casa, que no contesta';
+			missed();
 		}
 	if (row.action === 'parar_musica') return;
 	const people = await k.run(async (tx) => (await peopleOf(tx, [row.id]))(row.id));
@@ -640,15 +712,26 @@ async function ringAtHouse(k: Kitchen, row: Row) {
 }
 
 /**
- * What the house plays for one that wakes with music (#703): its songs, and the one speaker if it
- * is a satellite's with Snapcast; null if it has none, or it cannot be heard there (no house, a
- * satellite without Snapcast): then it rings as any other.
+ * What plays for one that wakes with music (#703): its songs, and the one speaker if it is a
+ * satellite's with Snapcast; null if it has none, or it cannot be heard there (no house, a
+ * satellite without Snapcast): then it rings as any other. Its songs from the music house (#762,
+ * `music.house`) only where that house plays, a satellite of its snapserver (`satelliteId`, the one
+ * that calls it).
  */
 async function musicOf(k: Kitchen, row: Pick<Row, 'action' | 'music' | 'place'>) {
 	if (row.action !== 'musica' || !row.music) return null;
+	const satellite = row.place.startsWith('satelite:') ? row.place.slice('satelite:'.length) : null;
+	if (row.music.house === 'musica') {
+		if (!satellite || !(await (await musicHouse()).musicHousePlace(k.familyId, row.place)))
+			return null;
+		return {
+			trackIds: row.music.trackIds,
+			speakerId: snapclientIdOf(satellite),
+			satelliteId: satellite
+		};
+	}
 	if (!(await familyHasHouse(k.familyId))) return null;
 	if (row.place === 'casa') return { trackIds: row.music.trackIds, speakerId: null };
-	const satellite = row.place.startsWith('satelite:') ? row.place.slice('satelite:'.length) : null;
 	if (!satellite || !(await snapserverOf(k, satellite))) return null;
 	return { trackIds: row.music.trackIds, speakerId: snapclientIdOf(satellite) };
 }
@@ -819,12 +902,15 @@ export async function ringingFor(k: Kitchen, satelliteId: string) {
 		Boolean(await snapserverOf(k, satelliteId)) &&
 		(await familyHasHouse(k.familyId));
 	// Waking with music (#703): the house plays it there; the satellite only stops it.
+	// Played by no house (#762): said here, as one with no music.
 	const withMusic = new Set<number>();
-	for (const r of rows) if (await musicOf(k, r)) withMusic.add(r.id);
+	for (const r of rows) if (!unplayed.has(r.id) && (await musicOf(k, r))) withMusic.add(r.id);
 	return {
 		ringing: rows.map((r) => r.label),
 		play: rows
-			.filter((r) => (!bySnapcast || r.place !== 'casa') && !withMusic.has(r.id))
+			.filter(
+				(r) => (!bySnapcast || r.place !== 'casa' || unplayed.has(r.id)) && !withMusic.has(r.id)
+			)
 			.map((r) => r.label)
 	};
 }
@@ -849,8 +935,12 @@ export async function stopRingingAt(k: Kitchen, place: AlarmPlace) {
 	);
 	for (const r of rows) {
 		stoppedAt.set(r.id, Date.now());
-		if ((r.place === 'casa' || r.action === 'musica') && (await familyHasHouse(k.familyId)))
+		if (
+			byMusicHouse.has(r.id) ||
+			((r.place === 'casa' || r.action === 'musica') && (await familyHasHouse(k.familyId)))
+		)
 			void quietAtHouse(k.familyId, r.id);
+		unplayed.delete(r.id);
 		if (r.briefing) briefingAfter(k, r.id, BRIEFING_WAIT_MS);
 	}
 	changed(k.familyId);

@@ -229,6 +229,12 @@ export const SETTINGS_INDEX: SettingsEntry<SettingsTab, SettingsShown>[] = [
 		words: 'jellycartoon dirección túnel rathole conectar series música media'
 	},
 	{
+		id: 'casa-musica',
+		tab: 'conexiones',
+		title: 'Casa de música',
+		words: 'raspberry snapcast snapserver disco alarma canción despertar satélite segunda casa'
+	},
+	{
 		id: 'clave-casa',
 		tab: 'conexiones',
 		title: 'Clave para la casa',

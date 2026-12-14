@@ -16,18 +16,20 @@ import { hasHouse } from '#lib/server/house.ts';
 import { agendaPeople, personOf } from '#lib/server/agenda/agenda.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { familySatellites } from '#lib/server/satellites.ts';
+import { musicHouseSatellites } from '#lib/server/music-house.ts';
 
 /** The Agenda's alarms and timers (#241, #253): the house's and the user's. */
 export const load: PageServerLoad = async ({ locals }) => {
 	const k = await kitchenOf(locals.user!.id);
 	const me = await personOf(k, locals.user!.id);
-	const [people, alarms, satellites, house] = await Promise.all([
+	const [people, alarms, satellites, house, musicHouseRooms] = await Promise.all([
 		agendaPeople(k),
 		listAlarms(k, me),
 		familySatellites(k.familyId),
-		hasHouse(locals.user!.id)
+		hasHouse(locals.user!.id),
+		musicHouseSatellites(k.familyId)
 	]);
-	return { people, alarms, satellites, house, me, readonly: false };
+	return { people, alarms, satellites, house, musicHouseRooms, me, readonly: false };
 };
 
 const kitchen = (locals: App.Locals) => kitchenOf(locals.user!.id);

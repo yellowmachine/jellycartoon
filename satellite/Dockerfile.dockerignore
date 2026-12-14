@@ -10,6 +10,7 @@
 !packages/comun/src/plug-watch.ts
 !packages/comun/src/plug-rules.ts
 !packages/comun/src/snap-control.ts
+!packages/comun/src/house-call.ts
 !satellite/package.json
 !satellite/bun.lock
 !satellite/src

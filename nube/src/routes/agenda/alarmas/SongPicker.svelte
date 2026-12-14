@@ -5,23 +5,37 @@
 
 	/**
 	 * A song of the house's for an alarm (#703): searched as you type by title, artist and album
-	 * (MiniSearch, as Música's), from the house's songs asked once, when it opens.
+	 * (MiniSearch, as Música's), from the house's songs asked once, when it opens. Those of the house
+	 * that plays where it sounds (`place`): the music house's in its satellites' rooms (#762), so a
+	 * song of the other house is dropped when the place changes.
 	 */
-	let { music = $bindable(), class: field }: { music: AlarmMusic | null; class: string } = $props();
+	let {
+		music = $bindable(),
+		place,
+		class: field
+	}: { music: AlarmMusic | null; place: string; class: string } = $props();
 
 	const SHOWN = 8;
 
 	let songs = $state<AlarmSong[] | null>(null);
+	/** Whose they are: the music house's, or the house's (null). */
+	let house = $state<'musica' | null>(null);
 	let problem = $state<string | null>(null);
 	let query = $state('');
 
 	$effect(() => {
 		let gone = false;
-		fetch('/api/music/canciones')
+		songs = null;
+		problem = null;
+		fetch(`/api/music/canciones?lugar=${encodeURIComponent(place)}`)
 			.then(async (res) => {
 				if (!res.ok) throw new Error();
-				const list: AlarmSong[] = await res.json();
-				if (!gone) songs = list;
+				const got: { house: 'musica' | null; songs: AlarmSong[] } = await res.json();
+				if (gone) return;
+				songs = got.songs;
+				house = got.house;
+				// Picked from the other house: its numbers are not this one's.
+				if (music && (music.house ?? null) !== got.house) music = null;
 			})
 			.catch(() => {
 				if (!gone) problem = 'No se llega a la música de casa ahora.';
@@ -52,7 +66,7 @@
 	});
 
 	function pick(s: AlarmSong) {
-		music = songMusic(s);
+		music = house ? { ...songMusic(s), house } : songMusic(s);
 		query = '';
 	}
 </script>

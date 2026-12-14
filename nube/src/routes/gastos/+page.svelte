@@ -135,6 +135,8 @@
 	let editForm = $state<HTMLElement>();
 	/** «Guardar», where a read one is taken to: all filled in, what is left is to save it. */
 	let saveButton = $state<HTMLButtonElement>();
+	/** The short card of a favourite: brought into view when one is touched. */
+	let quickCard = $state<HTMLElement>();
 	/** The total on «Guardar», as it will be saved: « · 23,45 €», nothing while not valid. */
 	function totalOnButton(text: string) {
 		const cents = parseEuros(text);
@@ -194,8 +196,12 @@
 		};
 	}
 
-	/** A favourite, as a new expense of today: on the short card, the whole form a touch away. */
-	function fromFavorite(f: ExpenseFavorite) {
+	/**
+	 * A favourite, as a new expense of today: on the short card, the whole form a touch away. The
+	 * card brought into view, «Guardar» too: on a phone the favourites are above, and it opened out
+	 * of sight.
+	 */
+	async function fromFavorite(f: ExpenseFavorite) {
 		byHand();
 		editing = {
 			...editing!,
@@ -206,6 +212,8 @@
 			// With lines, the total is their sum; without lines nor amount, the one box to fill.
 			quick: { askAmount: f.total === null && !f.lines.some((l) => l.text.trim()) }
 		};
+		await tick();
+		quickCard?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 	}
 
 	/** A favourite's lines in one line: «2 × durum, bebida». */
@@ -797,7 +805,8 @@
 	{#if editing?.quick}
 		{@const e = editing}
 		<section
-			class="mb-8 rounded-lg border border-amber-500/40 bg-zinc-900 p-4"
+			bind:this={quickCard}
+			class="mb-8 scroll-mt-[calc(var(--header-h,0px)+1rem)] rounded-lg border border-amber-500/40 bg-zinc-900 p-4"
 			aria-label="Favorito"
 		>
 			<p class="font-semibold"><span class="text-amber-400">★</span> {e.store}</p>

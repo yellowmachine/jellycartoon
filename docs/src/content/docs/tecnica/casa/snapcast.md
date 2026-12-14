@@ -67,3 +67,11 @@ fuente, no mezcla). Después de actualizar, termina con
 `SNAPCAST_PULSE_SOCKET`. La segunda fuente de snapserver, `Voz` (`HOST_DATA_DIR/snapvoz`), era para
 que los satélites de la casa contestasen en un solo altavoz; los satélites son de Seilide (#329) y
 la app ya no la usa.
+
+Si el snapserver de algunos satélites es otro jellycartoon (una Raspberry con el disco de la música,
+siempre encendida), se conecta en Seilide como **casa de música** (Ajustes → Conexiones → «Casa de
+música»): su dirección dentro de la red, su snapserver tal como lo tienen esos satélites, y una clave
+de su Ajustes → Casa → «Seilide». Seilide no llega a ella desde fuera: la llaman esos satélites por
+él, solo a su `/api/v1/` (#762). Las alarmas con canción de esos satélites buscan la canción en su
+música y suenan desde ella, aunque la casa esté apagada. Si ninguna casa la pone (apagada, sin la
+canción, sin satélite que la llame), el satélite la dice él mismo, con su «din-don».

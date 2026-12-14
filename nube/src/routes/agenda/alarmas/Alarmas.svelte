@@ -34,6 +34,7 @@
 		people,
 		satellites,
 		house,
+		musicHouseRooms = [],
 		me,
 		readonly
 	}: {
@@ -43,6 +44,8 @@
 		satellites: { id: string; name: string }[];
 		/** A house is connected: a timer may sound there. */
 		house: boolean;
+		/** The satellites where the music house plays (#762): songs to wake with there, too. */
+		musicHouseRooms?: string[];
 		/** The user's person: a timer on their phones is theirs. */
 		me: string | null;
 		readonly: boolean;
@@ -363,8 +366,8 @@
 					{/if}
 				</div>
 
-				<!-- With a house, its music to wake with (#703). -->
-				{#if house}
+				<!-- With a house, its music to wake with (#703); or the music house's, in its rooms (#762). -->
+				{#if house || musicHouseRooms.some((id) => e.place === `satelite:${id}`)}
 					<div>
 						<p class="mb-1 text-xs text-zinc-400">Despierta con</p>
 						<div class="mb-2 flex flex-wrap gap-2">
@@ -376,7 +379,7 @@
 							>
 						</div>
 						{#if e.withSong}
-							<SongPicker bind:music={e.music} class={field} />
+							<SongPicker bind:music={e.music} place={e.place} class={field} />
 							<p class="mt-1 text-xs text-zinc-400">
 								Empieza bajo y sube poco a poco. En un satélite sin Snapcast suena el din-don.
 							</p>

@@ -190,6 +190,29 @@ export const house = pgTable(
 	(t) => [familyRows('house_own', t.familyId), adminReads('house_admin_reads')]
 ).enableRLS();
 
+/**
+ * The family's music house (#762): a second jellycartoon, the one that feeds the snapserver some of
+ * its satellites play from (a Raspberry with the music's disk). Not reached from outside: its
+ * satellites in the same network call it for Seilide (music-house.ts). Its address there, the key
+ * it gave (sealed, as the house's) and its snapserver, as the satellites have it in Ajustes.
+ */
+export const musicHouse = pgTable(
+	'music_house',
+	{
+		familyId: text('family_id')
+			.primaryKey()
+			.references(() => family.id, { onDelete: 'cascade' }),
+		url: text('url').notNull(),
+		key: text('key').notNull(),
+		snapserver: text('snapserver').notNull(),
+		updatedAt: timestamp('updated_at')
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date())
+	},
+	(t) => [familyRows('music_house_own', t.familyId), adminReads('music_house_admin_reads')]
+).enableRLS();
+
 /** Set by invitation-scope.ts and family-join-scope.ts while a link is open: the token it carries. */
 const currentInvitationToken = sql`nullif(current_setting('app.invitation_token', true), '')`;
 /** Set by invitation-scope.ts and account-deletion-scope.ts: the email asked about, in lower case. */
