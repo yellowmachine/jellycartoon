@@ -610,6 +610,12 @@ export const PERSON_DATA: Record<string, PersonData> = {
 		zip: false,
 		note: 'Line text → own tag (#459), with its tags'
 	},
+	expense_tag_seen: {
+		leaving: 'stays',
+		joining: 'dropped',
+		zip: false,
+		note: 'Line texts the AI looked at with no own tag to give (#459), with the tags'
+	},
 	food_estimate: {
 		leaving: 'stays',
 		joining: 'dropped',

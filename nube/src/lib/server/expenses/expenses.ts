@@ -42,6 +42,7 @@ import {
 } from 'comun/expenses.ts';
 import { boughtOf } from './bought.ts';
 import { keepReceipt, removeReceipt } from './receipt.ts';
+import { autoTagAfterReceipt } from './auto-tag.ts';
 import { estimateAfterReceipt } from './calories.ts';
 import { ruleEvent } from '#lib/server/rule-events.ts';
 
@@ -293,6 +294,8 @@ export async function addExpense(
 			ruleEvent(k, 'compra', input.store, userId, [], boughtOf(id, input));
 		// Its new products' kcal (#562), if the family uses Calorías.
 		if (input.lines.length) void estimateAfterReceipt(k);
+		// Its new texts, given the family's own tags by the AI (#459), if it has any.
+		if (input.lines.length) void autoTagAfterReceipt(k);
 		return id;
 	} catch (err) {
 		await removeReceipt(k, receipt);
