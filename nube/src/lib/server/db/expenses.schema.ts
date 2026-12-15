@@ -357,7 +357,9 @@ export const expenseTagRule = pgTable(
 	{
 		familyId: familyId(),
 		text: text('text').notNull(),
-		tagId: integer('tag_id').notNull()
+		tagId: integer('tag_id').notNull(),
+		/** Put by the AI (auto-tag.ts), to be reviewed; a person's choice, false, the AI never touches. */
+		byAi: boolean('by_ai').notNull().default(false)
 	},
 	(t) => [
 		primaryKey({ columns: [t.familyId, t.text] }),
@@ -368,6 +370,24 @@ export const expenseTagRule = pgTable(
 			foreignColumns: [expenseTag.familyId, expenseTag.id]
 		}).onDelete('cascade'),
 		familyRows('expense_tag_rule_own', t.familyId)
+	]
+).enableRLS();
+
+/**
+ * The texts with no own tag that the AI has looked at (auto-tag.ts), or a person left with none, so
+ * they are not asked about again and again: `upTo`, the family's newest tag then; a newer tag, and
+ * they are asked about once more.
+ */
+export const expenseTagSeen = pgTable(
+	'expense_tag_seen',
+	{
+		familyId: familyId(),
+		text: text('text').notNull(),
+		upTo: integer('up_to').notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.familyId, t.text] }),
+		familyRows('expense_tag_seen_own', t.familyId)
 	]
 ).enableRLS();
 

@@ -1,5 +1,11 @@
-import { and, asc, eq, gte, inArray, lte, notExists, sql } from 'drizzle-orm';
-import { expense, expenseLine, expenseTag, expenseTagRule } from '#lib/server/db/schema.ts';
+import { and, asc, eq, gte, inArray, lte, max, notExists, sql } from 'drizzle-orm';
+import {
+	expense,
+	expenseLine,
+	expenseTag,
+	expenseTagRule,
+	expenseTagSeen
+} from '#lib/server/db/schema.ts';
 import type { AnyDb } from '#lib/server/family-scope.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { lineKey, type OwnTags } from 'comun/expenses.ts';
@@ -75,17 +81,61 @@ export function tagLines(k: Kitchen, texts: string[], choice: TagChoice): Promis
 						.returning({ id: expenseTag.id })
 				)[0].id;
 		}
-		if (tagId === null) await tx.delete(expenseTagRule).where(inArray(expenseTagRule.text, keys));
-		else
+		if (tagId === null) {
+			await tx.delete(expenseTagRule).where(inArray(expenseTagRule.text, keys));
+			// Left with none by a person: the AI does not give them one again, until a newer tag.
+			await markSeen(tx, k.familyId, keys);
+		} else
 			await tx
 				.insert(expenseTagRule)
 				.values(keys.map((text) => ({ familyId: k.familyId, text, tagId })))
 				.onConflictDoUpdate({
 					target: [expenseTagRule.familyId, expenseTagRule.text],
-					set: { tagId }
+					set: { tagId, byAi: false }
 				});
 		await dropUnused(tx);
 		return true;
+	});
+}
+
+/** The family's newest tag's id (0, none): what a text seen now was seen with. */
+export async function newestTag(tx: AnyDb) {
+	const [row] = await tx.select({ id: max(expenseTag.id) }).from(expenseTag);
+	return row?.id ?? 0;
+}
+
+/** `keys`, seen with the tags there are now (expenseTagSeen). */
+export async function markSeen(tx: AnyDb, familyId: string, keys: string[]) {
+	if (!keys.length) return;
+	const upTo = await newestTag(tx);
+	await tx
+		.insert(expenseTagSeen)
+		.values(keys.map((text) => ({ familyId, text, upTo })))
+		.onConflictDoUpdate({ target: [expenseTagSeen.familyId, expenseTagSeen.text], set: { upTo } });
+}
+
+/** The texts whose tag the AI put, still to be reviewed. */
+export const aiTagged = (k: Kitchen): Promise<string[]> =>
+	k.run(async (tx) =>
+		(
+			await tx
+				.select({ text: expenseTagRule.text })
+				.from(expenseTagRule)
+				.where(eq(expenseTagRule.byAi, true))
+		).map((r) => r.text)
+	);
+
+/** Those the AI tagged, taken as right: as if a person had put them. How many. */
+export function approveTags(k: Kitchen, texts: string[]): Promise<number> {
+	const keys = [...new Set(texts.map(lineKey).filter(Boolean))];
+	if (!keys.length) return Promise.resolve(0);
+	return k.run(async (tx) => {
+		const rows = await tx
+			.update(expenseTagRule)
+			.set({ byAi: false })
+			.where(and(inArray(expenseTagRule.text, keys), eq(expenseTagRule.byAi, true)))
+			.returning({ text: expenseTagRule.text });
+		return rows.length;
 	});
 }
 

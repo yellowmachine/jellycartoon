@@ -1,13 +1,16 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { enhance } from '$app/forms';
+	import { refreshAll } from '$app/navigation';
 	import { euros, lineKey } from 'comun/expenses.ts';
 	import ExpenseTabs from '#lib/components/ExpenseTabs.svelte';
 	import type { PageProps } from './$types';
 
 	/**
 	 * Dinero → Etiquetas (#459): the own tags, renamed or deleted, and every text of the receipts'
-	 * lines, the most bought first, to tick many and give them a tag at once.
+	 * lines, the most bought first, to tick many and give them a tag at once. The AI's (phase 4),
+	 * marked and filtered apart, to be taken as right or changed.
 	 */
 	let { data }: PageProps = $props();
 
@@ -15,7 +18,7 @@
 	const SHOWN = 200;
 
 	let search = $state('');
-	/** `sin`, those with no tag; `todos`; or a tag's id. */
+	/** `sin`, those with no tag; `ia`, those the AI tagged; `todos`; or a tag's id. */
 	let show = $state('sin');
 	const ticked = new SvelteSet<string>();
 	let tag = $state('');
@@ -23,6 +26,20 @@
 	let problem = $state<string | null>(null);
 	let renaming = $state<{ id: number; name: string } | null>(null);
 	let deleting = $state<number | null>(null);
+	/** After «Dar por buenas»: how many. */
+	let approved = $state<number | null>(null);
+
+	const byAi = $derived(new Set(data.byAi));
+	/** Of those ticked, the AI's. */
+	const tickedByAi = $derived([...ticked].filter((key) => byAi.has(key)).length);
+
+	// While the AI tags, the page asked again now and then.
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		clearTimeout(timer);
+		if (data.tagging) timer = setTimeout(() => refreshAll(), 8_000);
+	});
+	onDestroy(() => clearTimeout(timer));
 
 	const tagName = (id: number | undefined) =>
 		id === undefined ? null : (data.own.tags.find((t) => t.id === id)?.name ?? null);
@@ -31,7 +48,13 @@
 		const words = lineKey(search);
 		return data.texts.filter((t) => {
 			const own = data.own.rules[t.key];
-			if (show === 'sin' ? own !== undefined : show !== 'todos' && own !== Number(show))
+			if (
+				show === 'sin'
+					? own !== undefined
+					: show === 'ia'
+						? !byAi.has(t.key)
+						: show !== 'todos' && own !== Number(show)
+			)
 				return false;
 			return !words || t.key.includes(words);
 		});
@@ -62,6 +85,8 @@
 		'rounded-md border-zinc-700 bg-zinc-950 py-1.5 text-sm focus:border-amber-500 focus:ring-amber-500';
 	const button = 'rounded-md px-3 py-1.5 text-sm disabled:opacity-40';
 	const chip = 'rounded bg-amber-900/60 px-1.5 text-xs text-amber-200';
+	/** One the AI put, still to be reviewed. */
+	const aiChip = 'rounded border border-dashed border-sky-500 px-1.5 text-xs text-sky-200';
 	/** A tag's buttons, an icon each: with text they left its name no room on a phone. */
 	const icon = 'shrink-0 rounded-md bg-zinc-800 px-2.5 py-1.5 leading-none hover:bg-zinc-700';
 
@@ -95,6 +120,27 @@
 
 	{#if problem}
 		<p class="mb-4 rounded-md bg-red-950 p-3 text-sm text-red-200">{problem}</p>
+	{/if}
+	{#if data.tagging}
+		<p class="mb-4 rounded-md bg-zinc-900 px-3 py-2 text-sm text-zinc-300">
+			La IA está poniendo tus etiquetas a los textos nuevos… Esta página se pone al día sola.
+		</p>
+	{:else if data.problem}
+		<p class="mb-4 rounded-md bg-red-950 px-3 py-2 text-sm text-red-200">
+			La IA no pudo etiquetar: {data.problem}
+		</p>
+	{:else if data.byAi.length}
+		<p class="mb-4 rounded-md bg-zinc-900 px-3 py-2 text-sm text-zinc-300">
+			La IA ha etiquetado {data.byAi.length === 1 ? '1 texto' : `${data.byAi.length} textos`}:
+			<button class="text-sky-300 underline hover:text-sky-200" onclick={() => (show = 'ia')}
+				>revísalos</button
+			>.
+		</p>
+	{/if}
+	{#if approved !== null}
+		<p role="status" class="mb-4 text-sm text-green-300">
+			{approved === 1 ? '1 texto dado por bueno' : `${approved} textos dados por buenos`}.
+		</p>
 	{/if}
 
 	<h2 class="mb-2 text-lg font-semibold">Tus etiquetas</h2>
@@ -189,7 +235,8 @@
 	<h2 class="mb-1 text-lg font-semibold">Textos de los tickets</h2>
 	<p class="mb-3 text-sm text-zinc-400">
 		Cada texto, con las veces que se ha comprado. La etiqueta vale para todas sus líneas, las de
-		antes y las que vengan.
+		antes y las que vengan. La IA pone tus etiquetas a los textos nuevos (con borde azul hasta que
+		las revises); nunca cambia las que pones tú.
 	</p>
 	<div class="mb-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
 		<input
@@ -201,6 +248,7 @@
 		/>
 		<select bind:value={show} aria-label="Cuáles" class={field}>
 			<option value="sin">Sin etiqueta</option>
+			<option value="ia">De la IA, por revisar ({data.byAi.length})</option>
 			<option value="todos">Todos</option>
 			{#each data.own.tags as t (t.id)}
 				<option value={String(t.id)}>{t.name}</option>
@@ -236,7 +284,9 @@
 						<span class="min-w-0 flex-1">
 							<span class="block truncate"
 								>{t.text}
-								{#if own}<span class={chip}>{own}</span>{/if}</span
+								{#if own}<span class={byAi.has(t.key) ? aiChip : chip}
+										>{own}{byAi.has(t.key) ? ' · IA' : ''}</span
+									>{/if}</span
 							>
 							<span class="block text-xs text-zinc-500"
 								>{t.count} {t.count === 1 ? 'vez' : 'veces'} · la última el {dayText(t.last)}</span
@@ -259,10 +309,18 @@
 		method="post"
 		action="?/tag"
 		class="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-800 bg-zinc-900/95 px-4 py-3 backdrop-blur"
-		use:enhance={done(() => {
-			ticked.clear();
-			name = '';
-		})}
+		use:enhance={({ action }) => {
+			const approving = action.search.includes('approve');
+			return async (r) => {
+				if (approving && r.result.type === 'success')
+					approved = Number(r.result.data?.approved ?? 0);
+				else approved = null;
+				await done(() => {
+					ticked.clear();
+					name = '';
+				})()(r);
+			};
+		}}
 	>
 		{#each [...ticked] as key (key)}
 			<input type="hidden" name="text" value={key} />
@@ -291,6 +349,12 @@
 			<button class="{button} bg-amber-600 font-semibold text-zinc-950 hover:bg-amber-500"
 				>Guardar</button
 			>
+			{#if tickedByAi}
+				<!-- The AI's that are right: as they are, now as if a person had put them. -->
+				<button formaction="?/approve" class="{button} bg-sky-700 font-semibold hover:bg-sky-600"
+					>Dar por buenas ({tickedByAi})</button
+				>
+			{/if}
 			<button
 				type="button"
 				class="{button} bg-zinc-800 hover:bg-zinc-700"
