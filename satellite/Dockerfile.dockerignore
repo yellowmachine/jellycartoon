@@ -14,6 +14,7 @@
 !satellite/package.json
 !satellite/bun.lock
 !satellite/src
+!satellite/asound.conf
 !static/wakeword/melspectrogram.onnx
 !static/wakeword/embedding_model.onnx
 !static/wakeword/hola_casita.onnx

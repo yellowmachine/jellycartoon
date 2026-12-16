@@ -31,6 +31,11 @@ services:
       SERVER_URL: ${SERVER_URL:-}
       SATELLITE_KEY: ${SATELLITE_KEY:-}
       SPEAKER: ${SPEAKER:-}
+      # The mix (#373): with either, the voice, the house's music and LINE_IN play together on SPEAKER,
+      # and a mono copy goes to ECHO_REFERENCE (the reSpeaker XVF3800's USB card, plughw:CARD=Array),
+      # which cancels it from the microphone. Needs the host's loopback card (README.md, «Mezcla»).
+      LINE_IN: ${LINE_IN:-}
+      ECHO_REFERENCE: ${ECHO_REFERENCE:-}
     volumes:
       - ordenes:/data
 

@@ -1,3 +1,4 @@
+import { duckLineIn } from './mix.ts';
 import type { OfferedRules } from './rules.ts';
 import type { PlugGuard, RuleDone } from '../../packages/comun/src/plug-rules.ts';
 import type {
@@ -226,6 +227,8 @@ export async function sendOrder(
  * (404) or the server not answering, nothing: it only helps to hear the order.
  */
 export function duck(on: boolean) {
+	// And the PC's sound coming in through its own mix (#373), which needs no server.
+	duckLineIn(on);
 	if (!serverReady) return;
 	post('/api/salon/bajar', JSON.stringify({ on }), 'application/json').catch(() => {});
 }

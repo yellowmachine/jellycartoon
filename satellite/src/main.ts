@@ -40,6 +40,7 @@ import { beep, hush, hushRinging, play, speakerName } from './sound.ts';
 import { fallbackFor, greeting, keepFallbacks, refusedFallback, sayFallback } from './fallback.ts';
 import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { followSnapserver } from './snapclient.ts';
+import { startMix } from './mix.ts';
 import { createSnapControl } from './snapcast-control.ts';
 import { createHouseCalls } from './house-call.ts';
 import { doPlugTask } from './plugs.ts';
@@ -953,6 +954,8 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
 		process.exit(0);
 	});
 
+// Before anything plays: the voice and the house's music go into it (#373).
+startMix();
 log(
 	`Escuchando «${WAKE_WORDS[model]}» en ${MIC}, ${MIC_RATE} Hz × ${MIC_CHANNELS} (umbral ${THRESHOLD}, margen ${MARGIN_DB} dB${BARGE_IN ? ', se le puede cortar hablando' : ''}); ${serverReady ? `órdenes a ${serverName}` : 'sin servidor: órdenes solo al log'}; ${speakerName ? `altavoz ${speakerName}` : 'sin altavoz'}`
 );
