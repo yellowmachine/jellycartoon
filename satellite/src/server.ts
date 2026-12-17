@@ -143,13 +143,23 @@ async function post<T>(path: string, body: Uint8Array | string, type: string): P
  * The answer read aloud by the server's Piper, as a WAV; null if the server said it through
  * Snapcast (Ajustes → Casa), once heard. With `chime`, a timer's «din-don» before it. With
  * `language`, its own words, said in that language's voice (Seilide's, #647); an answer goes
- * without, as Seilide knows the language it gave it in.
+ * without, as Seilide knows the language it gave it in. `keep`: one it keeps and says again and
+ * again, which Seilide writes back first, as a voice sometimes says it twice.
  */
 export async function speech(
 	text: string,
-	{ chime = false, language }: { chime?: boolean; language?: string } = {}
+	{
+		chime = false,
+		language,
+		keep = false
+	}: { chime?: boolean; language?: string; keep?: boolean } = {}
 ) {
-	const body = JSON.stringify({ text, chime, ...(language ? { language } : {}) });
+	const body = JSON.stringify({
+		text,
+		chime,
+		...(language ? { language } : {}),
+		...(keep ? { keep } : {})
+	});
 	const res = await request('/api/voice/speak', body, 'application/json', SPEECH_TIMEOUT_MS);
 	if (res.status === 204) return null;
 	return new Uint8Array(await res.arrayBuffer());

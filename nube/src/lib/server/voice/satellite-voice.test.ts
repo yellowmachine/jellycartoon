@@ -17,6 +17,8 @@ let inFlight = 0;
 let mostInFlight = 0;
 /** Set, OpenRouter says no with it. */
 let failWith: string | null = null;
+/** By text, what its recordings are heard as, in order (none, written back as said). */
+const heardAs = new Map<string, string[]>();
 /** Every request it got, said or not. */
 const tried: string[] = [];
 // The real one: a mock is the whole process's, and openrouter.test.ts tests it.
@@ -32,8 +34,12 @@ mock.module('#lib/server/openrouter.ts', () => ({
 		mostInFlight = Math.max(mostInFlight, ++inFlight);
 		await new Promise((resolve) => setTimeout(resolve, 5));
 		inFlight--;
-		return { pcm: new Uint8Array(4), rate: 24_000 };
+		// Its «sound», the text itself: the speech to text below reads it back.
+		return { pcm: new TextEncoder().encode(r.input), rate: 24_000 };
 	},
+	// What the recording says, written back: the text itself, unless `heardAs` says otherwise.
+	transcribe: async (r: { audio: ArrayBuffer }) =>
+		heardAs.get(new TextDecoder().decode(new Uint8Array(r.audio).subarray(44)))?.shift() ?? null,
 	// chat.test.ts's, unused here.
 	chatWithTools: async () => {
 		throw new Error('Sin IA en esta prueba');
@@ -80,6 +86,7 @@ const {
 	greetingsOf,
 	phrasesState,
 	satelliteSpeech,
+	saidOnce,
 	assistantNameOf,
 	satelliteVoiceOf,
 	setSatelliteVoice,
@@ -377,5 +384,49 @@ describe('a voice for each language (#647)', () => {
 		expect(voiceKey(spoken)).toBe(voiceKey(spoken, 'es'));
 		expect(voiceKey(spoken, 'fr')).not.toBe(voiceKey(spoken, 'es'));
 		expect(voiceKey(spoken, 'fr')).not.toBe(voiceKey(spoken, 'it'));
+	});
+});
+
+describe('a phrase kept, written back first (said twice, 2026-12-17)', () => {
+	test('once: whatever the accents, signs and capitals', () => {
+		expect(saidOnce('¿Sí?', 'si')).toBe(true);
+		expect(saidOnce('¿Sí?', 'Sí.')).toBe(true);
+		expect(saidOnce('Dime.', 'dime')).toBe(true);
+		expect(saidOnce('¿Qué necesitas?', 'Que necesitas')).toBe(true);
+		// Written back wrong is no reason to record it again: only twice, or much more.
+		expect(saidOnce('¿Sí?', 'Kei te')).toBe(true);
+	});
+
+	test('twice, or with words added: not once', () => {
+		expect(saidOnce('¿Sí?', 'Sí. Sí.')).toBe(false);
+		expect(saidOnce('Dime.', 'Dime. Dime.')).toBe(false);
+		expect(saidOnce('¿Qué necesitas?', '¿Qué necesitas? ¿Qué necesitas?')).toBe(false);
+		expect(saidOnce('Dime.', 'Dime lo que quieras saber')).toBe(false);
+	});
+
+	test('a greeting the satellite keeps: recorded again while it comes twice', async () => {
+		const voice = { voice: 'Leda', tone: '', fillers: [] };
+		asked.length = 0;
+		heardAs.set('Dime.', ['Dime. Dime.', 'Dime.']);
+		await satelliteSpeech(k, 'clave', 'Dime.', { voice, keep: true });
+		expect(asked.map((r) => r.input)).toEqual(['Dime.', 'Dime.']);
+	});
+
+	test('an answer, said once: not written back', async () => {
+		const voice = { voice: 'Leda', tone: '', fillers: [] };
+		asked.length = 0;
+		heardAs.set('Ya.', ['Ya. Ya.']);
+		await satelliteSpeech(k, 'clave', 'Ya.', { voice });
+		expect(asked.map((r) => r.input)).toEqual(['Ya.']);
+		heardAs.clear();
+	});
+
+	test('twice every time: the last one kept, after three', async () => {
+		const voice = { voice: 'Leda', tone: '', fillers: [] };
+		asked.length = 0;
+		heardAs.set('Vale.', ['Vale. Vale.', 'Vale. Vale.', 'Vale. Vale.']);
+		await satelliteSpeech(k, 'clave', 'Vale.', { voice, keep: true });
+		expect(asked.map((r) => r.input)).toEqual(['Vale.', 'Vale.', 'Vale.']);
+		heardAs.clear();
 	});
 });

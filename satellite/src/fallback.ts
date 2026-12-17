@@ -60,7 +60,12 @@ async function record(all: boolean, voice: string | null) {
 	for (const text of texts) {
 		if (!all && (await exists(fileOf(text)))) continue;
 		try {
-			const wav = await speech(text, own.includes(text) ? { language } : {});
+			// Kept and said again and again: Seilide writes it back first (`keep`), as a voice sometimes
+			// says it twice («¿Sí?» twice on every word, 2026-12-17).
+			const wav = await speech(
+				text,
+				own.includes(text) ? { language, keep: true } : { keep: true }
+			);
 			if (wav) await writeFile(fileOf(text), wav);
 		} catch (err) {
 			failed = true;
