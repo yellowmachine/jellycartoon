@@ -42,8 +42,9 @@
 					placeholder="Para deportes, Marca o ESPN; nada de webs de apuestas; si pregunto por tiendas, cerca de casa…"
 					class="{select} w-full"></textarea>
 				<span class="text-xs text-zinc-500"
-					>Vacío: busca donde mejor encaje. Se le pide que no busque nada personal, que diga de
-					cuándo es lo que encuentra y que no se invente nada.</span
+					>Vacío: busca donde mejor encaje. Lo tiene en cuenta al escribir lo que busca (las webs y
+					la zona que pongas) y al leer lo encontrado. Se le pide que no busque nada personal, que
+					diga de cuándo es lo que encuentra y que no se invente nada.</span
 				>
 			</label>
 			<div class="flex items-center gap-3">

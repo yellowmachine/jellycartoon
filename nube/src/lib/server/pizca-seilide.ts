@@ -782,7 +782,17 @@ export async function doOrder(
 	userId: string | null,
 	who: string | null,
 	said: string
-): Promise<{ said: string } | { problem: string }> {
+): Promise<
+	| {
+			said: string;
+			/**
+			 * The family's sources it asked and got nothing from (none, or not answering), by name: the
+			 * voice then searches the web, if it may (#373).
+			 */
+			sourcedEmpty: string[];
+	  }
+	| { problem: string }
+> {
 	const planned = await planOrder(k, userId, who, said);
 	if ('problem' in planned) return planned;
 	const { alone, offered } = planned;
@@ -849,7 +859,14 @@ export async function doOrder(
 		skipped: planned.skipped,
 		offered: offered.length
 	});
-	return { said: parts.join(' ') };
+	return {
+		said: parts.join(' '),
+		// Asked, and nothing to tell nor do came of it.
+		sourcedEmpty:
+			planned.sourced.length && !told.length && !done.length && !offered.length
+				? planned.sourced
+				: []
+	};
 }
 
 /**

@@ -10,7 +10,24 @@ import { localDay, localTime } from 'comun/agenda.ts';
 
 export const WEB_TOOL = 'web_search';
 
-export const webSearchTool: Tool = {
+/**
+ * What never goes into what is searched: it leaves Seilide, for a search engine. The same for the
+ * voice and for Preguntar (Ajustes → La voz says so).
+ */
+const NOTHING_PRIVATE =
+	'Nunca nombres de la familia, direcciones, importes, salud ni nada de sus notas, su agenda o sus papeles: sale de Seilide.';
+
+/**
+ * The family's own words for searching (Ajustes → La voz), also for whoever writes what is searched:
+ * the search engine sees only that, so «nba.com» or their town count only if they are in it.
+ */
+const withHints = (hints: string) =>
+	hints.trim()
+		? ` Lo que la familia pide al buscar sí puede ir en ella (sus webs, su zona): «${hints.trim()}».`
+		: '';
+
+/** The voice's, with the family's words for searching (`hints`). */
+export const webSearchTool = (hints = ''): Tool => ({
 	type: 'function',
 	function: {
 		name: WEB_TOOL,
@@ -21,15 +38,14 @@ export const webSearchTool: Tool = {
 			properties: {
 				query: {
 					type: 'string',
-					description:
-						'La pregunta, completa y con lo que haga falta: «resultados de la NBA de anoche».'
+					description: `La pregunta, completa y con lo que haga falta: «resultados de la NBA de anoche». ${NOTHING_PRIVATE}${withHints(hints)}`
 				}
 			},
 			required: ['query'],
 			additionalProperties: false
 		}
 	}
-};
+});
 
 /** The answer found, for the voice to tell in its words; or why not. */
 export async function searchWeb(apiKey: string, settings: VoiceSettings, query: string) {
@@ -51,7 +67,7 @@ export async function searchWeb(apiKey: string, settings: VoiceSettings, query: 
 }
 
 /** The same in Preguntar, with the same permission: longer, to read, and with its sources. */
-export const chatWebTool: Tool = {
+export const chatWebTool = (hints = ''): Tool => ({
 	type: 'function',
 	function: {
 		name: WEB_TOOL,
@@ -62,15 +78,14 @@ export const chatWebTool: Tool = {
 			properties: {
 				query: {
 					type: 'string',
-					description:
-						'La pregunta, completa; varias cosas parecidas, juntas en una («compatibilidad con Linux y Proton de los juegos A, B y C»). Nunca nombres de la familia, direcciones, importes, salud ni nada de sus notas, su agenda o sus papeles: sale de Seilide.'
+					description: `La pregunta, completa; varias cosas parecidas, juntas en una («compatibilidad con Linux y Proton de los juegos A, B y C»). ${NOTHING_PRIVATE}${withHints(hints)}`
 				}
 			},
 			required: ['query'],
 			additionalProperties: false
 		}
 	}
-};
+});
 
 export async function searchWebForChat(apiKey: string, settings: VoiceSettings, query: string) {
 	const { hints } = settings.web;
