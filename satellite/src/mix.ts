@@ -23,8 +23,11 @@ export const mixing = !!SPEAKER && !!(LINE_IN || ECHO_REFERENCE);
  */
 export const cancelsEcho = mixing && !!ECHO_REFERENCE;
 
-/** Where the voice and the house's music play: the mix, or the speakers themselves. */
+/** Where the voice plays: the mix, or the speakers themselves. */
 export const output = mixing ? 'mezcla' : SPEAKER;
+
+/** Where the house's music (snapclient) plays: the mix on its own volume, or as the voice. */
+export const musicOutput = mixing ? 'mezcla_musica' : output;
 
 /** The loopback's format, asound.conf's. */
 const RATE = '48000';
@@ -89,40 +92,51 @@ export function startMix() {
 	);
 	loop('altavoces', 'mezcla_oida', SPEAKER!, 1);
 	if (ECHO_REFERENCE) loop('referencia', 'mezcla_oida_mono', ECHO_REFERENCE, 2);
+	// The house's music's volume control, made now, before its snapclient starts.
+	makeControl('mezcla_musica');
 	if (LINE_IN) {
-		// Its volume control, made by a moment of silence: ALSA locks it to whoever makes it while
-		// they keep it open, and the copy would, so the satellite could not lower it.
-		spawnSync(
-			'aplay',
-			['-q', '-D', 'mezcla_entrada', '-t', 'raw', '-f', 'S16_LE', '-r', RATE, '-c', '2'],
-			{
-				input: Buffer.alloc((Number(RATE) / 10) * 4),
-				timeout: 5000
-			}
-		);
+		makeControl('mezcla_entrada');
 		loop('entrada', LINE_IN, 'mezcla_entrada', 1);
-		// At full once the copy has it open, as softvol may start it lower.
-		setTimeout(() => duckLineIn(false), 3000);
 	}
+	// At full once the copy and the snapclient have them open, as softvol may start them lower.
+	setTimeout(() => duckMix(false), 3000);
 }
 
-/** How much lower the line in plays while the satellite listens and answers. */
-const LINE_IN_DUCK_DB = 18;
+/**
+ * A volume control, made by a moment of silence through it: ALSA locks it to whoever makes it
+ * while they keep it open, and the copy or the snapclient would, so the satellite could not lower
+ * it.
+ */
+function makeControl(pcm: string) {
+	spawnSync('aplay', ['-q', '-D', pcm, '-t', 'raw', '-f', 'S16_LE', '-r', RATE, '-c', '2'], {
+		input: Buffer.alloc((Number(RATE) / 10) * 4),
+		timeout: 5000
+	});
+}
+
+/** How much lower the line in and the house's music play while the satellite listens and answers. */
+const DUCK_DB = 18;
 
 /**
- * The line in lower (`on`) or back at full: as the house lowers the living room's mpv, here the
- * PC's sound that comes in through the mix. Without a line in, nothing; a failure, only logged.
+ * The line in and the house's music lower (`on`) or back at full: as the house lowers the living
+ * room's mpv, here the PC's sound and the snapclient's, which come in through the mix; only in
+ * this satellite, the rest of the house as it was. Without the mix, nothing; a failure, only logged.
  */
-export function duckLineIn(on: boolean) {
-	if (!mixing || !LINE_IN) return;
-	const level = on ? `-${LINE_IN_DUCK_DB}dB` : '0dB';
-	const amixer = spawn('amixer', ['-q', '-c', 'Loopback', 'sset', 'Entrada', '--', level], {
+export function duckMix(on: boolean) {
+	if (!mixing) return;
+	const level = on ? `-${DUCK_DB}dB` : '0dB';
+	setLevel('Musica', level);
+	if (LINE_IN) setLevel('Entrada', level);
+}
+
+function setLevel(control: string, level: string) {
+	const amixer = spawn('amixer', ['-q', '-c', 'Loopback', 'sset', control, '--', level], {
 		stdio: ['ignore', 'ignore', 'pipe']
 	});
 	let problem = '';
 	amixer.stderr!.on('data', (d: Buffer) => (problem += d.toString()));
 	amixer.on('error', (err) => console.error('amixer', err.message));
 	amixer.on('exit', (code) => {
-		if (code) console.error(`mezcla: no se pudo poner la entrada a ${level}: ${problem.trim()}`);
+		if (code) console.error(`mezcla: no se pudo poner «${control}» a ${level}: ${problem.trim()}`);
 	});
 }

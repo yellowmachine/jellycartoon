@@ -200,8 +200,9 @@ Con la referencia, el satélite sigue oyendo mientras habla: dice la frase al o�
 («¿Sí?», si la familia la quiere, Ajustes → Familia → Satélites de voz) sin dejar de escuchar, y
 la orden dicha encima no se pierde. Sin ella, pita.
 
-Mientras escucha y contesta, el satélite baja 18 dB la entrada (su control «Entrada» en ALSA), como
-la casa baja el mpv del salón. Una tarjeta con escucha directa (la UCA222, su interruptor de monitor)
+Mientras escucha y contesta, el satélite baja 18 dB la entrada y la música de la casa que suena en
+él (sus controles «Entrada» y «Musica» en ALSA), como la casa baja el mpv del salón. La música baja
+solo en ese satélite: el resto de la casa sigue sonando igual. Una tarjeta con escucha directa (la UCA222, su interruptor de monitor)
 la pasa además tal cual a su salida, sin el satélite: ni baja ni se le resta al micrófono. Se apaga,
 y queda solo lo que manda el ordenador; si suena flojo, su volumen al máximo
 (`amixer -c CODEC sset PCM 100%`).
