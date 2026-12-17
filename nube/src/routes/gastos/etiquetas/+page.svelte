@@ -282,12 +282,13 @@
 							class="rounded border-zinc-600 bg-zinc-950 text-amber-600 focus:ring-amber-500"
 						/>
 						<span class="min-w-0 flex-1">
-							<span class="block truncate"
-								>{t.text}
-								{#if own}<span class={byAi.has(t.key) ? aiChip : chip}
+							<span class="block truncate">{t.text}</span>
+							<!-- Below the text, not after it: a long text cut short hid it on a phone. -->
+							{#if own}<span class="mt-0.5 block"
+									><span class={byAi.has(t.key) ? aiChip : chip}
 										>{own}{byAi.has(t.key) ? ' · IA' : ''}</span
-									>{/if}</span
-							>
+									></span
+								>{/if}
 							<span class="block text-xs text-zinc-500"
 								>{t.count} {t.count === 1 ? 'vez' : 'veces'} · la última el {dayText(t.last)}</span
 							>

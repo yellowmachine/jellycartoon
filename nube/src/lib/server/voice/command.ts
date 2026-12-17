@@ -1,4 +1,6 @@
 import { doOrder } from '#lib/server/pizca-seilide.ts';
+import { listSources } from '#lib/server/sources/store.ts';
+import { sourceHost, type SourceDef } from '#lib/pizca/source.ts';
 import { musicSourceOf } from '../music-source.ts';
 import { tickOffBought } from '#lib/server/expenses/bought-list.ts';
 import { STATIONS, COUNTRIES } from 'comun/radio.ts';
@@ -1099,7 +1101,16 @@ const messageTool: Tool = {
  * The family's rules (rules.ts, #331): made from what is said (the AI understands it once, and the
  * server checks it), said back, and taken out. Not for children; on a satellite, the house's.
  */
-function ruleTools(satellite: boolean): Tool[] {
+/**
+ * The family's sources (#711), for «do_now»: what each gives, read from its own site by Seilide.
+ * Before «web_search» (#373): chosen by an adult, a fixed site and typed fields, and cheaper.
+ */
+const sourcesSaid = (sources: SourceDef[]) =>
+	sources.length
+		? ` Lee también las fuentes de la familia, webs que un adulto ha dado de alta y que Seilide consulta por su cuenta: ${sources.map((d) => `«${d.name}» (${d.about}, de ${sourceHost(d.url) ?? '?'})`).join('; ')}. Si una de ellas da lo que piden (un resultado, un precio, un estado), usa esta herramienta antes que «web_search»; si no da nada o no contesta, entonces «web_search», si la tienes.`
+		: '';
+
+function ruleTools(satellite: boolean, sources: SourceDef[] = []): Tool[] {
 	const tool = (name: string, description: string, properties: object, required: string[]) =>
 		({
 			type: 'function',
@@ -1133,7 +1144,8 @@ function ruleTools(satellite: boolean): Tool[] {
 		),
 		tool(
 			'do_now',
-			'Hace ahora algo sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean, también desde un satélite; es la forma de poner o quitar el aviso de citas ya apuntadas. También mira los Deseos de quien habla y, para los juegos de Steam, cómo van en Linux según ProtonDB («de mis deseos de Steam, ¿cuáles van bien en Linux?»): «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». Lo que toca a muchas se le propone en el Buzón para que diga que sí. No para crear una cita (add_event) ni para algo que se comprueba solo más adelante (create_rule). También cuando sigue a lo que acabas de decir («añade un aviso de una hora antes a cada una», «quítales el aviso», después de decir unas citas). Contesta con lo que ha hecho o propuesto.',
+			'Hace ahora algo sobre varias cosas de la Agenda a la vez, que dependen de cuáles sean, también desde un satélite; es la forma de poner o quitar el aviso de citas ya apuntadas. También mira los Deseos de quien habla y, para los juegos de Steam, cómo van en Linux según ProtonDB («de mis deseos de Steam, ¿cuáles van bien en Linux?»): «pon un aviso de una hora antes a todas las citas de médicos de este mes», «quita los avisos de las citas de la semana que viene», «avísame el día antes de todas las citas de Luis». Lo que toca a muchas se le propone en el Buzón para que diga que sí. No para crear una cita (add_event) ni para algo que se comprueba solo más adelante (create_rule). También cuando sigue a lo que acabas de decir («añade un aviso de una hora antes a cada una», «quítales el aviso», después de decir unas citas). Contesta con lo que ha hecho o propuesto.' +
+				sourcesSaid(sources),
 			{
 				text: {
 					type: 'string',
@@ -1334,7 +1346,7 @@ El tiempo («¿qué tiempo hará mañana?», «¿llueve esta tarde?», «¿hace 
 Si pregunta si conviene hacer algo según el tiempo (poner la lavadora y tender, regar, salir en bici, ir a la playa), contesta con el tiempo, sin preguntar. Que un enchufe se llame así no cambia la pregunta: solo es el enchufe si pide encenderlo o apagarlo.
 
 Temporizadores («avísame en 10 minutos», «pon un temporizador de 20 minutos para el horno»): «set_timer», sin preguntar. Con cada orden va la lista de los que hay en este dispositivo.
-Noticias y actualidad («¿qué hay de nuevo?», «¿qué ha pasado con…?»): primero «news», las fuentes de la casa, sin preguntar; cuenta lo que digan, corto y diciendo de qué medio. Si no está ahí, o es un resultado, un horario o un precio, «web_search» si la tienes, con la pregunta completa; si no la tienes, di que no puedes buscar en internet (se activa en Ajustes → La voz, en Seilide).
+Noticias y actualidad («¿qué hay de nuevo?», «¿qué ha pasado con…?»): primero «news», las fuentes de la casa, sin preguntar; cuenta lo que digan, corto y diciendo de qué medio. Si no está ahí, o es un resultado, un horario o un precio: primero una fuente de la familia con «do_now», si alguna lo da; si no, «web_search» si la tienes, con la pregunta completa; si no la tienes, di que no puedes buscar en internet (se activa en Ajustes → La voz, en Seilide).
 Alarmas y recordatorios a una hora («despiértame a las 7», «todos los días laborables a las 7:30», «el jueves a las 9 la cita del médico», «recuérdame a las 12 que llame al restaurante»): «set_alarm», sin preguntar, con lo que hay que hacer como nombre. Con cada orden va la lista de alarmas, con su número: para quitarla, saltarse unos días sin quitarla («hoy ya me he levantado», «mañana no me despiertes», «en vacaciones no»), deshacer un salto, cambiarle la hora o los días, pausarla o pararla, «change_alarm» con ese número (nunca la quites para ponerla de nuevo); si no está claro cuál, usa «ask».
 - «¿Cuánto le queda (a la pasta)?»: contesta con esa lista, sin herramientas.
 - «Otro de 5 minutos» es uno nuevo (nombre vacío), no el que ya hay de 5 minutos; «vuelve a empezar el de la pasta» sí usa su nombre.
@@ -1644,6 +1656,9 @@ async function runTool(
 				said
 			);
 			if ('problem' in done) return `No se ha hecho: ${done.problem} Díselo.`;
+			// A source with nothing for it (#373): the web next, if it may; never said as an answer.
+			if (done.sourcedEmpty.length)
+				return `${done.sourcedEmpty.join(', ')} no ha dado nada para esto.${ctx.settings.web.on ? ' Búscalo con «web_search», sin decir nada antes.' : ' Di que no lo has encontrado.'}`;
 			ctx.outcome.done++;
 			return `${done.said} Díselo corto.`;
 		}
@@ -2733,7 +2748,8 @@ async function voiceTurn(
 		companion,
 		musicFrom,
 		{ heard, answer: language },
-		voice
+		voice,
+		familySources
 	] = await Promise.all([
 		openRouterKey(k),
 		voiceSettings(k),
@@ -2756,7 +2772,9 @@ async function voiceTurn(
 		// What it answers in (#647): a satellite's, as Ajustes says; Spanish everywhere else.
 		satellite ? languagesOf(k, satellite.id).catch(() => SPANISH) : SPANISH,
 		// What it is called (#690).
-		satelliteVoiceOf(k)
+		satelliteVoiceOf(k),
+		// The family's sources (#711, Reglas → Fuentes): read through «do_now», before the web (#373).
+		kid ? [] : listSources(k).catch(() => [])
 	]);
 	/**
 	 * The language its answer is in (#647): the one it answers in; «como le hablen», the one the
@@ -2968,7 +2986,12 @@ async function voiceTurn(
 		...tools(house.speakers, house.rooms, house.salon, house.clipMinutes),
 		...(house.tools as Tool[]),
 		messageTool,
-		...(kid ? [] : ruleTools(Boolean(satellite))),
+		...(kid
+			? []
+			: ruleTools(
+					Boolean(satellite),
+					familySources.map((x) => x.def)
+				)),
 		...(kid ? [] : [markDoseTool]),
 		...(kid ? [] : [plannedTripsTool]),
 		...(plugs ? [plugSwitchTool, plugPauseTool, plugSkipTool] : []),
@@ -2987,7 +3010,7 @@ async function voiceTurn(
 		usedLearnedTool,
 		...(kid ? [] : memoryTools(Boolean(satellite))),
 		...(kid ? [] : [newsTool]),
-		...(settings.web.on ? [webSearchTool] : []),
+		...(settings.web.on ? [webSearchTool(settings.web.hints)] : []),
 		converseTool
 	]
 		.map((t) =>

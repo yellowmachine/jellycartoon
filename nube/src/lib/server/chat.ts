@@ -1348,7 +1348,7 @@ export async function askChat(
 			search: (query) => searchWebForChat(apiKey, settings, query),
 			tools: [
 				...TOOLS,
-				...(settings.web.on ? [chatWebTool] : []),
+				...(settings.web.on ? [chatWebTool(settings.web.hints)] : []),
 				PROPOSE_PLAN,
 				READ_ERRANDS,
 				PROPOSE_ERRAND_CHANGE,
