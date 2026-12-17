@@ -5,12 +5,17 @@ import { controlsOf, resetControls, saveControls } from '#lib/server/game-contro
 import { allGames, SYSTEMS } from '#lib/server/games.ts';
 import { gamesRoot } from '#lib/server/library/paths.ts';
 
-/** The person's buttons for one console (#176), `?consola=`, or the first with games. */
+/**
+ * The person's buttons for one console (#176), `?consola=`, or the first with games. Not the old
+ * computers': their games' keys are chosen in each game's menu (comun/game-keys.ts).
+ */
 export const load: PageServerLoad = async ({ url, locals }) => {
 	if (!gamesRoot) error(404, 'No hay carpeta de juegos (GAMES_DIR)');
-	const systems = (await allGames()).map((s) => ({ id: s.id, name: s.name }));
+	const systems = (await allGames())
+		.filter((s) => !SYSTEMS[s.id].keyboard)
+		.map((s) => ({ id: s.id, name: s.name }));
 	const system = url.searchParams.get('consola') ?? systems[0]?.id;
-	if (!system || !SYSTEMS[system]) return { systems, system: null };
+	if (!system || !SYSTEMS[system] || SYSTEMS[system].keyboard) return { systems, system: null };
 	return {
 		systems,
 		system,

@@ -1,0 +1,1 @@
+ALTER TABLE "own_game" ADD COLUMN "keys" jsonb;

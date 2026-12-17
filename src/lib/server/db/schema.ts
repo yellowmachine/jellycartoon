@@ -24,6 +24,7 @@ import type { SubtitleStyle } from 'comun/subtitle-style.ts';
 import type { WikiPage } from 'comun/wikidata/wikidata.ts';
 import type { TitleProposal } from '#lib/episode-titles.ts';
 import type { DjOptions } from 'comun/music.ts';
+import type { GameKeys } from 'comun/game-keys.ts';
 import { session, user } from './auth.schema';
 
 export const series = pgTable('series', {
@@ -1166,6 +1167,11 @@ export const game = pgTable(
 			.$type<{ id: string; title: string; year: number | null; description: string | null }[]>()
 			.notNull()
 			.default([]),
+		/**
+		 * An old computer's game (Amstrad, Spectrum): the keys the gamepad's buttons are, chosen in its
+		 * menu for the whole house (comun/game-keys.ts); null, the usual ones.
+		 */
+		keys: jsonb('keys').$type<GameKeys>(),
 		updatedAt: timestamp('updated_at').notNull().defaultNow()
 	},
 	(t) => [unique('game_system_file').on(t.system, t.file)]

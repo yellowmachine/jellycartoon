@@ -47,6 +47,18 @@
 			const rom = params.get('rom') ?? '';
 			/** In a browser (#405), not the TV view with its remote. */
 			const web = params.get('vista') === 'web';
+			/**
+			 * An old computer's game (game-keys.ts): each of the gamepad's buttons that is one of its keys,
+			 * to that key's place on the keyboard (`code`). Not there for the consoles.
+			 */
+			let keys = (() => {
+				try {
+					const given = JSON.parse(params.get('keys') ?? 'null');
+					return given && typeof given === 'object' ? given : null;
+				} catch {
+					return null;
+				}
+			})();
 			// Only the app's games.
 			if (rom.startsWith('/api/juegos/')) {
 				window.EJS_player = '#game';
@@ -65,8 +77,12 @@
 					'save-save-interval': '60',
 					// EmulatorJS has them on only where it takes the browser for a phone, and a tablet's may
 					// pass for a computer. Without a touch screen they are not shown (showTouchButtons).
-					...(web ? { 'virtual-gamepad': 'enabled' } : {})
+					...(web ? { 'virtual-gamepad': 'enabled' } : {}),
+					// An old computer's (Amstrad, Spectrum): its keyboard to the core, for the gamepad's keys.
+					...(keys ? { keyboardInput: 'enabled' } : {})
 				};
+				// Its disk as it is: EmulatorJS would give the core a `.cue` around it, which it does not read.
+				if (keys) window.EJS_disableCue = true;
 				// A BIOS (Neo Geo's `neogeo.zip`), next to the game and as it is: FBNeo looks for it
 				// there, zipped. EJS_biosUrl would unzip it.
 				const bios = params.get('bios') ?? '';
@@ -98,6 +114,7 @@
 					const shader = params.get('shader');
 					if (shader) emulator.changeSettingOption?.('shader', shader);
 					if (web) showTouchButtons(emulator);
+					if (keys) pressKeys(emulator);
 					await loadCartridge(emulator).catch(() => {});
 					emulator.on('saveSaveFiles', sendCartridge);
 					ready.resolve();
@@ -130,6 +147,66 @@
 					return {};
 				}
 			})();
+
+			/** The standard gamepad's number of each button that can be a key. */
+			const KEY_PADS = {
+				a: 0,
+				b: 1,
+				x: 2,
+				y: 3,
+				lb: 4,
+				rb: 5,
+				lt: 6,
+				rt: 7,
+				select: 8,
+				start: 9,
+				up: 12,
+				down: 13,
+				left: 14,
+				right: 15
+			};
+			/** Others chosen in the game's menu (GamePlayer), from now on: the game goes on. */
+			window.setKeys = (given) => {
+				if (keys && given && typeof given === 'object') keys = given;
+			};
+			/** The keys the gamepad presses, so that they are not taken for the remote's. */
+			const fromPad = new WeakSet();
+
+			/**
+			 * The gamepad's keys, pressed while their buttons are held (the left stick is the cross too),
+			 * where the core hears the keyboard (EmulatorJS' element, as RetroArch listens there). Not
+			 * while paused (in the game's menu): what was held is let go. Its buttons still do what
+			 * EmulatorJS gives them: the CPC's joystick, which a disk's list of files is chosen with.
+			 */
+			function pressKeys(emulator) {
+				const target = document.querySelector(window.EJS_player);
+				const held = new Set();
+				const send = (type, code) => {
+					const event = new KeyboardEvent(type, { code, bubbles: true, cancelable: true });
+					fromPad.add(event);
+					target.dispatchEvent(event);
+				};
+				const stick = (pad, button) => {
+					const [x = 0, y = 0] = pad.axes;
+					if (button === 'up') return y < -0.5;
+					if (button === 'down') return y > 0.5;
+					if (button === 'left') return x < -0.5;
+					if (button === 'right') return x > 0.5;
+					return false;
+				};
+				requestAnimationFrame(function poll() {
+					const pads = emulator.paused ? [] : navigator.getGamepads().filter((p) => p?.connected);
+					const now = new Set();
+					for (const [button, code] of Object.entries(keys))
+						if (pads.some((p) => p.buttons[KEY_PADS[button]]?.pressed || stick(p, button)))
+							now.add(code);
+					for (const code of held) if (!now.has(code)) send('keyup', code);
+					for (const code of now) if (!held.has(code)) send('keydown', code);
+					held.clear();
+					for (const code of now) held.add(code);
+					requestAnimationFrame(poll);
+				});
+			}
 
 			/**
 			 * The cartridge's save (#176), what the game itself saves: the person's, on the server.
@@ -285,6 +362,7 @@
 			addEventListener(
 				'keydown',
 				(e) => {
+					if (fromPad.has(e)) return;
 					// The remote's Home (F7) to the TV view, as everywhere else: the frame gets the keys now.
 					if (e.key === 'F7') parent.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7' }));
 					// Its Back: out of the game, to the page it was opened from. Done here, as EmulatorJS

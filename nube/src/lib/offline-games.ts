@@ -19,7 +19,7 @@ export const PLAYER_PAGE = '/juegos/emulador.html';
 
 /**
  * EmulatorJS' cores for each of its systems, the first being the one it uses: its getCores() in
- * 4.2.3, for the consoles the house has (SYSTEMS in jellycartoon's games.ts).
+ * 4.2.3, for the consoles the house has (SYSTEMS in comun's game-systems.ts).
  */
 const CORES: Record<string, string> = {
 	nes: 'fceumm',
@@ -29,7 +29,10 @@ const CORES: Record<string, string> = {
 	segaMS: 'smsplus',
 	segaMD: 'genesis_plus_gx',
 	atari2600: 'stella2014',
-	arcade: 'fbneo'
+	arcade: 'fbneo',
+	// The old computers': their core by its own name, which EmulatorJS takes as it is.
+	crocods: 'crocods',
+	fuse: 'fuse'
 };
 
 /**

@@ -1,3 +1,4 @@
+import type { GameKeys, Keyboard } from 'comun/game-keys.ts';
 import type { Shader } from 'comun/game-shaders.ts';
 
 /** What the games' pages get (#176, #405), from the house itself or, in Seilide, through it. */
@@ -48,6 +49,11 @@ export interface PlayerData {
 	cartridge: string;
 	controls: unknown;
 	shader: { own: Shader | null; inherited: Shader };
+	/**
+	 * An old computer's game (Amstrad, Spectrum): its keyboard, and the keys the family gave the
+	 * gamepad's buttons for it (null, the usual ones). Not there for the consoles.
+	 */
+	keys?: { keyboard: Keyboard; own: GameKeys | null };
 	/**
 	 * Where its saved games, sessions and shader are asked for: `/api/juegos` (the house's) by
 	 * default; Seilide's own games, from the family's bucket (#564), at `/api/juegos/propios`.

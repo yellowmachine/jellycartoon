@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { SYSTEMS } from 'comun/game-systems.ts';
 import { EJS_DATA, emulatorFiles, gameFiles, offlineGameHref } from './offline-games.ts';
 import type { PlayerData } from 'comun/games.ts';
 
@@ -26,9 +27,8 @@ test("a console's core, with WebGL 2 and without, from EmulatorJS' pinned versio
 	expect(files.every((f) => f.startsWith('https://cdn.emulatorjs.org/4.2.3/data/'))).toBe(true);
 });
 
-test("every console of the house has its core (jellycartoon's SYSTEMS)", () => {
-	for (const core of ['nes', 'snes', 'gb', 'gba', 'segaMS', 'segaMD', 'atari2600', 'arcade'])
-		expect(emulatorFiles(core)).not.toBeNull();
+test("every console has its core (comun's SYSTEMS)", () => {
+	for (const { core } of Object.values(SYSTEMS)) expect(emulatorFiles(core)).not.toBeNull();
 	expect(emulatorFiles('psx')).toBeNull();
 });
 

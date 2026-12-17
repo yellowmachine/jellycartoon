@@ -43,7 +43,7 @@ export function gamesOf(
 		if (parts.length !== 2) continue;
 		const [folder, file] = parts;
 		const system = folder.toLowerCase();
-		if (!isSystem(system) || !mayBeGame(file)) continue;
+		if (!isSystem(system) || !mayBeGame(file, system)) continue;
 		const name = nameOf(file);
 		// The same file in `snes/` and `SNES/`: the first one.
 		const id = `${system}/${file}`;

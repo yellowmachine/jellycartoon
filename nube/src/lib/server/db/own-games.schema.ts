@@ -13,6 +13,7 @@ import {
 import { user } from './auth.schema.ts';
 import { family, familyRows, onlyTheirs } from './family.schema.ts';
 import type { GameLookup } from 'comun/wikidata/game-lookup.ts';
+import type { GameKeys } from 'comun/game-keys.ts';
 
 /**
  * «Tus juegos» (#564): the games a family keeps in its own S3/R2/Backblaze…, one folder per
@@ -75,7 +76,12 @@ export const ownGame = pgTable(
 		/** And its title screen, for the top of its page. */
 		titleScreen: text('title_screen').$type<'si' | 'no'>(),
 		/** Its card from Wikidata (comun's lookUpGameInfo), looked up the first time its page opens. */
-		info: jsonb('info').$type<GameLookup>()
+		info: jsonb('info').$type<GameLookup>(),
+		/**
+		 * An old computer's game (Amstrad, Spectrum): the keys the gamepad's buttons are, chosen in its
+		 * menu for the whole family (comun/game-keys.ts); null, the usual ones.
+		 */
+		keys: jsonb('keys').$type<GameKeys>()
 	},
 	(t) => [
 		uniqueIndex('own_game_family_system_file').on(t.familyId, t.system, t.file),
