@@ -89,6 +89,7 @@ import { converse, CONVERSE_SENTENCES } from './converse.ts';
 import { voiceFellBack } from './alarm.ts';
 import { leakedCalls, withoutTags } from './leaked-calls.ts';
 import { searchWeb, WEB_TOOL, webSearchTool } from './web-search.ts';
+import { startingTools } from './slow.ts';
 import { NEWS_TOOL, newsAnswer, newsTool, pickNews } from './news.ts';
 import {
 	pauseByVoice,
@@ -3177,6 +3178,8 @@ async function voiceTurn(
 		// Each call done gives the device something to do; a failed one says why, and gives nothing.
 		const said: string[] = [];
 		let oneRound = true;
+		// Something slow among them (searching the web): a satellite that waits says its phrase now.
+		startingTools(answer.toolCalls.map((call) => call.function.name));
 		for (const call of answer.toolCalls) {
 			// Noted above: nothing to do.
 			if (call.function.name === 'used_learned') {

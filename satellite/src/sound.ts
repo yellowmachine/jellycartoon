@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { SAMPLE_RATE } from '../../packages/comun/src/wakeword.ts';
 import { toWav } from '../../packages/comun/src/wakeword-recorder.ts';
+import { output } from './mix.ts';
 
 /**
  * The satellite's speaker (#223, phase 3): `aplay` on `SPEAKER`, an ALSA device such as
@@ -10,6 +11,9 @@ import { toWav } from '../../packages/comun/src/wakeword-recorder.ts';
 const SPEAKER = process.env.SPEAKER || null;
 
 export const speakerName = SPEAKER;
+
+/** Where it plays: the speakers, or the mix that reaches them (mix.ts, #373). */
+const DEVICE = output;
 
 /** The `aplay` playing now, and those waiting: one at a time, as the device takes only one. */
 let current: ReturnType<typeof spawn> | null = null;
@@ -44,7 +48,7 @@ export function hushRinging() {
 
 function playNow(wav: Uint8Array, rings: boolean): Promise<void> {
 	return new Promise((resolve) => {
-		const aplay = spawn('aplay', ['-D', SPEAKER!, '-q', '-'], {
+		const aplay = spawn('aplay', ['-D', DEVICE!, '-q', '-'], {
 			stdio: ['pipe', 'ignore', 'pipe']
 		});
 		current = aplay;

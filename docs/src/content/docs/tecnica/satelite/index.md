@@ -85,24 +85,27 @@ La privada, `cosign.key`, nunca va al repositorio; la pública, `satellite/cosig
 
 ## Los ajustes del `.env`
 
-| Variable                   | Por defecto         | Para qué                                                                                                                                                                                                                   |
-| -------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SERVER_URL`               | (obligatoria)       | La dirección de Seilide, la que enseña al darlo de alta.                                                                                                                                                                   |
-| `SATELLITE_KEY`            | (obligatoria)       | Su clave, también de ahí. Sin ellas dos el compose no se levanta.                                                                                                                                                          |
-| `MIC`                      | `default`           | El micrófono, por su nombre en ALSA (`arecord -L`).                                                                                                                                                                        |
-| `MIC_RATE`, `MIC_CHANNELS` | `48000`, `2`        | Lo que da el micrófono tal cual (`/proc/asound/cardN/stream0`), para que ALSA no tenga que convertir. Un micrófono de un canal: `MIC_CHANNELS=1`.                                                                          |
-| `SPEAKER`                  | (el de por defecto) | El altavoz, por su nombre en ALSA (`aplay -L`).                                                                                                                                                                            |
-| `SNAPCLIENT_SOUNDCARD`     | (el de `SPEAKER`)   | Otro altavoz para la música de la casa.                                                                                                                                                                                    |
-| `WAKE_WORD`                | `hola_casita`       | Su palabra, hasta que la familia elija una en Seilide: `hola_casita`, `alexa`, `okapi`, `ocarina`, `kusanagi`, `makoto`, `oye_alizee`, `bonjour_alizee`, `eccomi_qua`, `oye_jimena` o `juliana`.                           |
-| `WAKE_THRESHOLD`           | `0.3`               | Cuánto tiene que parecerse lo que oye a la palabra (0 a 1). Más bajo, la oye mejor, pero también se despierta más sin que se la digan.                                                                                     |
-| `WAKE_MARGIN_DB`           | `15`                | Cuánto más fuerte que el ruido de fondo tiene que ser la voz para contar como que se habla, como el «Margen» del móvil.                                                                                                    |
-| `WAKE_SILENCE_MS`          | `800`               | Cuánto silencio, en milisegundos, da la orden por acabada. Más corto contesta antes, pero corta a quien hace una pausa.                                                                                                    |
-| `WAKE_EARLY_MS`            | `300`               | Con este silencio manda ya lo dicho a oír, sin esperar al final, y contesta antes; `0`, no.                                                                                                                                |
-| `BARGE_IN`                 | `0`                 | `1`: también oye la palabra mientras piensa o contesta, y le corta para oír la nueva orden (#373). Solo con un micrófono que cancele el eco (un reSpeaker XVF3800, con el altavoz en su salida): si no, se oye a sí mismo. |
-| `PLUG_PORT`                | `8790`              | El puerto donde se conectan los enchufes Shelly ([por el satélite](#los-enchufes-por-el-satélite)). En la red de casa; no se publica fuera.                                                                                |
-| `ALTA_CLAVE`               | (vacía)             | Opcional: con ella, su página `/alta` se abre para administrar los aparatos, como «administra los aparatos». Solo en el satélite, nunca en Seilide.                                                                        |
-| `TZ`                       | `Europe/Madrid`     | Su hora.                                                                                                                                                                                                                   |
-| `COMPOSE_PROFILES`         | (vacío)             | `dns` en uno solo de los satélites: el [DNS de la casa](#el-dns-de-la-casa-adguard-home).                                                                                                                                  |
+| Variable                   | Por defecto         | Para qué                                                                                                                                                                                                                                          |
+| -------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_URL`               | (obligatoria)       | La dirección de Seilide, la que enseña al darlo de alta.                                                                                                                                                                                          |
+| `SATELLITE_KEY`            | (obligatoria)       | Su clave, también de ahí. Sin ellas dos el compose no se levanta.                                                                                                                                                                                 |
+| `MIC`                      | `default`           | El micrófono, por su nombre en ALSA (`arecord -L`).                                                                                                                                                                                               |
+| `MIC_RATE`, `MIC_CHANNELS` | `48000`, `2`        | Lo que da el micrófono tal cual (`/proc/asound/cardN/stream0`), para que ALSA no tenga que convertir. Un micrófono de un canal: `MIC_CHANNELS=1`.                                                                                                 |
+| `MIC_CHANNEL`              | (vacía)             | Solo ese canal del micrófono (desde 0), en vez de mezclarlos: el reSpeaker XVF3800 da el sonido sin eco en el `0` y el micrófono en bruto en el `1`.                                                                                              |
+| `SPEAKER`                  | (el de por defecto) | El altavoz, por su nombre en ALSA (`aplay -L`).                                                                                                                                                                                                   |
+| `SNAPCLIENT_SOUNDCARD`     | (el de `SPEAKER`)   | Otro altavoz para la música de la casa.                                                                                                                                                                                                           |
+| `LINE_IN`                  | (vacía)             | Otra entrada que suena por los altavoces, mezclada con la voz y la música: el sonido de un PC por una tarjeta USB (`plughw:CARD=CODEC`). Enciende [la mezcla](#la-mezcla-voz-música-y-entrada).                                                   |
+| `ECHO_REFERENCE`           | (vacía)             | La tarjeta del micrófono que cancela el eco (el reSpeaker XVF3800: `plughw:CARD=Array`): le llega en mono lo que suena, aunque los altavoces cuelguen de otra. Enciende [la mezcla](#la-mezcla-voz-música-y-entrada).                             |
+| `WAKE_WORD`                | `hola_casita`       | Su palabra, hasta que la familia elija una en Seilide: `hola_casita`, `alexa`, `okapi`, `ocarina`, `kusanagi`, `makoto`, `oye_alizee`, `bonjour_alizee`, `eccomi_qua`, `oye_jimena` o `juliana`.                                                  |
+| `WAKE_THRESHOLD`           | `0.3`               | Cuánto tiene que parecerse lo que oye a la palabra (0 a 1). Más bajo, la oye mejor, pero también se despierta más sin que se la digan.                                                                                                            |
+| `WAKE_MARGIN_DB`           | `15`                | Cuánto más fuerte que el ruido de fondo tiene que ser la voz para contar como que se habla, como el «Margen» del móvil.                                                                                                                           |
+| `WAKE_SILENCE_MS`          | `800`               | Cuánto silencio, en milisegundos, da la orden por acabada. Más corto contesta antes, pero corta a quien hace una pausa.                                                                                                                           |
+| `WAKE_EARLY_MS`            | `300`               | Con este silencio manda ya lo dicho a oír, sin esperar al final, y contesta antes; `0`, no.                                                                                                                                                       |
+| `BARGE_IN`                 | `0`                 | `1`: también oye la palabra mientras piensa o contesta, y le corta para oír la nueva orden (#373). Solo con un micrófono que cancele el eco (un reSpeaker XVF3800, con el altavoz en su salida o con `ECHO_REFERENCE`): si no, se oye a sí mismo. |
+| `PLUG_PORT`                | `8790`              | El puerto donde se conectan los enchufes Shelly ([por el satélite](#los-enchufes-por-el-satélite)). En la red de casa; no se publica fuera.                                                                                                       |
+| `ALTA_CLAVE`               | (vacía)             | Opcional: con ella, su página `/alta` se abre para administrar los aparatos, como «administra los aparatos». Solo en el satélite, nunca en Seilide.                                                                                               |
+| `TZ`                       | `Europe/Madrid`     | Su hora.                                                                                                                                                                                                                                          |
+| `COMPOSE_PROFILES`         | (vacío)             | `dns` en uno solo de los satélites: el [DNS de la casa](#el-dns-de-la-casa-adguard-home).                                                                                                                                                         |
 
 «Por defecto» es lo que pone el compose si la variable falta; el `.env.example` que se copia al
 instalar ya trae `WAKE_WORD="alexa"` y `WAKE_THRESHOLD="0.5"`. Cambiar el `.env` necesita
@@ -162,6 +165,50 @@ Se le dice al momento, sin tocar la Raspberry; vacío, sin música.
 Suena por el mismo altavoz que la voz (`SPEAKER`), o por otro con `SNAPCLIENT_SOUNDCARD`. Si
 la Raspberry tenía el `snapclient` de Debian, se quita, para que no suene dos veces:
 `sudo systemctl disable --now snapclient`.
+
+## La mezcla: voz, música y entrada
+
+Una tarjeta de sonido USB deja sonar a un solo programa, y la del reSpeaker XVF3800 además solo
+reproduce a 16 kHz, que para música no vale. Con `LINE_IN` o `ECHO_REFERENCE` en el `.env`, el
+satélite lo mezcla todo él (#373): su voz, la música de la casa y la entrada suenan juntas, a 48 kHz,
+por los altavoces de `SPEAKER` (una tarjeta buena, como la Behringer UCA222 por su salida RCA), y al
+reSpeaker le llega solo una copia en mono, para restarla de lo que oye: así se le puede hablar con
+música alta, y con `BARGE_IN=1` también mientras contesta. Nada va enchufado al jack del reSpeaker.
+
+Mezcla con lo que trae ALSA (`satellite/asound.conf`, `satellite/src/mix.ts`): todo suena en
+`dmix` sobre la tarjeta de bucle del kernel, y `alsaloop` lleva lo mezclado a los altavoces y al
+reSpeaker, corrigiendo la diferencia de reloj entre tarjetas. La tarjeta de bucle se carga en la
+Raspberry, una vez:
+
+```sh
+echo snd-aloop | sudo tee /etc/modules-load.d/snd-aloop.conf
+sudo modprobe snd-aloop
+```
+
+Por ejemplo, con el reSpeaker de micrófono y el PC del salón entrando por la Behringer:
+
+```sh
+MIC="plughw:CARD=Array"
+MIC_RATE="16000"
+MIC_CHANNEL="0"
+SPEAKER="plughw:CARD=CODEC"
+ECHO_REFERENCE="plughw:CARD=Array"
+LINE_IN="plughw:CARD=CODEC"
+```
+
+Con la referencia, el satélite sigue oyendo mientras habla: dice la frase al oír la palabra
+(«¿Sí?», si la familia la quiere, Ajustes → Familia → Satélites de voz) sin dejar de escuchar, y
+la orden dicha encima no se pierde. Sin ella, pita.
+
+Mientras escucha y contesta, el satélite baja 18 dB la entrada (su control «Entrada» en ALSA), como
+la casa baja el mpv del salón. Una tarjeta con escucha directa (la UCA222, su interruptor de monitor)
+la pasa además tal cual a su salida, sin el satélite: ni baja ni se le resta al micrófono. Se apaga,
+y queda solo lo que manda el ordenador; si suena flojo, su volumen al máximo
+(`amixer -c CODEC sset PCM 100%`).
+
+Si antes un servicio de la Raspberry llevaba esa entrada a los altavoces (`alsaloop` en
+`~/.config/systemd/user/`), se para, que la tarjeta ya es del satélite:
+`systemctl --user disable --now pc-salon`.
 
 ### Altavoces en Seilide
 

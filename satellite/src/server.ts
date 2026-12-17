@@ -1,3 +1,4 @@
+import { duckLineIn } from './mix.ts';
 import type { OfferedRules } from './rules.ts';
 import type { PlugGuard, RuleDone } from '../../packages/comun/src/plug-rules.ts';
 import type {
@@ -20,7 +21,9 @@ import {
 	type DirectHearing,
 	type PlugTask,
 	type PlugTaskResult,
+	VOICE_STREAM,
 	type VoiceReply,
+	type VoiceSlow,
 	type VoiceTurn
 } from '../../packages/comun/src/voice.ts';
 
@@ -199,7 +202,9 @@ export async function hearEarly(wav: Uint8Array, signal: AbortSignal) {
 export async function sendOrder(
 	wav: Uint8Array,
 	onHeard?: (text: string) => void,
-	heard?: Promise<string | null> | null
+	heard?: Promise<string | null> | null,
+	/** Seilide's «va a tardar» (#373): the AI started something slow, as searching the web. */
+	onSlow?: () => void
 ) {
 	const text =
 		(await heard) ??
@@ -209,11 +214,14 @@ export async function sendOrder(
 	onHeard?.(text);
 	orderSentAt = Date.now();
 	if (Date.now() - lastAt > HISTORY_IDLE_MS) history = [];
-	const reply = await post<VoiceReply>(
+	const res = await request(
 		'/api/voice/command',
 		JSON.stringify({ text, history }),
-		'application/json'
+		'application/json',
+		TIMEOUT_MS,
+		{ headers: { accept: `${VOICE_STREAM}, application/json` } }
 	);
+	const reply = await readReply(res, onSlow);
 	history = [...history, { role: 'user' as const, content: text }, assistantTurn(reply)].slice(
 		-HISTORY_TURNS
 	);
@@ -222,10 +230,40 @@ export async function sendOrder(
 }
 
 /**
+ * The order's answer: in parts (comun/voice.ts, VOICE_STREAM), «va a tardar» told as it comes and
+ * the reply last; from a Seilide that does not send it so, the reply alone.
+ */
+export async function readReply(res: Response, onSlow?: () => void): Promise<VoiceReply> {
+	if (!res.body || !res.headers.get('content-type')?.includes(VOICE_STREAM))
+		return (await res.json()) as VoiceReply;
+	const decoder = new TextDecoder();
+	let rest = '';
+	let reply: VoiceReply | null = null;
+	const take = (line: string) => {
+		if (!line.trim()) return;
+		const value = JSON.parse(line) as VoiceSlow | VoiceReply;
+		if ('slow' in value) onSlow?.();
+		else reply = value;
+	};
+	for await (const part of res.body) {
+		rest += decoder.decode(part, { stream: true });
+		for (let end = rest.indexOf('\n'); end >= 0; end = rest.indexOf('\n')) {
+			take(rest.slice(0, end));
+			rest = rest.slice(end + 1);
+		}
+	}
+	take(rest + decoder.decode());
+	if (!reply) throw new ServerError('/api/voice/command: terminó sin respuesta', 502);
+	return reply;
+}
+
+/**
  * The living room's TV (mpv) lower while listening and answering, as from the phone. Without mpv
  * (404) or the server not answering, nothing: it only helps to hear the order.
  */
 export function duck(on: boolean) {
+	// And the PC's sound coming in through its own mix (#373), which needs no server.
+	duckLineIn(on);
 	if (!serverReady) return;
 	post('/api/salon/bajar', JSON.stringify({ on }), 'application/json').catch(() => {});
 }

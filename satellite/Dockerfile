@@ -14,6 +14,8 @@ RUN bun build satellite/src/main.ts --target=node --external onnxruntime-node --
 FROM node:24-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends alsa-utils snapclient \
 	&& rm -rf /var/lib/apt/lists/*
+# Its mix (#373), when LINE_IN or ECHO_REFERENCE is set: see the file and src/mix.ts.
+COPY satellite/asound.conf /etc/asound.conf
 WORKDIR /satellite
 # ONNX Runtime's usage reports, off: nothing leaves the satellite but the orders.
 ENV ORT_DISABLE_TELEMETRY=1

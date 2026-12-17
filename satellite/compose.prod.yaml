@@ -22,6 +22,8 @@ services:
       MIC: ${MIC:-default}
       MIC_RATE: ${MIC_RATE:-48000}
       MIC_CHANNELS: ${MIC_CHANNELS:-2}
+      # Only one channel (from 0): the reSpeaker XVF3800's echo-cancelled one is 0 (#373). Empty, all mixed.
+      MIC_CHANNEL: ${MIC_CHANNEL:-}
       # The word that wakes it (comun/wake-words.ts): hola_casita, alexa, okapi, ocarina, kusanagi, makoto, oye_alizee, bonjour_alizee, eccomi_qua, oye_jimena or juliana.
       # Only until the family chooses one in Seilide (Ajustes), which then counts for all of them.
       WAKE_WORD: ${WAKE_WORD:-hola_casita}
@@ -35,6 +37,11 @@ services:
       SERVER_URL: ${SERVER_URL:?SERVER_URL is required}
       SATELLITE_KEY: ${SATELLITE_KEY:?SATELLITE_KEY is required}
       SPEAKER: ${SPEAKER:-}
+      # The mix (#373): with either, the voice, the house's music and LINE_IN play together on SPEAKER,
+      # and a mono copy goes to ECHO_REFERENCE (the reSpeaker XVF3800's USB card, plughw:CARD=Array),
+      # which cancels it from the microphone. Needs the host's loopback card (README.md, «Mezcla»).
+      LINE_IN: ${LINE_IN:-}
+      ECHO_REFERENCE: ${ECHO_REFERENCE:-}
       PLUG_PORT: ${PLUG_PORT:-8790}
       # Optional (#643): its page /alta opens the window to give a device with it, as «añade un
       # aparato» said to it. Only here, never in Seilide: not SATELLITE_KEY, which goes there.
