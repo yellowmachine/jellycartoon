@@ -132,6 +132,7 @@ export async function playerPage(
 	userId: string
 ): Promise<PlayerData> {
 	const { game, row } = await foundGame(params);
+	const keyboard = SYSTEMS[game.system].keyboard;
 	return {
 		title: game.title,
 		core: SYSTEMS[game.system].core,
@@ -149,6 +150,8 @@ export async function playerPage(
 		/** The person's buttons for its console. */
 		controls: await controlsOf(userId, game.system),
 		/** The house's shader for it (/juegos/shaders): its own, and the one it has without it. */
-		shader: await shaderFor(game.system, row.id)
+		shader: await shaderFor(game.system, row.id),
+		/** An old computer's: the keys the house gave the gamepad for it. */
+		...(keyboard ? { keys: { keyboard, own: row.keys ?? null } } : {})
 	};
 }

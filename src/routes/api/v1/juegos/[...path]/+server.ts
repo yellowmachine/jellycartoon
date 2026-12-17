@@ -10,13 +10,15 @@ import * as savePicture from '../../../juegos/partida/[id]/imagen/+server.ts';
 import * as sessions from '../../../juegos/sesiones/+server.ts';
 import * as session from '../../../juegos/sesiones/[id]/+server.ts';
 import * as backdrop from '../../../fondo/juego/[id]/+server.ts';
+import * as keys from '../../../juegos/teclas/[gameId]/+server.ts';
 
 type Methods = Partial<Record<'GET' | 'POST' | 'PUT' | 'DELETE', RequestHandler<never>>>;
 
 /**
  * What the game itself asks for while played from Seilide (#405), which passes it on under its own
  * `/api/juegos/…`, as the player asks at home: the same handlers, in the name of the person, an
- * adult. Only these: not RetroDECK nor Steam, on the salon's PC, nor the house-wide shader.
+ * adult. Only these: not RetroDECK nor Steam, on the salon's PC, nor the house-wide shader. An old
+ * computer's keys, yes: the browser's player is the one that uses them.
  */
 const ROUTES: [string, Methods][] = [
 	['cartucho/:gameId', cartridge],
@@ -26,6 +28,7 @@ const ROUTES: [string, Methods][] = [
 	['partida/:id', save],
 	['sesiones/:id', session],
 	['sesiones', sessions],
+	['teclas/:gameId', keys],
 	['imagen/:id/:kind', picture],
 	['fondo/:id', backdrop],
 	[':system/:file', rom]

@@ -23,6 +23,14 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 	import { onMount, tick } from 'svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { SHADERS, shaderName, type Shader } from 'comun/game-shaders.ts';
+	import {
+		KEY_BUTTONS,
+		KEYBOARDS,
+		keyLabel,
+		keysOr,
+		type GameKeys,
+		type KeyButton
+	} from 'comun/game-keys.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 
 	let { data, nav, saveId = 0, web = false }: GamePlayerProps = $props();
@@ -114,6 +122,8 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 			// The house's are for the TV: on a phone they can make the game slow.
 			shader: web ? 'disabled' : (data.shader.own ?? data.shader.inherited),
 			...(web ? { vista: 'web' } : {}),
+			// Those it starts with: changed in the menu, they go to the player without reloading it.
+			...(data.keys ? { keys: JSON.stringify(keysOr(data.keys.own)) } : {}),
 			...(data.bios ? { bios: data.bios } : {})
 		})}`
 	);
@@ -139,6 +149,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		picture?: (emulator: Emulator) => Promise<Blob>;
 		cartridgeReady?: Promise<void>;
 		saveCartridge?: () => Promise<void>;
+		setKeys?: (keys: GameKeys) => void;
 	};
 	const player = () => frame?.contentWindow as Player | null | undefined;
 	const emulator = () => (player()?.EJS_emulator?.started ? player()!.EJS_emulator! : null);
@@ -234,7 +245,9 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 	 * page.state: the TV layout reloads the page's data when the window gets the focus back (from
 	 * the frame, here), and that empties page.state.
 	 */
-	let menu = $state<'menu' | 'partidas' | 'imagen' | null>(null);
+	let menu = $state<'menu' | 'partidas' | 'imagen' | 'teclas' | 'tecla' | null>(null);
+	/** How many of the menu's steps are in the history: back to the game, past them all. */
+	const DEPTH = { menu: 1, partidas: 2, imagen: 2, teclas: 2, tecla: 3 } as const;
 	/**
 	 * The picture of the moment it was paused at, for «Guardar partida»: taken before pausing, as a
 	 * paused emulator draws nothing and the browser has no picture of it to give.
@@ -262,7 +275,8 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		// Back: one step less. Several at once (history.go) are one popstate: those, done already.
 		const back = () => {
 			if (skipBack) skipBack = false;
-			else if (menu === 'partidas') menu = 'menu';
+			else if (menu === 'partidas' || menu === 'teclas') menu = 'menu';
+			else if (menu === 'tecla') menu = 'teclas';
 			else if (menu === 'imagen') {
 				preview(shader);
 				menu = 'menu';
@@ -304,7 +318,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 
 	/** Back to the game: the menu's steps out of the history, and the menu closed now. */
 	function close() {
-		const steps = menu === 'partidas' || menu === 'imagen' ? 2 : 1;
+		const steps = menu ? DEPTH[menu] : 1;
 		skipBack = true;
 		menu = null;
 		history.go(-steps);
@@ -441,6 +455,63 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		}
 	}
 
+	/**
+	 * An old computer's keys on the gamepad (game-keys.ts), for the whole family: its buttons with
+	 * the key each one is, and the computer's keys to choose one from. Kept as soon as chosen, and
+	 * the game goes on with them.
+	 */
+	let ownKeys = $derived<GameKeys | null>(data.keys?.own ?? null);
+	const keyMap = $derived(keysOr(ownKeys));
+	/** The button whose key is being chosen. */
+	let choosing = $state<KeyButton | null>(null);
+
+	function showKeys() {
+		message = '';
+		choosing = null;
+		nav.pushState('', { gameMenu: 'teclas' } as never);
+		menu = 'teclas';
+	}
+
+	function chooseKeyFor(button: KeyButton) {
+		message = '';
+		choosing = button;
+		nav.pushState('', { gameMenu: 'tecla' } as never);
+		menu = 'tecla';
+	}
+
+	async function saveKeys(keys: GameKeys | null) {
+		if (busy) return false;
+		busy = true;
+		try {
+			const res = await fetch(`${api}/teclas/${data.gameId}`, {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ keys })
+			});
+			if (!res.ok) throw new Error(await res.text());
+			ownKeys = keys;
+			player()?.setKeys?.(keysOr(keys));
+			return true;
+		} catch {
+			message = 'No se pudo guardar';
+			return false;
+		} finally {
+			busy = false;
+		}
+	}
+
+	/** That key for the button being chosen (null: none, the button does what it did), and back. */
+	async function chooseKey(code: string | null) {
+		if (!choosing) return;
+		const next: GameKeys = { ...keyMap };
+		if (code) next[choosing] = code;
+		else delete next[choosing];
+		if (!(await saveKeys(next))) return;
+		skipBack = true;
+		menu = 'teclas';
+		history.back();
+	}
+
 	function restart() {
 		emulator()?.gameManager.restart();
 		close();
@@ -483,7 +554,13 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 			else if (down(12) || down(14) || down(13) || down(15)) {
 				const buttons = [...(menuBox?.querySelectorAll<HTMLElement>('button') ?? [])];
 				const at = buttons.indexOf(document.activeElement as HTMLElement);
-				const step = down(12) || down(14) ? -1 : 1;
+				// In a grid (the keys'), up and down a whole row.
+				const cols = Number(
+					(document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-cols]')
+						?.dataset.cols ?? 1
+				);
+				const row = down(12) || down(13) ? cols : 1;
+				const step = (down(12) || down(14) ? -1 : 1) * row;
 				buttons[Math.min(Math.max(at + step, 0), buttons.length - 1)]?.focus();
 			}
 			pressed = now;
@@ -540,7 +617,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 				<h2 class="mb-2 text-5xl font-bold">{data.title}</h2>
 				<p class="mb-8 text-xl text-zinc-400">En pausa · Atrás para seguir jugando</p>
 				<div class="flex flex-col gap-3">
-					{#each [{ label: 'Continuar', run: close }, { label: 'Guardar partida', run: save }, { label: 'Cargar partida', run: showSaves }, ...(web ? [] : [{ label: `Imagen: ${shaderName(shader)}`, run: showShaders }]), { label: 'Reiniciar', run: restart }, { label: 'Salir', run: exit }] as option (option.run)}
+					{#each [{ label: 'Continuar', run: close }, { label: 'Guardar partida', run: save }, { label: 'Cargar partida', run: showSaves }, ...(web ? [] : [{ label: `Imagen: ${shaderName(shader)}`, run: showShaders }]), ...(data.keys ? [{ label: 'Teclas del mando', run: showKeys }] : []), { label: 'Reiniciar', run: restart }, { label: 'Salir', run: exit }] as option (option.run)}
 						<button
 							class="rounded-2xl border-2 border-white/10 bg-zinc-900 px-8 py-4 text-left text-3xl font-semibold transition duration-150 focus-visible:scale-105 focus-visible:border-lime-300 focus-visible:bg-zinc-800 disabled:opacity-50"
 							disabled={busy}
@@ -577,6 +654,66 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 						</button>
 					{/each}
 				</div>
+			</div>
+		{:else if menu === 'teclas' && data.keys}
+			{@const keyboard = data.keys.keyboard}
+			<div class="flex max-h-full w-full max-w-xl flex-col">
+				<h2 class="mb-2 text-5xl font-bold">Teclas del mando</h2>
+				<p class="mb-6 text-xl text-zinc-400">
+					Para este juego, para toda la familia · Atrás para volver al menú
+				</p>
+				{#if message}
+					<p class="mb-4 text-2xl text-zinc-300">{message}</p>
+				{/if}
+				<div class="flex flex-col gap-2 overflow-y-auto p-1">
+					{#each KEY_BUTTONS as b (b.id)}
+						<button
+							class="flex justify-between rounded-xl border-2 border-white/10 bg-zinc-900 px-6 py-2 text-left text-2xl transition duration-150 focus-visible:scale-105 focus-visible:border-lime-300 focus-visible:bg-zinc-800 disabled:opacity-50"
+							aria-current={b.id === choosing}
+							disabled={busy}
+							onclick={() => chooseKeyFor(b.id)}
+						>
+							<span class="font-semibold">{b.label}</span>
+							<span class={keyMap[b.id] ? 'text-lime-300' : 'text-zinc-500'}
+								>{keyMap[b.id] ? keyLabel(keyboard, keyMap[b.id]!) : 'Como el mando'}</span
+							>
+						</button>
+					{/each}
+					<button
+						class="mt-2 rounded-xl border-2 border-white/10 bg-zinc-900 px-6 py-2 text-left text-2xl transition duration-150 focus-visible:scale-105 focus-visible:border-lime-300 focus-visible:bg-zinc-800 disabled:opacity-50"
+						disabled={busy || !ownKeys}
+						onclick={() => saveKeys(null)}>Las de siempre: Q A O P y espacio</button
+					>
+				</div>
+			</div>
+		{:else if menu === 'tecla' && data.keys && choosing}
+			{@const keyboard = data.keys.keyboard}
+			{@const button = KEY_BUTTONS.find((b) => b.id === choosing)}
+			<div class="flex max-h-full w-full max-w-5xl flex-col">
+				<h2 class="mb-2 text-5xl font-bold">{button?.label}</h2>
+				<p class="mb-6 text-xl text-zinc-400">Qué tecla es · Atrás para dejarla como estaba</p>
+				{#if message}
+					<p class="mb-4 text-2xl text-zinc-300">{message}</p>
+				{/if}
+				<div class="grid grid-cols-10 gap-2 overflow-y-auto p-1" data-cols="10">
+					{#each KEYBOARDS[keyboard] as k (k.code)}
+						<button
+							class={[
+								'rounded-lg border-2 border-white/10 bg-zinc-900 px-2 py-3 text-2xl font-semibold transition duration-150 focus-visible:scale-110 focus-visible:border-lime-300 focus-visible:bg-zinc-800 disabled:opacity-50',
+								k.label.length > 2 && 'text-base'
+							]}
+							aria-current={keyMap[choosing] === k.code}
+							disabled={busy}
+							onclick={() => chooseKey(k.code)}>{k.label}</button
+						>
+					{/each}
+				</div>
+				<button
+					class="mt-4 self-start rounded-xl border-2 border-white/10 bg-zinc-900 px-6 py-2 text-2xl transition duration-150 focus-visible:scale-105 focus-visible:border-lime-300 focus-visible:bg-zinc-800 disabled:opacity-50"
+					aria-current={!keyMap[choosing]}
+					disabled={busy}
+					onclick={() => chooseKey(null)}>Ninguna: lo que haga el mando</button
+				>
 			</div>
 		{:else}
 			<div class="flex max-h-full w-full max-w-6xl flex-col">

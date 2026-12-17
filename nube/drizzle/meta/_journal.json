@@ -1177,6 +1177,13 @@
       "when": 1797354363232,
       "tag": "0167_eminent_hawkeye",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1797502848793,
+      "tag": "0168_green_rattler",
+      "breakpoints": true
     }
   ]
 }

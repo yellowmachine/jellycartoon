@@ -45,7 +45,7 @@ async function gamesIn(system: string): Promise<Game[]> {
 	const entries = await readdir(path.join(gamesRoot!, system), { withFileTypes: true }).catch(
 		() => []
 	);
-	const files = entries.filter((e) => e.isFile() && mayBeGame(e.name)).map((e) => e.name);
+	const files = entries.filter((e) => e.isFile() && mayBeGame(e.name, system)).map((e) => e.name);
 	const arcade = system === 'arcade' && files.length ? await arcadeList() : null;
 	return files
 		.flatMap((file): Game[] => {

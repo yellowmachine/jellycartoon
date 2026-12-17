@@ -11,6 +11,7 @@ import type {
 } from 'comun/games.ts';
 import { lookUpGameInfo, type GameLookup } from 'comun/wikidata/game-lookup.ts';
 import { libretroPicture, SYSTEMS, type LibretroPicture } from 'comun/game-systems.ts';
+import { isGameKeys, type GameKeys } from 'comun/game-keys.ts';
 import { asFamily, withFamily } from './family.ts';
 import { openFor, sealFor } from './family-secret.ts';
 import {
@@ -417,6 +418,7 @@ export async function ownPlayer(
 	file: string
 ): Promise<PlayerData> {
 	const row = await findGame(familyId, system, file);
+	const keyboard = SYSTEMS[row.system].keyboard;
 	return {
 		title: row.title,
 		core: SYSTEMS[row.system].core,
@@ -434,8 +436,27 @@ export async function ownPlayer(
 		controls: {},
 		// In the browser, no shader (GamePlayer's `web`).
 		shader: { own: null, inherited: 'disabled' },
+		// An old computer's: the keys the family gave the gamepad for it.
+		...(keyboard ? { keys: { keyboard, own: row.keys ?? null } } : {}),
 		api: OWN_API
 	};
+}
+
+/**
+ * An old computer's game's keys on the gamepad, for the whole family, chosen in its menu while
+ * playing; null, the usual ones (QAOP and space).
+ */
+export async function setOwnKeys(familyId: string, id: number, keys: unknown) {
+	const row = await gameById(familyId, id);
+	const keyboard = SYSTEMS[row.system]?.keyboard;
+	if (!keyboard) error(400, 'Ese juego no es de un ordenador');
+	if (keys !== null && !isGameKeys(keyboard, keys)) error(400, 'Esas teclas no valen');
+	await asFamily(familyId, (tx) =>
+		tx
+			.update(ownGame)
+			.set({ keys: keys as GameKeys | null })
+			.where(eq(ownGame.id, row.id))
+	);
 }
 
 /** One of libretro's pictures of a game, as it gives it. */

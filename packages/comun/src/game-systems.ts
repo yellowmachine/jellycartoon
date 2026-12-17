@@ -1,13 +1,27 @@
+import type { Keyboard } from 'comun/game-keys.ts';
+
 /**
  * The consoles whose games are played (#176), the same in the house (its GAMES_DIR) and in Seilide
  * (the family's bucket, #564): one folder each, with one system of EmulatorJS
  * (https://emulatorjs.org/docs/systems), which picks its default core, the platforms in Wikidata
  * (P400) to look its games up among, and its folder in libretro's thumbnails, for their pictures.
- * Only the light consoles, and the arcade games of FinalBurn Neo: other folders are left out.
+ * Only the light consoles, the arcade games of FinalBurn Neo and the old computers, whose games
+ * are played with keys (`keyboard`, game-keys.ts): other folders are left out.
  */
 export const SYSTEMS: Record<
 	string,
-	{ name: string; core: string; wikidata: string[]; libretro: string }
+	{
+		name: string;
+		core: string;
+		wikidata: string[];
+		libretro: string;
+		keyboard?: Keyboard;
+		/**
+		 * Only files with these extensions are its games: the computers' collections bring other
+		 * things (cheats, disks of other drives) their emulator does not open. Without it, any file.
+		 */
+		extensions?: string[];
+	}
 > = {
 	nes: {
 		name: 'NES',
@@ -59,6 +73,25 @@ export const SYSTEMS: Record<
 		core: 'arcade',
 		wikidata: ['Q192851', 'Q1054350'],
 		libretro: 'FBNeo - Arcade Games'
+	},
+	// CrocoDS, a 6128: Caprice32 (cap32), the one EmulatorJS has that can be a 464, breaks when
+	// given a disk. Its `.dsk` and `.sna`, zipped or not; a disk asks which of its files to run.
+	amstrad: {
+		name: 'Amstrad CPC',
+		core: 'crocods',
+		wikidata: ['Q478829', 'Q4862171', 'Q2844516'],
+		libretro: 'Amstrad - CPC',
+		keyboard: 'amstrad',
+		extensions: ['.dsk', '.sna', '.zip']
+	},
+	// Fuse: its `.tzx`, `.tap` and `.z80` (not `.sna`).
+	spectrum: {
+		name: 'ZX Spectrum',
+		core: 'fuse',
+		wikidata: ['Q23882'],
+		libretro: 'Sinclair - ZX Spectrum',
+		keyboard: 'spectrum',
+		extensions: ['.tzx', '.tap', '.z80', '.rzx', '.zip']
 	}
 };
 
@@ -78,11 +111,17 @@ const NOT_GAMES = new Set([
 	'.torrent'
 ]);
 
-/** Whether a file of a console's folder may be a game: not hidden, nor one of NOT_GAMES. */
-export function mayBeGame(file: string) {
+/**
+ * Whether a file of a console's folder may be a game: not hidden, nor one of NOT_GAMES, and one of
+ * its extensions if it has them.
+ */
+export function mayBeGame(file: string, system?: string) {
 	if (!file || file.startsWith('.')) return false;
 	const dot = file.lastIndexOf('.');
-	return dot <= 0 || !NOT_GAMES.has(file.slice(dot).toLowerCase());
+	const extension = dot > 0 ? file.slice(dot).toLowerCase() : '';
+	const only = system ? SYSTEMS[system]?.extensions : undefined;
+	if (only) return only.includes(extension);
+	return !extension || !NOT_GAMES.has(extension);
 }
 
 /** A file's name without its extension: «Super Mario World (Europe).sfc» → «Super Mario World (Europe)». */
