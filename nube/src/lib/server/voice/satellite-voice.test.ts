@@ -5,12 +5,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import * as schema from '#lib/server/db/schema.ts';
 import { family } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
-import {
-	DEFAULT_FILLERS_IN,
-	DEFAULT_GREETINGS,
-	GREETINGS_ON,
-	type VoiceLanguage
-} from 'comun/ai-voice.ts';
+import { DEFAULT_FILLERS_IN, DEFAULT_GREETINGS, type VoiceLanguage } from 'comun/ai-voice.ts';
 
 /**
  * How Seilide's satellites speak (#296), on PGlite, with OpenRouter's speech faked: what it was
@@ -167,8 +162,8 @@ describe('the satellites voice', () => {
 		const saved = await satelliteVoiceOf(k);
 		expect(saved.greet).toBe(true);
 		expect(saved.greetings).toEqual(['¿Sí?', 'Dime.']);
-		// Off for every family (GREETINGS_ON): the satellites are told none, so they beep.
-		expect(greetingsOf(saved)).toEqual(GREETINGS_ON ? ['¿Sí?', 'Dime.'] : []);
+		expect(greetingsOf(saved)).toEqual(['¿Sí?', 'Dime.']);
+		expect(greetingsOf({ ...saved, greet: false })).toEqual([]);
 		await setSatelliteVoice(k, null, { ...base, fillers: before.fillers.join('\n') });
 	});
 

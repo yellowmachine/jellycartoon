@@ -18,6 +18,8 @@ services:
       MIC: ${MIC:-default}
       MIC_RATE: ${MIC_RATE:-48000}
       MIC_CHANNELS: ${MIC_CHANNELS:-2}
+      # Only one channel (from 0): the reSpeaker XVF3800's echo-cancelled one is 0 (#373). Empty, all mixed.
+      MIC_CHANNEL: ${MIC_CHANNEL:-}
       # The word that wakes it (comun/wake-words.ts): hola_casita, alexa, okapi, ocarina, kusanagi, makoto, oye_alizee, bonjour_alizee, eccomi_qua, oye_jimena or juliana.
       # Only until the family chooses one in Seilide (Ajustes), which then counts for all of them.
       WAKE_WORD: ${WAKE_WORD:-hola_casita}

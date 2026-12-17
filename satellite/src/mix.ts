@@ -17,6 +17,12 @@ const ECHO_REFERENCE = process.env.ECHO_REFERENCE || null;
 /** Whether the mix is on: with speakers, and something more than them to feed. */
 export const mixing = !!SPEAKER && !!(LINE_IN || ECHO_REFERENCE);
 
+/**
+ * Whether the microphone cancels what the satellite plays (its echo reference given): then it may
+ * talk while it listens, as its phrase on hearing the word.
+ */
+export const cancelsEcho = mixing && !!ECHO_REFERENCE;
+
 /** Where the voice and the house's music play: the mix, or the speakers themselves. */
 export const output = mixing ? 'mezcla' : SPEAKER;
 

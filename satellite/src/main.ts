@@ -40,7 +40,7 @@ import { beep, hush, hushRinging, play, speakerName } from './sound.ts';
 import { fallbackFor, greeting, keepFallbacks, refusedFallback, sayFallback } from './fallback.ts';
 import { ownWords } from '../../packages/comun/src/own-words.ts';
 import { followSnapserver } from './snapclient.ts';
-import { startMix } from './mix.ts';
+import { cancelsEcho, startMix } from './mix.ts';
 import { createSnapControl } from './snapcast-control.ts';
 import { createHouseCalls } from './house-call.ts';
 import { doPlugTask } from './plugs.ts';
@@ -77,6 +77,13 @@ const MIC = process.env.MIC ?? 'default';
 /** What the microphone itself gives (/proc/asound/cardN/stream0): ALSA then converts nothing. */
 const MIC_RATE = Number(process.env.MIC_RATE ?? 48_000);
 const MIC_CHANNELS = Number(process.env.MIC_CHANNELS ?? 2);
+/**
+ * Only this channel of the microphone's (from 0), instead of all mixed: the reSpeaker XVF3800 gives
+ * its processed sound, the echo cancelled, on the left (0) and a raw microphone on the right, which
+ * would bring its own voice and the TV back (#373, measured: the phrase at -17 dB raw, -40 to -90
+ * dB on the left). Empty, all of them mixed.
+ */
+const MIC_CHANNEL = process.env.MIC_CHANNEL ? Number(process.env.MIC_CHANNEL) : null;
 /**
  * As the phone's slider (wake-word.svelte.ts, `WAKE_THRESHOLD`), lower: with a video 2–3 m away
  * (2026-10-26) nothing came to 0.25 by itself, and «hola casita» said in other ways gave 0.21–0.36.
@@ -136,8 +143,6 @@ const MAX_MS = 30_000;
  */
 const GREET_WAIT_MS = 400;
 const GREET_SPEECH_MS = 128;
-/** After the phrase, this long more before listening: the speaker's last of it, and the room's. */
-const GREET_TAIL_MS = 200;
 /** Silero's frames, of 512 samples at 16 kHz. */
 const VAD_FRAME_MS = 32;
 
@@ -278,13 +283,8 @@ interface Order {
 	early: EarlyHearing;
 	chunks: Int16Array[];
 	startedAt: number;
-	/** For its SpeechEnd again, after its phrase on hearing the word. */
-	voiceDb: number | null;
-	waitMs: number;
 	/** Its phrase on hearing the word, waiting to know whether it is said, with the speech heard meanwhile. */
 	greet: { at: number; wav: Uint8Array; speechMs: number } | null;
-	/** Its phrase sounding: what the microphone hears is not the order. */
-	held: boolean;
 	/**
 	 * How «sent» sounds: its beep (no phrase set); none, its phrase was said («¿Sí?», it was heard);
 	 * soft, there was one but it was not said (the order came in one go): a sign it was heard.
@@ -390,8 +390,10 @@ function begin(
 	// Its attempt ends here: what it reached, with the order and not after it.
 	attempt = 0;
 	duck(true);
-	// After the word, its phrase instead of the beep, if the family wants and it is recorded.
-	const phrase = hz !== null && speakerName ? greeting() : null;
+	// After the word, its phrase instead of the beep, if the family wants and it is recorded; only
+	// with its echo cancelled, as it goes on listening meanwhile (a pause after the word, and the
+	// order came under the phrase and was lost, 2026-11-08).
+	const phrase = hz !== null && speakerName && cancelsEcho ? greeting() : null;
 	if (hz !== null && !phrase) void beep(hz);
 	order = {
 		vad: vad(),
@@ -402,10 +404,7 @@ function begin(
 		early: new EarlyHearing(serverReady ? EARLY_MS : 0, timedHearEarly),
 		chunks: [],
 		startedAt: Date.now(),
-		voiceDb,
-		waitMs,
 		greet: phrase && { at: Date.now() + GREET_WAIT_MS, wav: phrase, speechMs: 0 },
-		held: false,
 		sent: phrase ? 'soft' : 'beep',
 		quietEnd: conversation || hz === null,
 		companion
@@ -413,7 +412,6 @@ function begin(
 }
 
 async function listen(current: Order, chunk: Float32Array, now: number) {
-	if (current.held) return;
 	current.chunks.push(Int16Array.from(chunk));
 	for (const { probability, dbfs } of await current.vad.push(chunk)) {
 		if (current.greet && probability >= 0.5) current.greet.speechMs += VAD_FRAME_MS;
@@ -426,32 +424,20 @@ async function listen(current: Order, chunk: Float32Array, now: number) {
 		if (current.greet.speechMs >= GREET_SPEECH_MS) {
 			log(`Ya hablaba (${current.greet.speechMs} ms de voz): sin la frase`);
 			current.greet = null;
-		} else if (now >= current.greet.at) void greet(current);
+		} else if (now >= current.greet.at) greet(current);
 	}
 	if (now - current.startedAt >= MAX_MS) return finish(current, 'done');
 }
 
 /**
- * Its phrase on hearing the word, said; meanwhile and a moment after, the microphone is not the
- * order (it would hear itself, «¿sí? pon música»), and the order is listened for from then on.
+ * Its phrase on hearing the word, said while it goes on listening: the microphone cancels it, and
+ * an order said over it is the order. Its wait for the order (`waitMs`) counts from the word.
  */
-async function greet(current: Order) {
+function greet(current: Order) {
 	const wav = current.greet!.wav;
 	current.greet = null;
-	current.early.cancel();
-	current.held = true;
 	current.sent = 'none';
-	await play(wav);
-	await sleep(GREET_TAIL_MS);
-	if (order !== current) return;
-	current.vad = vad();
-	current.end = new SpeechEnd(
-		{ ...SPEECH_END, silenceMs: SILENCE_MS, marginDb: MARGIN_DB, waitMs: current.waitMs },
-		current.voiceDb
-	);
-	current.chunks = [];
-	current.startedAt = Date.now();
-	current.held = false;
+	void play(wav);
 }
 
 /**
@@ -534,16 +520,23 @@ async function respond(wav: Uint8Array, heard: Promise<string | null> | null = n
 	/** Its low beep sounded (not understood, an error): that one already ends the talk. */
 	let endSaid = false;
 	try {
+		/** Its phrase meanwhile, once: after `FILLER_AFTER_MS`, or as soon as Seilide says it will be slow. */
+		const meanwhile = () => {
+			clearTimeout(waiting);
+			if (cut() || fillerAt !== null) return;
+			fillerAt = Date.now();
+			saidFiller = sayFiller();
+		};
 		const done = await sendOrder(
 			wav,
 			() => {
-				waiting = setTimeout(() => {
-					if (cut()) return;
-					fillerAt = Date.now();
-					saidFiller = sayFiller();
-				}, FILLER_AFTER_MS);
+				waiting = setTimeout(meanwhile, FILLER_AFTER_MS);
 			},
-			heard
+			heard,
+			() => {
+				log('Seilide: va a tardar');
+				meanwhile();
+			}
 		);
 		clearTimeout(waiting);
 		if (cut()) return;
@@ -930,9 +923,13 @@ let samples: number[] = [];
 mic.stdout.on('data', (data: Buffer) => {
 	bytes = Buffer.concat([bytes, data]);
 	const whole = Math.floor(bytes.length / frameBytes);
-	// The channels mixed to one.
+	// The channels mixed to one, or only the one chosen.
 	const mono = new Float32Array(whole);
 	for (let f = 0; f < whole; f++) {
+		if (MIC_CHANNEL !== null) {
+			mono[f] = bytes.readInt16LE(f * frameBytes + MIC_CHANNEL * 2);
+			continue;
+		}
 		let sum = 0;
 		for (let c = 0; c < MIC_CHANNELS; c++) sum += bytes.readInt16LE(f * frameBytes + c * 2);
 		mono[f] = sum / MIC_CHANNELS;
@@ -957,5 +954,5 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
 // Before anything plays: the voice and the house's music go into it (#373).
 startMix();
 log(
-	`Escuchando «${WAKE_WORDS[model]}» en ${MIC}, ${MIC_RATE} Hz × ${MIC_CHANNELS} (umbral ${THRESHOLD}, margen ${MARGIN_DB} dB${BARGE_IN ? ', se le puede cortar hablando' : ''}); ${serverReady ? `órdenes a ${serverName}` : 'sin servidor: órdenes solo al log'}; ${speakerName ? `altavoz ${speakerName}` : 'sin altavoz'}`
+	`Escuchando «${WAKE_WORDS[model]}» en ${MIC}, ${MIC_RATE} Hz × ${MIC_CHANNELS}${MIC_CHANNEL !== null ? ` (canal ${MIC_CHANNEL})` : ''} (umbral ${THRESHOLD}, margen ${MARGIN_DB} dB${BARGE_IN ? ', se le puede cortar hablando' : ''}); ${serverReady ? `órdenes a ${serverName}` : 'sin servidor: órdenes solo al log'}; ${speakerName ? `altavoz ${speakerName}` : 'sin altavoz'}`
 );

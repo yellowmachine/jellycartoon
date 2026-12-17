@@ -3,7 +3,6 @@ import {
 	DEFAULT_FILLERS_IN,
 	DEFAULT_GREETINGS,
 	DEFAULT_VOICES,
-	GREETINGS_ON,
 	DEFAULT_TONE,
 	isSatelliteVoice,
 	MAX_TONE_CHARS,
@@ -115,10 +114,10 @@ export async function satelliteVoiceOf(k: Kitchen): Promise<SatelliteVoice> {
 
 /**
  * What the satellites say on hearing the wake word, told with their notices: none, the beep. They
- * record them themselves, as their phrases for when Seilide cannot answer (satellite/fallback.ts).
+ * record them themselves, as their phrases for when Seilide cannot answer (satellite/fallback.ts),
+ * and say them only if their microphone cancels the echo (#373): the others beep.
  */
-export const greetingsOf = (voice: SatelliteVoice) =>
-	GREETINGS_ON && voice.greet ? voice.greetings : [];
+export const greetingsOf = (voice: SatelliteVoice) => (voice.greet ? voice.greetings : []);
 
 /**
  * Which voice it is, in a few letters (its voice and tone, and its language but Spanish's, as

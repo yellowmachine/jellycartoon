@@ -1,6 +1,12 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { parseVoiceRequest, type VoiceReply } from 'comun/voice.ts';
+import {
+	parseVoiceRequest,
+	VOICE_STREAM,
+	type VoiceReply,
+	type VoiceRequest,
+	type VoiceSlow
+} from 'comun/voice.ts';
 import type { HouseVoiceOrder, VoiceTiming } from 'comun/house-voice.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { familyHasHouse, HouseProblem, tellHouse } from '#lib/server/house.ts';
@@ -19,6 +25,7 @@ import { heardElsewhere } from '#lib/server/voice/order-twins.ts';
 import { putOn, runVoiceCommand } from '#lib/server/voice/command.ts';
 import { SATELLITE_NOT_HERE } from '#lib/server/voice/where-said.ts';
 import { inQuietHours } from '#lib/server/voice/quiet-check.ts';
+import { tellingSlow } from '#lib/server/voice/slow.ts';
 import { voiceSettings } from '#lib/server/voice/settings.ts';
 import {
 	HOUSE_DOWN,
@@ -37,6 +44,19 @@ export const POST: RequestHandler = async ({ request }) => {
 	const { k, satellite } = await satelliteRequest(request);
 	const command = parseVoiceRequest(await request.json().catch(() => null));
 	if (!command) error(400, 'Orden no válida');
+	const answer = () => answerOrder(k, satellite, command);
+	if (!request.headers.get('accept')?.includes(VOICE_STREAM)) return json(await answer());
+	return inParts(answer);
+};
+
+type Satellite = Awaited<ReturnType<typeof satelliteRequest>>['satellite'];
+
+/** The order done, and what to say back: never an error it can say (no key, no credit). */
+async function answerOrder(
+	k: Kitchen,
+	satellite: Satellite,
+	command: VoiceRequest
+): Promise<VoiceReply> {
 	// «Compañía» (#469): anything said to a satellite is a sign of them. Before the order: its
 	// «me voy» pauses after this.
 	await companionHeard(k.familyId);
@@ -44,13 +64,13 @@ export const POST: RequestHandler = async ({ request }) => {
 		console.info(`[voz] ${satellite.name}: «${command.text}»: ya la hace otro aparato`, {
 			familyId: k.familyId
 		});
-		return json({
+		return {
 			reply: '',
 			actions: [],
 			options: [],
 			expectsAnswer: false,
 			elsewhere: true
-		} satisfies VoiceReply);
+		} satisfies VoiceReply;
 	}
 	const place = `satelite:${satellite.id}` as const;
 	const [own, house, snapserver] = await Promise.all([
@@ -119,25 +139,47 @@ export const POST: RequestHandler = async ({ request }) => {
 		voiceAnswered(k.familyId);
 		// Said in its language's voice (#647), when it asks for it to be said.
 		if (language) answeredIn(satellite.id, reply.reply, language);
-		return json(
-			(await keepsTalking(k, satellite.id, reply, timing))
-				? { ...reply, conversation: true }
-				: reply
-		);
+		return (await keepsTalking(k, satellite.id, reply, timing))
+			? { ...reply, conversation: true }
+			: reply;
 	} catch (err) {
 		voiceFailed(k.familyId, err);
 		const message = err instanceof Error ? err.message : String(err);
 		console.error(`[voz] ${satellite.name}: «${command.text}»: ${message}`, {
 			familyId: k.familyId
 		});
-		return json({
+		return {
 			reply: sayableError(message),
 			actions: [],
 			options: [],
 			expectsAnswer: false
-		} satisfies VoiceReply);
+		} satisfies VoiceReply;
 	}
-};
+}
+
+/**
+ * The answer in parts (comun/voice.ts, VOICE_STREAM, #373): «va a tardar» as soon as the AI starts
+ * something slow (slow.ts), for the satellite to say its phrase meanwhile, and the reply last.
+ */
+function inParts(answer: () => Promise<VoiceReply>) {
+	const encoder = new TextEncoder();
+	const stream = new ReadableStream<Uint8Array>({
+		async start(controller) {
+			const line = (value: VoiceSlow | VoiceReply) =>
+				controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+			try {
+				line(await tellingSlow(() => line({ slow: true }), answer));
+				controller.close();
+			} catch (err) {
+				console.error('[voz] respuesta por partes:', err);
+				controller.error(err);
+			}
+		}
+	});
+	return new Response(stream, {
+		headers: { 'content-type': VOICE_STREAM, 'cache-control': 'no-store' }
+	});
+}
 
 /**
  * «Modo conversación» (#361): whether it listens after this answer, without the word. Not after a

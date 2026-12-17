@@ -91,6 +91,7 @@ La privada, `cosign.key`, nunca va al repositorio; la pública, `satellite/cosig
 | `SATELLITE_KEY`            | (obligatoria)       | Su clave, también de ahí. Sin ellas dos el compose no se levanta.                                                                                                                                                                                 |
 | `MIC`                      | `default`           | El micrófono, por su nombre en ALSA (`arecord -L`).                                                                                                                                                                                               |
 | `MIC_RATE`, `MIC_CHANNELS` | `48000`, `2`        | Lo que da el micrófono tal cual (`/proc/asound/cardN/stream0`), para que ALSA no tenga que convertir. Un micrófono de un canal: `MIC_CHANNELS=1`.                                                                                                 |
+| `MIC_CHANNEL`              | (vacía)             | Solo ese canal del micrófono (desde 0), en vez de mezclarlos: el reSpeaker XVF3800 da el sonido sin eco en el `0` y el micrófono en bruto en el `1`.                                                                                              |
 | `SPEAKER`                  | (el de por defecto) | El altavoz, por su nombre en ALSA (`aplay -L`).                                                                                                                                                                                                   |
 | `SNAPCLIENT_SOUNDCARD`     | (el de `SPEAKER`)   | Otro altavoz para la música de la casa.                                                                                                                                                                                                           |
 | `LINE_IN`                  | (vacía)             | Otra entrada que suena por los altavoces, mezclada con la voz y la música: el sonido de un PC por una tarjeta USB (`plughw:CARD=CODEC`). Enciende [la mezcla](#la-mezcla-voz-música-y-entrada).                                                   |
@@ -189,10 +190,15 @@ Por ejemplo, con el reSpeaker de micrófono y el PC del salón entrando por la B
 ```sh
 MIC="plughw:CARD=Array"
 MIC_RATE="16000"
+MIC_CHANNEL="0"
 SPEAKER="plughw:CARD=CODEC"
 ECHO_REFERENCE="plughw:CARD=Array"
 LINE_IN="plughw:CARD=CODEC"
 ```
+
+Con la referencia, el satélite sigue oyendo mientras habla: dice la frase al oír la palabra
+(«¿Sí?», si la familia la quiere, Ajustes → Familia → Satélites de voz) sin dejar de escuchar, y
+la orden dicha encima no se pierde. Sin ella, pita.
 
 Mientras escucha y contesta, el satélite baja 18 dB la entrada (su control «Entrada» en ALSA), como
 la casa baja el mpv del salón. Una tarjeta con escucha directa (la UCA222, su interruptor de monitor)
