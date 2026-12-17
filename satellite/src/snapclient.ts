@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { output } from './mix.ts';
+import { musicOutput } from './mix.ts';
 
 /**
  * The house's music in the satellite's room (#296): its own snapclient (Debian's, in its image),
@@ -8,8 +8,11 @@ import { output } from './mix.ts';
  * again with the new one when it changes, and again if it stops. None told, none playing.
  */
 
-/** Where it plays: `SNAPCLIENT_SOUNDCARD`, else the satellite's own speaker (or its mix, #373). */
-const SOUNDCARD = process.env.SNAPCLIENT_SOUNDCARD || output || 'default';
+/**
+ * Where it plays: `SNAPCLIENT_SOUNDCARD`, else the satellite's own speaker (or its mix, on its own
+ * volume, which the satellite lowers while it listens: #373).
+ */
+const SOUNDCARD = process.env.SNAPCLIENT_SOUNDCARD || musicOutput || 'default';
 /** Its server's control (JSON-RPC over HTTP), where its name is given. */
 const CONTROL_PORT = 1780;
 /** After starting, how long it may take to be among the server's clients; tried this often. */

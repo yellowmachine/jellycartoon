@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { assistantName, MAX_ASSISTANT_NAME } from '#lib/mensajes/mention.ts';
 import { familySettings } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
-import { sayableError, speech } from '#lib/server/openrouter.ts';
+import { sayableError, speech, transcribe } from '#lib/server/openrouter.ts';
 import { languagesInUse, satellitesChanged } from '#lib/server/satellites.ts';
 import { listFiles, putFile, readFile, removeFile, storageReady } from '#lib/server/storage.ts';
 
@@ -294,14 +294,88 @@ async function record(k: Kitchen, apiKey: string, voice: Spoken, text: string, a
 	return writeWav(rate, 1, pcm);
 }
 
-/** An answer, recorded; a phrase, as kept, or recorded and kept. */
-async function make(k: Kitchen, apiKey: string, voice: Spoken, text: string, answer: boolean) {
-	if (answer) return record(k, apiKey, voice, text, true);
+/** Tries at a phrase that is kept, before keeping the last one as it is. */
+const KEPT_TRIES = 3;
+
+/**
+ * Words as said: lower case, without accents or punctuation (`¿Sí?` and `Sí.` the same).
+ */
+const wordsOf = (text: string) =>
+	text
+		.normalize('NFD')
+		.replace(/\p{M}/gu, '')
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter(Boolean);
+
+/**
+ * Whether `heard`, a recording of `text` written back, says it once: not twice, nor with words
+ * added. The voices sometimes give it twice: Microsoft's Marta, «Dime.» once in six (2026-12-17),
+ * and the family's «¿Sí?», kept that way, was said twice on every word.
+ */
+export function saidOnce(text: string, heard: string) {
+	const want = wordsOf(text);
+	const got = wordsOf(heard);
+	if (!want.length) return true;
+	let times = 0;
+	for (let i = 0; i + want.length <= got.length; i++)
+		if (want.every((w, j) => got[i + j] === w)) {
+			times++;
+			i += want.length - 1;
+		}
+	return times < 2 && got.length <= want.length * 1.5 + 1;
+}
+
+/**
+ * A phrase that is kept and said again and again (a phrase while it thinks, a satellite's greeting
+ * or own words), recorded and written back by speech to text: said twice, or more than it is,
+ * recorded again, as once kept it would sound so every time. Written back failing, as recorded.
+ */
+async function recordChecked(
+	k: Kitchen,
+	apiKey: string,
+	voice: Spoken,
+	text: string,
+	answer: boolean,
+	language: VoiceLanguage
+) {
+	let wav = await record(k, apiKey, voice, text, answer);
+	for (let tried = 1; tried < KEPT_TRIES; tried++) {
+		const heard = await transcribe({
+			apiKey,
+			audio: wav.slice().buffer,
+			format: 'wav',
+			language
+		}).catch(() => null);
+		if (heard === null || saidOnce(text, heard)) return wav;
+		console.warn(`[voz] «${text}» grabada como «${heard}»: otra vez`, { familyId: k.familyId });
+		wav = await record(k, apiKey, voice, text, answer);
+	}
+	return wav;
+}
+
+/**
+ * An answer, recorded (`checked`, one the satellite keeps: written back first); a phrase, as kept,
+ * or recorded, written back and kept.
+ */
+async function make(
+	k: Kitchen,
+	apiKey: string,
+	voice: Spoken,
+	text: string,
+	answer: boolean,
+	language: VoiceLanguage,
+	checked: boolean
+) {
+	if (answer)
+		return checked
+			? recordChecked(k, apiKey, voice, text, true, language)
+			: record(k, apiKey, voice, text, true);
 	const stored = await storedPhrase(k, voice, text);
 	if (stored) return stored;
 	const key = saidKey(k, voice, text);
 	try {
-		const wav = await record(k, apiKey, voice, text, false);
+		const wav = await recordChecked(k, apiKey, voice, text, false, language);
 		failed.delete(key);
 		await keepPhrase(k, voice, text, wav);
 		return wav;
@@ -311,13 +385,24 @@ async function make(k: Kitchen, apiKey: string, voice: Spoken, text: string, ans
 	}
 }
 
-function say(k: Kitchen, apiKey: string, voice: Spoken, text: string, answer: boolean) {
-	const key = saidKey(k, voice, text);
+function say(
+	k: Kitchen,
+	apiKey: string,
+	voice: Spoken,
+	text: string,
+	answer: boolean,
+	language: VoiceLanguage,
+	checked = false
+) {
+	// One to keep, apart from the same said once: that one is not written back.
+	const key = saidKey(k, voice, text) + (answer && checked ? '|kept' : '');
 	let entry = said.get(key);
 	if (!entry) {
 		const made = {
 			done: false,
-			wav: make(k, apiKey, voice, text, answer) as Promise<Uint8Array<ArrayBuffer>>
+			wav: make(k, apiKey, voice, text, answer, language, checked) as Promise<
+				Uint8Array<ArrayBuffer>
+			>
 		};
 		entry = made;
 		said.set(key, made);
@@ -338,15 +423,21 @@ function say(k: Kitchen, apiKey: string, voice: Spoken, text: string, answer: bo
 
 /**
  * `text` in the family's voice for `language`, as a WAV (or in `voice`, to try it in Ajustes).
- * Throws, said.
+ * `keep`: the satellite keeps it, to say it again and again (its greeting, its own words): written
+ * back first, and recorded again if said twice. Throws, said.
  */
 export async function satelliteSpeech(
 	k: Kitchen,
 	apiKey: string,
 	text: string,
-	{ language = 'es', voice }: { language?: VoiceLanguage; voice?: Spoken } = {}
+	{
+		language = 'es',
+		voice,
+		keep = false
+	}: { language?: VoiceLanguage; voice?: Spoken; keep?: boolean } = {}
 ) {
-	return say(k, apiKey, voice ?? spokenIn(await satelliteVoiceOf(k), language), text, true).wav;
+	const spoken = voice ?? spokenIn(await satelliteVoiceOf(k), language);
+	return say(k, apiKey, spoken, text, true, language, keep).wav;
 }
 
 /** The last one said, by family and language: not the same twice running. */
@@ -385,7 +476,7 @@ export async function startFillers(k: Kitchen, apiKey: string, languages?: Voice
 	const voice = await satelliteVoiceOf(k);
 	const all = (languages ?? (await languagesInUse(k))).flatMap((l) => {
 		const spoken = spokenIn(voice, l);
-		return spoken.fillers.map((text) => say(k, apiKey, spoken, text, false).wav);
+		return spoken.fillers.map((text) => say(k, apiKey, spoken, text, false, l).wav);
 	});
 	return { done: Promise.allSettled(all) };
 }

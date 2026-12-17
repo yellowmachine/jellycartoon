@@ -23,7 +23,8 @@ const MAX_CHARS = 2500;
 /**
  * An answer read aloud for a satellite of Seilide's (#296), the house's path (its
  * /api/voice/speak): as a WAV, in the family's voice (Ajustes → Familia, satellite-voice.ts), with
- * its key; with `chime`, a timer's «din-don» before it. With `filler` instead of `text`, one of the
+ * its key; with `chime`, a timer's «din-don» before it; with `keep`, one the satellite keeps (its
+ * greeting, its own words), written back first and recorded again if said twice. With `filler` instead of `text`, one of the
  * phrases said while the AI thinks, if it is already recorded; nothing (204) if not. Each in its
  * language's voice (#647): an answer, in the one it was given in; the satellite's own words (an
  * alarm's, its phrases for when Seilide cannot), in the `language` it says (none, Spanish); the
@@ -48,7 +49,8 @@ export const POST: RequestHandler = async ({ request }) => {
 						satellite.id,
 						text,
 						isSatelliteLanguage(body.language) ? body.language : 'es'
-					)
+					),
+					keep: body.keep === true
 				});
 		// The phrases are kept: only the answers are worth timing.
 		if (!body.filler)
