@@ -28,6 +28,12 @@
 		en Linux?». En la dirección nunca va nada de la familia (solo un número público, como el de un
 		juego), y lo que contestan se usa como dato, nunca como instrucciones.
 	</p>
+	<p class="mb-4 text-sm text-zinc-400">
+		¿Una web normal, como la de la programación de la tele? Escríbela en
+		<a href="/ajustes?seccion=familia#voz-internet" class="text-amber-400 hover:underline"
+			>Ajustes → Buscar en internet</a
+		>: la voz la mira al buscar.
+	</p>
 
 	{#if !data.sources.length}
 		<p class="mb-4 text-sm text-zinc-500">Aún no hay ninguna.</p>
