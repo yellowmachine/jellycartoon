@@ -37,6 +37,11 @@ export interface SourceDef {
 	params: Record<string, { about: string; label?: string; kind: ParamKind }>;
 	/** Where its list is in the JSON; none, the whole answer is one. */
 	list?: string;
+	/**
+	 * At most this many of its list, up to SOURCE_LIMIT; none, SOURCE_MAX. For a list that only
+	 * makes sense whole: the 24 hours of a day's electricity price.
+	 */
+	max?: number;
 	fields: Record<string, SourceField>;
 }
 
@@ -58,6 +63,9 @@ const NAME = /^[a-z][a-z0-9_]{1,30}$/;
 const HOLE = /\{([a-z][a-z0-9_]{0,30})\}/g;
 /** At most this many results from one source: an order's loop ends, and soon. */
 export const SOURCE_MAX = 10;
+/** A source's own `max`, at most: a day's hours. */
+export const SOURCE_LIMIT = 24;
+const maxOf = (d: SourceDef) => d.max ?? SOURCE_MAX;
 
 const kindOk: Record<ParamKind, (v: string) => boolean> = {
 	digits: (v) => /^\d{1,20}$/.test(v),
@@ -94,6 +102,8 @@ export function sourceProblem(d: SourceDef): string | null {
 		return 'Los huecos no pueden ir en el nombre del sitio.';
 	for (const [p, decl] of Object.entries(d.params))
 		if (!PARAM_KINDS.includes(decl.kind)) return `«${p}»: digits, word o text.`;
+	if (d.max !== undefined && !(Number.isInteger(d.max) && d.max >= 1 && d.max <= SOURCE_LIMIT))
+		return `Cuántos como mucho: de 1 a ${SOURCE_LIMIT}.`;
 	if (d.list && [...d.list.matchAll(HOLE)].some((m) => !params.includes(m[1]!)))
 		return 'La lista: un hueco de su ruta que no está en la dirección.';
 	const fields = Object.entries(d.fields ?? {});
@@ -148,6 +158,18 @@ export const asWord = (v: string) =>
 		.toLowerCase()
 		.replace(/[\s-]+/g, '_');
 
+/**
+ * A text without the site's marks: Wikipedia's search wraps what matched in
+ * `<span class="searchmatch">`, which is no part of what it says, and writes «"» as `&quot;`.
+ */
+const plain = (v: string) =>
+	v
+		.replace(/<[^<>]*>/g, '')
+		.replace(/&(quot|amp|lt|gt|#39);/g, (_, e: string) => ENTITIES[e]!)
+		.replace(/\s+/g, ' ')
+		.trim();
+const ENTITIES: Record<string, string> = { quot: '"', amp: '&', lt: '<', gt: '>', '#39': "'" };
+
 /** One result's fields, each of its type; what is not, nil. */
 function fieldsOf(d: SourceDef, item: unknown, args: Record<string, unknown>) {
 	return Object.fromEntries(
@@ -170,7 +192,7 @@ function fieldsOf(d: SourceDef, item: unknown, args: Record<string, unknown>) {
 								? v
 								: null
 							: typeof v === 'string' || typeof v === 'number'
-								? String(v).slice(0, 500)
+								? plain(String(v)).slice(0, 500) || null
 								: null;
 			return [f, got];
 		})
@@ -181,7 +203,7 @@ function fieldsOf(d: SourceDef, item: unknown, args: Record<string, unknown>) {
 export function sourceResults(d: SourceDef, body: unknown, args: Record<string, unknown> = {}) {
 	const items = d.list ? at(body, d.list, args) : [body];
 	return (Array.isArray(items) ? items : [])
-		.slice(0, SOURCE_MAX)
+		.slice(0, maxOf(d))
 		.map((item) => fieldsOf(d, item, args))
 		.filter((f) => Object.values(f).some((v) => v !== null));
 }
@@ -210,7 +232,7 @@ export function sourceDecls(d: SourceDef): { record: RecordDecl; collection: Col
 			args: Object.fromEntries(
 				Object.entries(d.params).map(([p, decl]) => [p, { type: { k: 'text' }, about: decl.about }])
 			),
-			max: SOURCE_MAX
+			max: maxOf(d)
 		}
 	};
 }

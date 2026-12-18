@@ -547,7 +547,9 @@ async function respond(wav: Uint8Array, heard: Promise<string | null> | null = n
 			await beep(440);
 		} else {
 			const actions = done.reply.actions.map((a) => a.kind).join(', ') || 'ninguna';
-			log(`«${done.text}» → «${done.reply.reply}» (acciones: ${actions}; ${ms} ms)`);
+			// What Seilide looked at or did for it (web_search, do_now…), to read the log without Seilide's.
+			const used = done.reply.used?.join(', ') || 'nada';
+			log(`«${done.text}» → «${done.reply.reply}» (usó: ${used}; acciones: ${actions}; ${ms} ms)`);
 			asked = done.reply.expectsAnswer;
 			assumed = done.reply.listenAfter === true;
 			talking = done.reply.conversation === true;

@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test';
-import { PROTONDB } from '#lib/pizca-sources.ts';
 import {
+	LUZ,
+	PROTONDB,
+	SUGGESTED_SOURCES,
+	WIKIPEDIA_SEARCH,
+	WIKIPEDIA_SUMMARY
+} from '#lib/pizca-sources.ts';
+import {
+	SOURCE_MAX,
 	sourceDecls,
 	sourceHost,
 	sourceProblem,
@@ -105,4 +112,98 @@ test('in the manifest: from outside, its fields to the AI only as data, its para
 		nullable: true
 	});
 	expect(collection).toMatchObject({ of: 'proton', args: { app: { type: { k: 'text' } } } });
+});
+
+test('the suggested sources are all valid ones, with different names', () => {
+	for (const { def } of SUGGESTED_SOURCES) expect(sourceProblem(def)).toBeNull();
+	const names = SUGGESTED_SOURCES.map((x) => x.def.name);
+	expect(new Set(names).size).toBe(names.length);
+});
+
+test('its own most (the 24 hours of a day), checked; none, ten', () => {
+	expect(sourceProblem(def({ max: 24 }))).toBeNull();
+	for (const max of [0, 25, 2.5]) expect(sourceProblem(def({ max }))).toContain('de 1 a 24');
+	const list = { data: Array.from({ length: 30 }, (_, i) => ({ total: i })) };
+	expect(sourceResults(def({ list: 'data' }), list)).toHaveLength(SOURCE_MAX);
+	expect(sourceResults(def({ list: 'data', max: 24 }), list)).toHaveLength(24);
+	expect(sourceDecls(def({ max: 24 })).collection.max).toBe(24);
+});
+
+test('Wikipedia’s search (2026-12-18): without its marks, where the words were found', () => {
+	expect(sourceUrl(WIKIPEDIA_SEARCH, { q: 'actriz Paprika' })).toBe(
+		'https://es.wikipedia.org/w/rest.php/v1/search/page?q=actriz%20Paprika&limit=5'
+	);
+	const answer = {
+		pages: [
+			{
+				id: 8386667,
+				key: 'Debora_Caprioglio',
+				title: 'Debora Caprioglio',
+				excerpt:
+					'principalmente por su papel protagónico en la película de 1991 <span class="searchmatch">Paprika</span>\u200b del director &quot;<span class="searchmatch">Tinto</span>&quot;',
+				description: 'actriz italiana',
+				thumbnail: null
+			}
+		]
+	};
+	expect(sourceResults(WIKIPEDIA_SEARCH, answer)).toEqual([
+		{
+			title: 'Debora Caprioglio',
+			description: 'actriz italiana',
+			excerpt:
+				'principalmente por su papel protagónico en la película de 1991 Paprika\u200b del director "Tinto"'
+		}
+	]);
+});
+
+test('an article’s summary, by its title with spaces and accents', () => {
+	expect(sourceUrl(WIKIPEDIA_SUMMARY, { titulo: 'Paprika (película de 1991)' })).toBe(
+		'https://es.wikipedia.org/api/rest_v1/page/summary/Paprika%20(pel%C3%ADcula%20de%201991)'
+	);
+	expect(
+		sourceResults(WIKIPEDIA_SUMMARY, {
+			type: 'standard',
+			title: 'Paprika (película de 1991)',
+			description: 'película de 1991 dirigida por Tinto Brass',
+			extract: 'Paprika es una película italiana filmada en 1991, dirigida por Tinto Brass.'
+		})
+	).toEqual([
+		{
+			title: 'Paprika (película de 1991)',
+			description: 'película de 1991 dirigida por Tinto Brass',
+			extract: 'Paprika es una película italiana filmada en 1991, dirigida por Tinto Brass.'
+		}
+	]);
+});
+
+test('the electricity price (Red Eléctrica, 2026-12-18): the whole day, the day only as a date', () => {
+	expect(sourceUrl(LUZ, { dia: '2026-12-18' })).toBe(
+		'https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=2026-12-18T00:00&end_date=2026-12-18T23:59&time_trunc=hour'
+	);
+	expect(sourceUrl(LUZ, { dia: '2026-12-18&x=1' })).toEqual({ problem: '«dia» no vale: word' });
+	const values = Array.from({ length: 24 }, (_, h) => ({
+		value: 100 + h,
+		percentage: 0.5,
+		datetime: `2026-12-18T${String(h).padStart(2, '0')}:00:00.000+01:00`
+	}));
+	const got = sourceResults(LUZ, {
+		data: { type: 'Precios mercado peninsular en tiempo real' },
+		included: [{ type: 'PVPC', attributes: { title: 'PVPC', values } }]
+	});
+	expect(got).toHaveLength(24);
+	expect(got[23]).toEqual({ hora: '2026-12-18T23:00:00.000+01:00', precio: 123 });
+});
+
+test('the orders their descriptions show are ones Pizca takes', async () => {
+	const { readCheckedOrder } = await import('./now.ts');
+	const { SEILIDE_MANIFEST, withSources } = await import('#lib/pizca-seilide.ts');
+	const check = readCheckedOrder(
+		withSources(SEILIDE_MANIFEST, [WIKIPEDIA_SEARCH, WIKIPEDIA_SUMMARY, LUZ])
+	);
+	for (const steps of [
+		'wikipedia(q: "actriz Paprika Tinto Brass").map { |a| "#{a.title}: #{a.excerpt}" }.join(" · ")',
+		'wikipedia_resumen(titulo: wikipedia(q: "Blade Runner").first.title).first&.extract',
+		'h = luz(dia: "2026-12-18").min_by { |h| h.precio }\n  "A las #{h.hora}, #{(h.precio / 10).round(1)} céntimos el kWh."'
+	])
+		expect(() => check(`now understood: "Lo miro." do\n  ${steps}\nend`)).not.toThrow();
 });

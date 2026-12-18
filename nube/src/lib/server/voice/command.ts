@@ -89,7 +89,7 @@ import { FALLBACK_VOICE_MODEL, personVoiceStyle, voiceSettings } from './setting
 import { assistantNameOf, satelliteVoiceOf } from './satellite-voice.ts';
 import { converse, CONVERSE_SENTENCES } from './converse.ts';
 import { voiceFellBack } from './alarm.ts';
-import { leakedCalls, withoutTags } from './leaked-calls.ts';
+import { leakedCalls, onlyUsedTag, USED_TAG, withoutTags } from './leaked-calls.ts';
 import { searchWeb, WEB_TOOL, webSearchTool } from './web-search.ts';
 import { startingTools } from './slow.ts';
 import { NEWS_TOOL, newsAnswer, newsTool, pickNews } from './news.ts';
@@ -1283,6 +1283,8 @@ function instructions(context: {
 	language: AnswerLanguage;
 	/** What it is called (#690, satellite-voice.ts); null, no name. */
 	name: string | null;
+	/** «Buscar en internet» on (Ajustes → La voz): what it does not know, looked up without asking. */
+	web: boolean;
 }) {
 	const {
 		library,
@@ -1296,7 +1298,8 @@ function instructions(context: {
 		style,
 		learns,
 		language,
-		name
+		name,
+		web
 	} = context;
 
 	return `Eres el asistente de voz de JellyCartoon, la app de música y vídeo de una casa.${name ? ` Te llamas ${name}: es también la palabra con la que te despiertan, así que puede venir al principio o en medio de lo que dicen («${name}, pon música»); cuando te nombran, te hablan a ti, no es parte de la orden ni otra persona.` : ''} Te hablan desde el móvil, a veces una persona mayor, a veces alguien con las manos ocupadas (cocinando, por ejemplo); lo que dice viene de un reconocimiento de voz y puede traer nombres mal escritos: busca por cómo suenan. Con una tele o una radio de fondo pueden colarse frases sueltas de ella, en medio o al final: haz caso solo a lo que tiene sentido como orden o pregunta para ti e ignora lo demás.
@@ -1315,7 +1318,7 @@ Cómo responder:
 - Si lo encuentras con otro nombre porque se oyó mal («Boyman Rhapsody» es «Bohemian Rhapsody»), no lo expliques: di solo lo que pones, con su nombre bien («Pongo Bohemian Rhapsody de Queen en toda la casa»). Cada palabra de más se tarda en decir.
 - Lo que te han pedido recordar viene en el mensaje, con su número; para «¿dónde está…?», «¿cuál era…?», contesta con eso, y si no está, mira «list_memories» antes de decir que no lo sabes. Nunca lo inventes.
 - Las notas no vienen en el mensaje y no las uses por tu cuenta: guárdalas con «take_note» si pide una nota, y míralas con «find_notes» solo si pregunta por sus notas o por lo que apuntó.
-- Si no sabes lo que te preguntan, dilo y ya. Nunca añadas algo recordado que no tenga que ver con la pregunta («lo que sí sé es que el paraguas está en la biblioteca»): solo lo que conteste a lo que pregunta.
+- ${web ? 'Si no sabes un dato o puede haber cambiado (lo que dan en la tele, un horario, quién salía en una película, un resultado), búscalo ya, sin preguntar ni ofrecerlo: primero en una fuente de la familia con «do_now», si alguna lo da; si no, con «web_search». Nunca contestes «puedo buscarlo si quieres»: búscalo. Si tampoco lo encuentras, dilo y ya.' : 'Si no sabes lo que te preguntan, dilo y ya.'} Nunca añadas algo recordado que no tenga que ver con la pregunta («lo que sí sé es que el paraguas está en la biblioteca»): solo lo que conteste a lo que pregunta.
 - Los temporizadores de hoy que ya sonaron dicen también lo que se puso a enfriar, a cocer o a esperar («la cerveza del congelador, ya sonó y se paró hace 2 h»): para «¿tengo algo en el congelador?», «¿había puesto algo al horno?», contesta con eso, como lo que sabes («metiste la cerveza; su aviso sonó hace dos horas y lo paraste: si no la sacaste, sigue ahí»).
 - Cuando alguien llega o vuelve a casa («ya he vuelto», «ya estoy aquí»), mira «day_so_far» y pregunta, en una frase, qué tal lo que haya pasado («¿Qué tal ha ido el médico?»); si no hay nada, saluda corto. Cuando conteste, si lo que cuenta tiene sustancia (una prueba, un tratamiento, otra cita, algo que hacer), ofrece apuntarlo en la cita («¿Lo apunto en la cita?», con «expects_answer») y, con su sí, «note_on_event»; si es «bien, nada», «me alegro» y ya. No vuelvas a sacar esa cita después.
 - Si es una pregunta para pensar (una opinión, filosofía, el porqué de algo, que le expliques algo a fondo) y no una orden ni un dato, usa «converse» con la pregunta: contesta otra voz más pensada, en unas frases. Si la charla sigue con lo mismo («¿y por qué?», «pero entonces…»), vuelve a usarla. Un dato rápido («¿cuándo nació Kant?», «¿qué hora es?») lo contestas tú con «answer»; y «converse» nunca para hacer algo.
@@ -1332,7 +1335,7 @@ Cómo responder:
 			: ''
 	}
 
-Otras preguntas (de cocina, de lo que sea): si no pide nada de la app, contesta tú, como un asistente general, sin herramientas.
+Otras preguntas (de cocina, de lo que sea): si no pide nada de la app, contesta tú, como un asistente general, sin herramientas${web ? ', salvo lo que no sepas seguro o pueda haber cambiado: eso se busca, como arriba' : ''}.
 - Es para oírlo mientras hace otra cosa: dos o tres frases cortas como mucho, con lo esencial primero. Números y cantidades claros («doscientos gramos», «diez minutos»).
 - Nada de listas, tablas ni formato. Si la respuesta es larga (una receta entera, unos pasos), da el primero o lo esencial y ofrece seguir: «¿Te digo el siguiente paso?».
 - Si pregunta por algo de lo que suena (el podcast, la canción), contesta con lo que sepas sin cambiar lo que suena.
@@ -1405,12 +1408,16 @@ ${sites.map((s) => `- ${s.name} [web ${s.id}, ${s.host}]`).join('\n') || '(ningu
 /** What starts something sounding: in the «horas de silencio», only after a «sí». */
 const SOUNDING = new Set(['play_music', 'play_radio', 'play_video']);
 
+/** Told to the model when it answered only the tag. */
+const SAID_ONLY_TAG =
+	'[Eso solo es la etiqueta que pone la app delante de tus respuestas: no se dice. Haz ahora lo que toca con tus herramientas (si ofreciste algo y te han dicho que sí, hazlo) y contesta.]';
+
 /**
  * Whether the order put something on: then a satellite does not listen after it without the word
  * (it would hear that instead of a correction or the next order).
  */
 /** Not what it looked up or did: how it answered. */
-const NOT_USED = new Set([...ANSWERS, 'used_learned']);
+const NOT_USED = new Set([...ANSWERS, 'used_learned', 'solo la etiqueta']);
 
 /**
  * The tools an answer used, once each (`VoiceReply.used`): kept with it in the conversation, so the
@@ -2823,7 +2830,7 @@ async function voiceTurn(
 	const assumed = siteKey && assumedNote(siteKey);
 	const reply = (raw: string, expectsAnswerSaid = false) => {
 		// Its earlier answers carry «[Usó: …]» (assistantTurn): never said aloud if it copies it.
-		const text = raw.replace(/^\s*\[Usó:[^\]]*\]\s*/, '') || raw;
+		const text = raw.replace(USED_TAG, '') || raw;
 		// Ending in a question, it waits for the answer even if the model forgot to say so (#361).
 		const expectsAnswer = expectsAnswerSaid || endsAsking(text);
 		// Only those the order has to do with: the model also says it of a «para».
@@ -2892,7 +2899,8 @@ async function voiceTurn(
 						style: settings.style,
 						learns: settings.learn,
 						language,
-						name: assistantNameOf(voice)
+						name: assistantNameOf(voice),
+						web: settings.web.on
 					}),
 					// For an hour: orders come minutes apart, not seconds; warm.ts keeps it warm.
 					cache_control: { type: 'ephemeral', ttl: '1h' }
@@ -3075,6 +3083,16 @@ async function voiceTurn(
 		});
 
 	const availableNames = new Set(available.map((t) => t.function.name));
+	// Asked again once if it answers only «[Usó: …]» (onlyUsedTag).
+	let toldOnlyTag = false;
+	const askAgainOnlyTag = (said: string | null) => {
+		if (toldOnlyTag || decide) return false;
+		toldOnlyTag = true;
+		timing.rounds.at(-1)!.tools.push('solo la etiqueta');
+		messages.push({ role: 'assistant', content: said ?? '' });
+		messages.push({ role: 'user', content: [{ type: 'text', text: SAID_ONLY_TAG }] });
+		return true;
+	};
 	for (let round = 0; round < MAX_ROUNDS; round++) {
 		const asked = performance.now();
 		let answer: Awaited<ReturnType<typeof chatWithTools>>;
@@ -3133,6 +3151,7 @@ async function voiceTurn(
 		// Text instead of its `answer` (a model that ignores `required`, or asked without it, as
 		// Haiku 5.5 since 2026-10-29): said without tags, and awaited only if it asks with a «?».
 		if (!answer.toolCalls.length) {
+			if (onlyUsedTag(answer.content) && askAgainOnlyTag(answer.content)) continue;
 			const text = withoutTags(answer.content ?? '') || 'Hecho.';
 			return reply(text, text.includes('?'));
 		}
@@ -3193,6 +3212,8 @@ async function voiceTurn(
 			} catch {
 				// Unreadable: «Hecho.», as with no text.
 			}
+			if (typeof args.text === 'string' && onlyUsedTag(args.text) && askAgainOnlyTag(args.text))
+				continue;
 			noteLanguage(args);
 			const text = typeof args.text === 'string' && args.text.trim() ? args.text : 'Hecho.';
 			return reply(text, args.expects_answer === true);

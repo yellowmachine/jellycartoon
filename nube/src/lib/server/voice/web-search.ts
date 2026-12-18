@@ -32,7 +32,7 @@ export const webSearchTool = (hints = ''): Tool => ({
 	function: {
 		name: WEB_TOOL,
 		description:
-			'Busca en internet algo de actualidad que no sabes: un resultado deportivo, una noticia, el horario de una tienda, un precio. Tarda unos segundos y cuesta algo: úsalo solo si hace falta, no para lo que ya sabes ni para lo que hacen las otras herramientas (el tiempo, la música…).',
+			'Busca en internet lo que no sabes seguro o puede haber cambiado: un resultado deportivo, una noticia, lo que dan en la tele, el horario de una tienda, un precio, un dato de una película. La familia lo ha encendido para eso: úsalo sin preguntar ni ofrecerlo, pero no para lo que ya sabes ni para lo que hacen las otras herramientas (el tiempo, la música, las fuentes de la familia…).',
 		parameters: {
 			type: 'object',
 			properties: {
