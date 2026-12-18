@@ -21,6 +21,7 @@
 	import WalkBar from '#lib/components/WalkBar.svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import Caracol from '#lib/components/Caracol.svelte';
+	import Espera from '#lib/components/Espera.svelte';
 	import CallButton from '#lib/components/CallButton.svelte';
 	import ChatPanel from '#lib/components/ChatPanel.svelte';
 	import ChatSheet from '#lib/components/ChatSheet.svelte';
@@ -400,7 +401,10 @@
 	{@html themeCss(theme)}
 </svelte:head>
 
-{#if waiting}
+<!-- A new version (app-update.svelte.ts): its code fetched and the whole page loaded, a while. -->
+{#if appUpdate.taking}
+	<Espera>Cargando la versión nueva…</Espera>
+{:else if waiting}
 	<div
 		class="pointer-events-none fixed inset-x-0 top-0 z-50 h-1 overflow-hidden"
 		aria-hidden="true"

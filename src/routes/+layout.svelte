@@ -57,8 +57,15 @@
 	// navigation loads the whole page, the new version, instead. SvelteKit notices the new version on
 	// server responses, when the tab is shown again, and every 5 minutes (vite.config.ts).
 	// https://svelte.dev/docs/kit/configuration#version
+	// Meanwhile the screen says so: the old page stays still until the new one comes, which on a
+	// TV or the tablet, installed, shows nothing of the browser's own loading.
+	let takingNew = $state(false);
 	beforeNavigate(({ willUnload, to }) => {
-		if (updated.current && !willUnload && to?.url) location.href = to.url.href;
+		if (!updated.current || willUnload || !to?.url) return;
+		takingNew = true;
+		// Back to this page as it was (the browser's back/forward cache): without the notice.
+		addEventListener('pageshow', () => (takingNew = false), { once: true });
+		location.href = to.url.href;
 	});
 
 	/** The header's height, as drawn: what sticks under it starts there. */
@@ -243,6 +250,25 @@
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -- a <style> made from the themes' own table, never from what was typed. -->
 	{@html themeCss(data.theme)}
 </svelte:head>
+
+{#if takingNew}
+	<div
+		class="fixed inset-0 z-50 grid place-items-center bg-zinc-950/60 p-4 backdrop-blur-[2px]"
+		role="status"
+		aria-label="Cargando"
+		aria-live="polite"
+	>
+		<div
+			class="flex flex-col items-center gap-3 rounded-2xl bg-zinc-900/90 p-5 text-center shadow-lg ring-1 ring-zinc-700"
+		>
+			<div
+				class="size-10 animate-spin rounded-full border-4 border-zinc-700 border-t-amber-400"
+				aria-hidden="true"
+			></div>
+			<p class="text-sm text-zinc-400">Cargando la versión nueva…</p>
+		</div>
+	</div>
+{/if}
 
 {#if openingQuote}
 	<OpeningQuote quote={openingQuote} ondone={() => (openingQuote = null)} />

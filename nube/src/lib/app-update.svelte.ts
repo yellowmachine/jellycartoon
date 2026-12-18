@@ -38,6 +38,11 @@ class AppUpdate {
 	#waiting = $state(false);
 	#watching = false;
 	#busy = false;
+	/**
+	 * Loading the new version (`take`): the screen says so. The page change it waits for was
+	 * cancelled, so no snail of its own, and on a slow line the new code takes a while to come.
+	 */
+	taking = $state(false);
 
 	/** There is a new version to take. */
 	get pending() {
@@ -72,6 +77,16 @@ class AppUpdate {
 	async take(to = location.href) {
 		if (this.#busy) return;
 		this.#busy = true;
+		this.taking = true;
+		// Back to this page as it was (the browser's back/forward cache): without the notice.
+		addEventListener(
+			'pageshow',
+			() => {
+				this.taking = false;
+				this.#busy = false;
+			},
+			{ once: true }
+		);
 		try {
 			sessionStorage.setItem(TRIED_KEY, String(Date.now()));
 		} catch {
