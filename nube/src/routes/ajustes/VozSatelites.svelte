@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import {
 		DEFAULT_FILLERS_IN,
+		DEFAULT_SEARCHING_IN,
 		DEFAULT_GREETINGS,
 		DEFAULT_TONE,
 		MAX_FILLER_CHARS,
@@ -62,6 +63,8 @@
 	};
 	const fillersOf = (l: VoiceLanguage) =>
 		(l === 'es' ? data.satelliteVoice?.fillers : data.satelliteVoice?.others[l].fillers) ?? [];
+	const searchingOf = (l: VoiceLanguage) =>
+		(l === 'es' ? data.satelliteVoice?.searching : data.satelliteVoice?.others[l].searching) ?? [];
 
 	/** As phrasesState (satellite-voice.ts) says. */
 	type Phrase = {
@@ -215,6 +218,19 @@
 						<span class="text-xs text-zinc-500"
 							>Cortas, de hasta {MAX_FILLER_CHARS} letras: se dicen si la IA tarda. Vacío, las de siempre.
 							Se graban al guardar; una que aún no está grabada no se dice.</span
+						>
+					</label>
+					<label class="flex flex-col gap-1 text-zinc-300">
+						Mientras busca, una de estas (una por línea)
+						<textarea
+							name={l === 'es' ? 'searching' : `searching-${l}`}
+							rows="4"
+							value={searchingOf(l).join('\n')}
+							placeholder={DEFAULT_SEARCHING_IN[l].join('\n')}
+							class="{select} w-full"></textarea>
+						<span class="text-xs text-zinc-500"
+							>En vez de las de arriba, cuando mira algo en las fuentes de la familia o en internet,
+							que tarda más: así se sabe por qué espera. Vacío, las de siempre.</span
 						>
 					</label>
 				</div>

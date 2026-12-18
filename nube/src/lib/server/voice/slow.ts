@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { SlowWhy } from 'comun/voice.ts';
 import { WEB_TOOL } from './web-search.ts';
 
 /**
@@ -8,22 +9,37 @@ import { WEB_TOOL } from './web-search.ts';
  * down through the voice's functions.
  */
 
-/** What takes a while: searching the web, some seconds. Others to add as the log's rounds show them. */
-const SLOW_TOOLS = new Set([WEB_TOOL]);
+/** A tool the AI asks for now, with what it gave it. */
+export interface Starting {
+	name: string;
+	args: Record<string, unknown>;
+}
 
-const told = new AsyncLocalStorage<() => void>();
+/**
+ * Why it is slow, or null if it is not: searching the web takes some seconds, and so does «do_now»
+ * reading one of the family's sources (it says so with `looks_up`: Pizca writes the order, then
+ * the site is read). Both are looking something up. Others to add as the log's rounds show them.
+ */
+export function slowWhy({ name, args }: Starting): SlowWhy | null {
+	if (name === WEB_TOOL) return 'search';
+	if (name === 'do_now' && args.looks_up === true) return 'search';
+	return null;
+}
 
-/** `run`, with `onSlow` called once at most if it starts something slow. */
-export function tellingSlow<T>(onSlow: () => void, run: () => Promise<T>): Promise<T> {
+const told = new AsyncLocalStorage<(why?: SlowWhy) => void>();
+
+/** `run`, with `onSlow` called once at most if it starts something slow, with why. */
+export function tellingSlow<T>(onSlow: (why?: SlowWhy) => void, run: () => Promise<T>): Promise<T> {
 	let said = false;
-	return told.run(() => {
+	return told.run((why) => {
 		if (said) return;
 		said = true;
-		onSlow();
+		onSlow(why);
 	}, run);
 }
 
-/** The tools the AI asks for now: if one is slow, whoever waits is told. */
-export function startingTools(names: string[]) {
-	if (names.some((name) => SLOW_TOOLS.has(name))) told.getStore()?.();
+/** The tools the AI asks for now: if one is slow, whoever waits is told, and why. */
+export function startingTools(calls: Starting[]) {
+	const why = calls.map(slowWhy).find((w) => w !== null);
+	if (why) told.getStore()?.(why);
 }

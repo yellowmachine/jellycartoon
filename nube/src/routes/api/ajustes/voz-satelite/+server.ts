@@ -42,7 +42,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				? (typeof body.tone === 'string' ? body.tone.trim().slice(0, MAX_TONE_CHARS) : '') ||
 					DEFAULT_TONE
 				: '',
-		fillers: []
+		fillers: [],
+		searching: []
 	};
 	try {
 		return new Response(await satelliteSpeech(k, apiKey, text, { language, voice }), {

@@ -1341,6 +1341,7 @@ export const actions: Actions = {
 			voice: String(form.get('voice') ?? ''),
 			tone: String(form.get('tone') ?? ''),
 			fillers: String(form.get('fillers') ?? ''),
+			searching: String(form.get('searching') ?? ''),
 			greet: form.get('greet') === 'on',
 			greetings: String(form.get('greetings') ?? ''),
 			wakeWord: String(form.get('wakeWord') ?? ''),
@@ -1351,7 +1352,8 @@ export const actions: Actions = {
 					l,
 					{
 						voice: String(form.get(`voice-${l}`) ?? ''),
-						fillers: String(form.get(`fillers-${l}`) ?? '')
+						fillers: String(form.get(`fillers-${l}`) ?? ''),
+						searching: String(form.get(`searching-${l}`) ?? '')
 					}
 				])
 			)

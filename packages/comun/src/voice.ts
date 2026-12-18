@@ -17,13 +17,19 @@ export const SATELLITE_CAN_HEADER = 'x-satelite-puede';
  * An order's answer in parts, for a satellite that asks for it with this `accept` (#373): one JSON
  * per line, `{"slow":true}` when the AI starts something that takes a while (searching the web),
  * for it to say its phrase meanwhile at once, and last the `VoiceReply`. Without it, the reply alone.
+ * With `why: "search"`, it is looking something up: one of its search phrases («Déjame que lo
+ * busque»), not a plain «Vale».
  */
 export const VOICE_STREAM = 'application/x-ndjson';
 
 /** The line that says the answer will take a while. */
 export interface VoiceSlow {
 	slow: true;
+	why?: SlowWhy;
 }
+
+/** Why it will take a while, when it says: looking something up (a source, the web). */
+export type SlowWhy = 'search';
 
 /**
  * After a question of «Compañía» (#469), how long the satellite listens for the answer: longer than

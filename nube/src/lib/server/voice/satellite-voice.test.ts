@@ -5,7 +5,12 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import * as schema from '#lib/server/db/schema.ts';
 import { family } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
-import { DEFAULT_FILLERS_IN, DEFAULT_GREETINGS, type VoiceLanguage } from 'comun/ai-voice.ts';
+import {
+	DEFAULT_FILLERS_IN,
+	DEFAULT_GREETINGS,
+	DEFAULT_SEARCHING_IN,
+	type VoiceLanguage
+} from 'comun/ai-voice.ts';
 
 /**
  * How Seilide's satellites speak (#296), on PGlite, with OpenRouter's speech faked: what it was
@@ -89,10 +94,17 @@ const {
 	saidOnce,
 	assistantNameOf,
 	satelliteVoiceOf,
-	setSatelliteVoice,
+	setSatelliteVoice: setVoice,
 	startFillers,
 	warmFillers
 } = await import('./satellite-voice.ts');
+
+/**
+ * Saved as in Ajustes; the phrases for searching, unless given, the same as those while it thinks:
+ * these tests count recordings, and the default ones for searching would be four more.
+ */
+const setSatelliteVoice = (...[kk, key, input]: Parameters<typeof setVoice>) =>
+	setVoice(kk, key, { searching: input.fillers, ...input });
 
 const db = drizzle(new PGlite(), { schema });
 const k: Kitchen = { familyId: 'A', userId: null, run: (fn) => db.transaction((tx) => fn(tx)) };
@@ -187,6 +199,44 @@ describe('the satellites voice', () => {
 		expect(await fillerSpeech(k, 'clave')).toBeNull();
 		await warmFillers(k, 'clave');
 		expect(await fillerSpeech(k, 'clave')).toBeInstanceOf(Uint8Array);
+	});
+
+	test('looking something up: one of its phrases for searching; none recorded, a plain one', async () => {
+		await setSatelliteVoice(k, null, {
+			voice: 'Kore',
+			tone: '',
+			fillers: 'Un segundito.',
+			searching: 'Déjame que lo busque.'
+		});
+		await warmFillers(k, 'clave');
+		asked.length = 0;
+		const heard = async (why?: 'search') => {
+			const wav = await fillerSpeech(k, 'clave', 'es', why);
+			// Which it is: the fake records each phrase as its own text (see `speech` above).
+			return wav && new TextDecoder().decode(wav).includes('busque') ? 'búsqueda' : 'espera';
+		};
+		expect(await heard('search')).toBe('búsqueda');
+		expect(await heard()).toBe('espera');
+		expect(asked).toHaveLength(0);
+		// Others for searching, not recorded yet: a plain one meanwhile.
+		await setSatelliteVoice(k, null, {
+			voice: 'Kore',
+			tone: '',
+			fillers: 'Un segundito.',
+			searching: 'Lo miro.'
+		});
+		expect(await heard('search')).toBe('espera');
+	});
+
+	test('none saved for searching: the default ones, recorded with the others', async () => {
+		await setVoice(k, null, { voice: 'Kore', tone: '', fillers: 'Un segundito.' });
+		expect((await satelliteVoiceOf(k)).searching).toEqual(DEFAULT_SEARCHING_IN.es);
+		await warmFillers(k, 'clave');
+		const [es] = await phrasesState(k);
+		expect(es!.phrases.map((p) => p.text).sort()).toEqual(
+			['Un segundito.', ...DEFAULT_SEARCHING_IN.es].sort()
+		);
+		expect(es!.phrases.every((p) => p.state === 'ready')).toBe(true);
 	});
 
 	test('one at a time, and an answer before the phrases still waiting', async () => {
@@ -297,9 +347,21 @@ describe('which model says it (#347)', () => {
 describe('a voice for each language (#647)', () => {
 	test('none chosen: a fast one of its own, with its own phrases', async () => {
 		const { others } = await satelliteVoiceOf(k);
-		expect(others.en).toEqual({ voice: 'mai:en-olivia', fillers: DEFAULT_FILLERS_IN.en });
-		expect(others.fr).toEqual({ voice: 'mai:fr-soleil', fillers: DEFAULT_FILLERS_IN.fr });
-		expect(others.it).toEqual({ voice: 'mai:it-rosa', fillers: DEFAULT_FILLERS_IN.it });
+		expect(others.en).toEqual({
+			voice: 'mai:en-olivia',
+			fillers: DEFAULT_FILLERS_IN.en,
+			searching: DEFAULT_SEARCHING_IN.en
+		});
+		expect(others.fr).toEqual({
+			voice: 'mai:fr-soleil',
+			fillers: DEFAULT_FILLERS_IN.fr,
+			searching: DEFAULT_SEARCHING_IN.fr
+		});
+		expect(others.it).toEqual({
+			voice: 'mai:it-rosa',
+			fillers: DEFAULT_FILLERS_IN.it,
+			searching: DEFAULT_SEARCHING_IN.it
+		});
 	});
 
 	test('one that does not speak it is its default; those not given, as they were', async () => {
@@ -316,7 +378,7 @@ describe('a voice for each language (#647)', () => {
 		// Marc speaks only French: Spanish's, Kore.
 		expect(voice.voice).toBe('Kore');
 		expect(voice.others.fr.voice).toBe('mai:fr-soleil');
-		expect(voice.others.it).toEqual({ voice: 'eleven:jessica', fillers: ['Arrivo.'] });
+		expect(voice.others.it).toMatchObject({ voice: 'eleven:jessica', fillers: ['Arrivo.'] });
 		await setSatelliteVoice(k, null, {
 			voice: 'Kore',
 			tone: '',
@@ -349,7 +411,11 @@ describe('a voice for each language (#647)', () => {
 			voice: 'Kore',
 			tone: '',
 			fillers: 'Vale.',
-			others: { fr: { voice: 'mai:fr-soleil', fillers: 'Un instant.' } }
+			others: {
+				fr: { voice: 'mai:fr-soleil', fillers: 'Un instant.', searching: 'Un instant.' },
+				// Asked below though no satellite answers in it: recorded meanwhile, so only one.
+				it: { voice: 'eleven:jessica', fillers: 'Arrivo.', searching: 'Arrivo.' }
+			}
 		});
 		asked.length = 0;
 		await warmFillers(k, 'clave');
@@ -380,7 +446,7 @@ describe('a voice for each language (#647)', () => {
 	});
 
 	test('the voice its own phrases are in changes with their language, but Spanish as before', () => {
-		const spoken = { voice: 'grok:eve', tone: '', fillers: [] };
+		const spoken = { voice: 'grok:eve', tone: '', fillers: [], searching: [] };
 		expect(voiceKey(spoken)).toBe(voiceKey(spoken, 'es'));
 		expect(voiceKey(spoken, 'fr')).not.toBe(voiceKey(spoken, 'es'));
 		expect(voiceKey(spoken, 'fr')).not.toBe(voiceKey(spoken, 'it'));
@@ -405,7 +471,7 @@ describe('a phrase kept, written back first (said twice, 2026-12-17)', () => {
 	});
 
 	test('a greeting the satellite keeps: recorded again while it comes twice', async () => {
-		const voice = { voice: 'Leda', tone: '', fillers: [] };
+		const voice = { voice: 'Leda', tone: '', fillers: [], searching: [] };
 		asked.length = 0;
 		heardAs.set('Dime.', ['Dime. Dime.', 'Dime.']);
 		await satelliteSpeech(k, 'clave', 'Dime.', { voice, keep: true });
@@ -413,7 +479,7 @@ describe('a phrase kept, written back first (said twice, 2026-12-17)', () => {
 	});
 
 	test('an answer, said once: not written back', async () => {
-		const voice = { voice: 'Leda', tone: '', fillers: [] };
+		const voice = { voice: 'Leda', tone: '', fillers: [], searching: [] };
 		asked.length = 0;
 		heardAs.set('Ya.', ['Ya. Ya.']);
 		await satelliteSpeech(k, 'clave', 'Ya.', { voice });
@@ -422,7 +488,7 @@ describe('a phrase kept, written back first (said twice, 2026-12-17)', () => {
 	});
 
 	test('twice every time: the last one kept, after three', async () => {
-		const voice = { voice: 'Leda', tone: '', fillers: [] };
+		const voice = { voice: 'Leda', tone: '', fillers: [], searching: [] };
 		asked.length = 0;
 		heardAs.set('Vale.', ['Vale. Vale.', 'Vale. Vale.', 'Vale. Vale.']);
 		await satelliteSpeech(k, 'clave', 'Vale.', { voice, keep: true });

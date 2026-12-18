@@ -1151,7 +1151,17 @@ function ruleTools(satellite: boolean, sources: SourceDef[] = []): Tool[] {
 					type: 'string',
 					description:
 						'Lo que pide, completo y que se entienda solo: si se refiere a lo de antes («a cada una», «a esas»), nombra de qué se trata, p. ej. «pon un aviso de una hora antes a las citas de este mes: la revisión del coche del día 21 y recoger el solomillo del 22».'
-				}
+				},
+				// Said while it looks it up: the satellite's phrase for searching (slow.ts).
+				...(sources.length
+					? {
+							looks_up: {
+								type: 'boolean',
+								description:
+									'true si es para mirar algo en una de las fuentes de la familia (un dato, un precio); false si es para la Agenda o los Deseos.'
+							}
+						}
+					: {})
 			},
 			['text']
 		),
@@ -3223,7 +3233,17 @@ async function voiceTurn(
 		const said: string[] = [];
 		let oneRound = true;
 		// Something slow among them (searching the web): a satellite that waits says its phrase now.
-		startingTools(answer.toolCalls.map((call) => call.function.name));
+		startingTools(
+			answer.toolCalls.map((call) => {
+				let args: Record<string, unknown> = {};
+				try {
+					args = JSON.parse(call.function.arguments || '{}');
+				} catch {
+					// Unreadable: as with none.
+				}
+				return { name: call.function.name, args };
+			})
+		);
 		for (const call of answer.toolCalls) {
 			// Noted above: nothing to do.
 			if (call.function.name === 'used_learned') {

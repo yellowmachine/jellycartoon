@@ -182,6 +182,16 @@ export const DEFAULT_FILLERS_IN: Record<VoiceLanguage, string[]> = {
 	fr: ["D'accord.", 'Un instant.', 'Tout de suite.', 'Une seconde.', "Je m'en occupe."],
 	it: ['Va bene.', 'Un attimo.', 'Subito.', 'Dammi un secondo.', 'Ci penso io.']
 };
+/**
+ * Said instead while it looks something up (a family's source, the web), which takes longer than
+ * thinking: so the wait is heard as a search, not as a hang (2026-12-18).
+ */
+export const DEFAULT_SEARCHING_IN: Record<VoiceLanguage, string[]> = {
+	es: ['Déjame que lo busque.', 'Espera, que lo miro.', 'Voy a mirarlo.', 'Lo busco.'],
+	en: ['Let me look it up.', "Hold on, I'll check.", "I'll look into it.", 'Looking it up.'],
+	fr: ['Je vais chercher.', 'Attends, je regarde.', 'Je vérifie.', 'Je cherche.'],
+	it: ['Fammi cercare.', 'Aspetta, controllo.', 'Vado a vedere.', 'Lo cerco.']
+};
 export const MAX_FILLERS = 20;
 export const MAX_FILLER_CHARS = 60;
 

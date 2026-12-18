@@ -25,7 +25,8 @@ const MAX_CHARS = 2500;
  * /api/voice/speak): as a WAV, in the family's voice (Ajustes → Familia, satellite-voice.ts), with
  * its key; with `chime`, a timer's «din-don» before it; with `keep`, one the satellite keeps (its
  * greeting, its own words), written back first and recorded again if said twice. With `filler` instead of `text`, one of the
- * phrases said while the AI thinks, if it is already recorded; nothing (204) if not. Each in its
+ * phrases said while the AI thinks (with `why: "search"`, one of those for searching), if it is
+ * already recorded; nothing (204) if not. Each in its
  * language's voice (#647): an answer, in the one it was given in; the satellite's own words (an
  * alarm's, its phrases for when Seilide cannot), in the `language` it says (none, Spanish); the
  * phrases, in the language it answers in, or,
@@ -43,7 +44,12 @@ export const POST: RequestHandler = async ({ request }) => {
 	try {
 		const started = performance.now();
 		const wav = body.filler
-			? await fillerSpeech(k, apiKey, await fillerLanguage(k, satellite.id))
+			? await fillerSpeech(
+					k,
+					apiKey,
+					await fillerLanguage(k, satellite.id),
+					body.why === 'search' ? 'search' : undefined
+				)
 			: await satelliteSpeech(k, apiKey, text, {
 					language: languageToSay(
 						satellite.id,

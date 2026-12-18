@@ -22,6 +22,7 @@ import {
 	type PlugTask,
 	type PlugTaskResult,
 	VOICE_STREAM,
+	type SlowWhy,
 	type VoiceReply,
 	type VoiceSlow,
 	type VoiceTurn
@@ -174,10 +175,11 @@ export const orderAgo = () => Date.now() - orderSentAt;
 
 /**
  * One of the phrases said while the AI thinks («Vale», Ajustes → Casa), as `speech`'s: a WAV, or
- * null if the server said it through Snapcast (at once) or there are none.
+ * null if the server said it through Snapcast (at once) or there are none. Looking something up
+ * (`why`), one of those for searching («Déjame que lo busque»), if Seilide has one.
  */
-export async function filler() {
-	const body = JSON.stringify({ filler: true });
+export async function filler(why?: SlowWhy) {
+	const body = JSON.stringify({ filler: true, ...(why && { why }) });
 	const res = await request('/api/voice/speak', body, 'application/json');
 	if (res.status === 204) return null;
 	return new Uint8Array(await res.arrayBuffer());
@@ -214,7 +216,7 @@ export async function sendOrder(
 	onHeard?: (text: string) => void,
 	heard?: Promise<string | null> | null,
 	/** Seilide's «va a tardar» (#373): the AI started something slow, as searching the web. */
-	onSlow?: () => void
+	onSlow?: (why?: SlowWhy) => void
 ) {
 	const text =
 		(await heard) ??
@@ -243,7 +245,10 @@ export async function sendOrder(
  * The order's answer: in parts (comun/voice.ts, VOICE_STREAM), «va a tardar» told as it comes and
  * the reply last; from a Seilide that does not send it so, the reply alone.
  */
-export async function readReply(res: Response, onSlow?: () => void): Promise<VoiceReply> {
+export async function readReply(
+	res: Response,
+	onSlow?: (why?: SlowWhy) => void
+): Promise<VoiceReply> {
 	if (!res.body || !res.headers.get('content-type')?.includes(VOICE_STREAM))
 		return (await res.json()) as VoiceReply;
 	const decoder = new TextDecoder();
@@ -252,7 +257,7 @@ export async function readReply(res: Response, onSlow?: () => void): Promise<Voi
 	const take = (line: string) => {
 		if (!line.trim()) return;
 		const value = JSON.parse(line) as VoiceSlow | VoiceReply;
-		if ('slow' in value) onSlow?.();
+		if ('slow' in value) onSlow?.(value.why);
 		else reply = value;
 	};
 	for await (const part of res.body) {
