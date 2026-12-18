@@ -2,6 +2,7 @@ import {
 	AI_VOICE,
 	DEFAULT_FILLERS_IN,
 	DEFAULT_GREETINGS,
+	DEFAULT_SEARCHING_IN,
 	DEFAULT_VOICES,
 	DEFAULT_TONE,
 	isSatelliteVoice,
@@ -13,6 +14,7 @@ import {
 	VOICE_LANGUAGES,
 	type VoiceLanguage
 } from 'comun/ai-voice.ts';
+import type { SlowWhy } from 'comun/voice.ts';
 import { isWakeWord, type WakeWordModel } from 'comun/wake-words.ts';
 import { writeWav } from 'comun/wav.ts';
 import { createHash } from 'node:crypto';
@@ -34,10 +36,14 @@ import { listFiles, putFile, readFile, removeFile, storageReady } from '#lib/ser
 export type OtherLanguage = Exclude<VoiceLanguage, 'es'>;
 export const OTHER_LANGUAGES = VOICE_LANGUAGES.filter((l): l is OtherLanguage => l !== 'es');
 
-/** A language's voice and its phrases while the AI thinks (none saved, its own). */
+/**
+ * A language's voice, its phrases while the AI thinks and those while it looks something up (none
+ * saved, its own).
+ */
 export interface LanguageVoice {
 	voice: string;
 	fillers: string[];
+	searching: string[];
 }
 
 export interface SatelliteVoice {
@@ -47,6 +53,8 @@ export interface SatelliteVoice {
 	tone: string;
 	/** Spanish's; none saved, the default ones. */
 	fillers: string[];
+	/** Spanish's, said instead while it looks something up; none saved, the default ones. */
+	searching: string[];
 	/** «Al oír la palabra»: a phrase instead of the beep, one of `greetings` (none, the default ones). */
 	greet: boolean;
 	greetings: string[];
@@ -63,12 +71,22 @@ export interface Spoken {
 	voice: string;
 	tone: string;
 	fillers: string[];
+	searching: string[];
 }
 
 export function spokenIn(voice: SatelliteVoice, language: VoiceLanguage): Spoken {
-	if (language === 'es') return { voice: voice.voice, tone: voice.tone, fillers: voice.fillers };
+	if (language === 'es')
+		return {
+			voice: voice.voice,
+			tone: voice.tone,
+			fillers: voice.fillers,
+			searching: voice.searching
+		};
 	return { ...voice.others[language], tone: '' };
 }
+
+/** All its phrases kept and recorded beforehand: those while it thinks and while it searches. */
+const phrasesOf = (spoken: Spoken) => [...new Set([...spoken.fillers, ...spoken.searching])];
 
 /** Its voice if saved and speaking it well; else its default. */
 const voiceIn = (language: VoiceLanguage, saved: unknown) =>
@@ -91,6 +109,9 @@ export async function satelliteVoiceOf(k: Kitchen): Promise<SatelliteVoice> {
 		voice: voiceIn('es', saved?.voice),
 		tone: saved?.tone?.trim() || DEFAULT_TONE,
 		fillers: parseFillers((saved?.fillers ?? []).join('\n')),
+		searching: parseFillers((saved?.searching ?? []).join('\n'), {
+			defaults: DEFAULT_SEARCHING_IN.es
+		}),
 		greet: saved?.greet === true,
 		greetings: parseFillers((saved?.greetings ?? []).join('\n'), { defaults: DEFAULT_GREETINGS }),
 		wakeWord: isWakeWord(saved?.wakeWord) ? saved.wakeWord : null,
@@ -104,6 +125,9 @@ export async function satelliteVoiceOf(k: Kitchen): Promise<SatelliteVoice> {
 						voice: voiceIn(l, own?.voice),
 						fillers: parseFillers((own?.fillers ?? []).join('\n'), {
 							defaults: DEFAULT_FILLERS_IN[l]
+						}),
+						searching: parseFillers((own?.searching ?? []).join('\n'), {
+							defaults: DEFAULT_SEARCHING_IN[l]
 						})
 					}
 				];
@@ -135,13 +159,15 @@ export async function setSatelliteVoice(
 		voice: string;
 		tone: string;
 		fillers: string;
+		/** Those while it looks something up; empty, the default ones. */
+		searching?: string;
 		greet?: boolean;
 		greetings?: string;
 		wakeWord?: string;
 		/** «Nombre del asistente» (#690); empty, the family word's. */
 		name?: string;
 		/** Those given; the others, as they were (a language no satellite answers in is not shown). */
-		others?: Partial<Record<OtherLanguage, { voice: string; fillers: string }>>;
+		others?: Partial<Record<OtherLanguage, { voice: string; fillers: string; searching?: string }>>;
 	}
 ) {
 	const [row] = await k.run((tx) =>
@@ -153,7 +179,8 @@ export async function setSatelliteVoice(
 		if (given)
 			languages[l] = {
 				voice: voiceIn(l, given.voice),
-				fillers: parseFillers(given.fillers, { orDefault: false })
+				fillers: parseFillers(given.fillers, { orDefault: false }),
+				searching: parseFillers(given.searching ?? '', { orDefault: false })
 			};
 	}
 	const set = {
@@ -162,6 +189,7 @@ export async function setSatelliteVoice(
 				isSatelliteVoice(input.voice) && speaks(input.voice, 'es') ? input.voice : AI_VOICE.voice,
 			tone: input.tone.trim().slice(0, MAX_TONE_CHARS),
 			fillers: parseFillers(input.fillers, { orDefault: false }),
+			searching: parseFillers(input.searching ?? '', { orDefault: false }),
 			greet: input.greet === true,
 			greetings: parseFillers(input.greetings ?? '', { orDefault: false }),
 			...(isWakeWord(input.wakeWord) ? { wakeWord: input.wakeWord } : {}),
@@ -195,7 +223,7 @@ async function forgetGonePhrases(k: Kitchen) {
 	if (!storageReady) return;
 	try {
 		const voice = await satelliteVoiceOf(k);
-		const texts = new Set(VOICE_LANGUAGES.flatMap((l) => spokenIn(voice, l).fillers).map(hash));
+		const texts = new Set(VOICE_LANGUAGES.flatMap((l) => phrasesOf(spokenIn(voice, l))).map(hash));
 		for (const name of await listFiles(k.familyId, PHRASES))
 			if (!texts.has(name.split('-')[0])) await forgetPhrase(k, name);
 	} catch (err) {
@@ -440,30 +468,47 @@ export async function satelliteSpeech(
 	return say(k, apiKey, spoken, text, true, language, keep).wav;
 }
 
-/** The last one said, by family and language: not the same twice running. */
+/** The last one said, by family, language and kind: not the same twice running. */
 const lastFiller = new Map<string, string>();
 
-/**
- * One of the family's phrases in `language`, if it is already recorded (here, or kept in its
- * files): null if not (they are recorded now, for the next time), as a phrase late is worse than
- * none.
- */
-export async function fillerSpeech(k: Kitchen, apiKey: string, language: VoiceLanguage = 'es') {
-	const voice = spokenIn(await satelliteVoiceOf(k), language);
-	const last = `${k.familyId}|${language}`;
-	const text = pickFiller(voice.fillers, lastFiller.get(last) ?? null);
-	if (!text) return null;
-	lastFiller.set(last, text);
+/** Its recording, if there already (here, or kept in its files); null if not. */
+async function recorded(k: Kitchen, voice: Spoken, text: string) {
 	const entry = said.get(saidKey(k, voice, text));
 	if (entry?.done) return entry.wav;
-	if (!entry) {
-		const stored = await storedPhrase(k, voice, text);
-		if (stored) {
-			const wav = stored as Uint8Array<ArrayBuffer>;
-			said.set(saidKey(k, voice, text), { wav: Promise.resolve(wav), done: true });
-			return wav;
-		}
-	}
+	if (entry) return null;
+	const stored = await storedPhrase(k, voice, text);
+	if (!stored) return null;
+	const wav = stored as Uint8Array<ArrayBuffer>;
+	said.set(saidKey(k, voice, text), { wav: Promise.resolve(wav), done: true });
+	return wav;
+}
+
+/** One of `phrases`, not the last one of its kind, if it is recorded. */
+async function pickRecorded(k: Kitchen, voice: Spoken, phrases: string[], last: string) {
+	const text = pickFiller(phrases, lastFiller.get(last) ?? null);
+	if (!text) return null;
+	const wav = await recorded(k, voice, text);
+	if (wav) lastFiller.set(last, text);
+	return wav;
+}
+
+/**
+ * One of the family's phrases in `language`, if it is already recorded: null if not (they are
+ * recorded now, for the next time), as a phrase late is worse than none. Looking something up
+ * (`why`), one of those for searching; if none is recorded yet, a plain one.
+ */
+export async function fillerSpeech(
+	k: Kitchen,
+	apiKey: string,
+	language: VoiceLanguage = 'es',
+	why?: SlowWhy
+) {
+	const voice = spokenIn(await satelliteVoiceOf(k), language);
+	const last = `${k.familyId}|${language}`;
+	const wav =
+		(why === 'search' ? await pickRecorded(k, voice, voice.searching, `${last}|search`) : null) ??
+		(await pickRecorded(k, voice, voice.fillers, last));
+	if (wav) return wav;
 	void warmFillers(k, apiKey, [language]);
 	return null;
 }
@@ -476,7 +521,7 @@ export async function startFillers(k: Kitchen, apiKey: string, languages?: Voice
 	const voice = await satelliteVoiceOf(k);
 	const all = (languages ?? (await languagesInUse(k))).flatMap((l) => {
 		const spoken = spokenIn(voice, l);
-		return spoken.fillers.map((text) => say(k, apiKey, spoken, text, false, l).wav);
+		return phrasesOf(spoken).map((text) => say(k, apiKey, spoken, text, false, l).wav);
 	});
 	return { done: Promise.allSettled(all) };
 }
@@ -503,7 +548,7 @@ export async function phrasesState(k: Kitchen) {
 		const spoken = spokenIn(voice, language);
 		return {
 			language,
-			phrases: spoken.fillers.map((text) => {
+			phrases: phrasesOf(spoken).map((text) => {
 				const key = saidKey(k, spoken, text);
 				const entry = said.get(key);
 				const state: PhraseState =

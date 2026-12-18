@@ -60,7 +60,8 @@ import {
 	COMPANION_LISTEN_MS,
 	CONVERSATION_MS,
 	FOLLOW_UP_MS,
-	type PlugTask
+	type PlugTask,
+	type SlowWhy
 } from '../../packages/comun/src/voice.ts';
 
 /**
@@ -520,12 +521,15 @@ async function respond(wav: Uint8Array, heard: Promise<string | null> | null = n
 	/** Its low beep sounded (not understood, an error): that one already ends the talk. */
 	let endSaid = false;
 	try {
-		/** Its phrase meanwhile, once: after `FILLER_AFTER_MS`, or as soon as Seilide says it will be slow. */
-		const meanwhile = () => {
+		/**
+		 * Its phrase meanwhile, once: after `FILLER_AFTER_MS`, or as soon as Seilide says it will be
+		 * slow, and why (looking something up: one of its search phrases).
+		 */
+		const meanwhile = (why?: SlowWhy) => {
 			clearTimeout(waiting);
 			if (cut() || fillerAt !== null) return;
 			fillerAt = Date.now();
-			saidFiller = sayFiller();
+			saidFiller = sayFiller(why);
 		};
 		const done = await sendOrder(
 			wav,
@@ -533,9 +537,9 @@ async function respond(wav: Uint8Array, heard: Promise<string | null> | null = n
 				waiting = setTimeout(meanwhile, FILLER_AFTER_MS);
 			},
 			heard,
-			() => {
-				log('Seilide: va a tardar');
-				meanwhile();
+			(why) => {
+				log(`Seilide: va a tardar${why === 'search' ? ', busca' : ''}`);
+				meanwhile(why);
 			}
 		);
 		clearTimeout(waiting);
@@ -655,10 +659,10 @@ async function companionAnswered(current: Order, said: 'done' | 'nothing') {
 }
 
 /** A phrase while the AI thinks: on its speaker, or through Snapcast by the server. Never fails. */
-async function sayFiller() {
+async function sayFiller(why?: SlowWhy) {
 	try {
-		log('La IA tarda: frase de espera');
-		const voice = await filler();
+		log(`La IA tarda: frase de ${why === 'search' ? 'búsqueda' : 'espera'}`);
+		const voice = await filler(why);
 		if (voice && speakerName) await play(voice);
 	} catch (err) {
 		log(`Sin frase de espera: ${err instanceof Error ? err.message : String(err)}`);

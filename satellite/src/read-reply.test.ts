@@ -30,6 +30,13 @@ describe('readReply', () => {
 		expect(said).toEqual(['slow']);
 	});
 
+	test('why it will take a while, when Seilide says: looking something up', async () => {
+		const said: (string | undefined)[] = [];
+		const res = streamed([`{"slow":true,"why":"search"}\n${JSON.stringify(reply)}\n`]);
+		expect(await readReply(res, (why) => said.push(why))).toEqual(reply);
+		expect(said).toEqual(['search']);
+	});
+
 	test('the reply alone, without its last newline', async () => {
 		let slow = false;
 		expect(await readReply(streamed([JSON.stringify(reply)]), () => (slow = true))).toEqual(reply);

@@ -168,7 +168,7 @@ function inParts(answer: () => Promise<VoiceReply>) {
 			const line = (value: VoiceSlow | VoiceReply) =>
 				controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
 			try {
-				line(await tellingSlow(() => line({ slow: true }), answer));
+				line(await tellingSlow((why) => line({ slow: true, ...(why && { why }) }), answer));
 				controller.close();
 			} catch (err) {
 				console.error('[voz] respuesta por partes:', err);

@@ -194,13 +194,17 @@ export const familySettings = pgTable(
 			voice: string;
 			tone: string;
 			fillers: string[];
+			/** Said instead while it looks something up (2026-12-18); none saved, the default ones. */
+			searching?: string[];
 			greet?: boolean;
 			greetings?: string[];
 			wakeWord?: string;
 			/** «Nombre del asistente» (#690); none, the wake word's. */
 			name?: string;
 			/** The other languages' voice and phrases (#647); Spanish's, the ones above. */
-			languages?: Partial<Record<string, { voice: string; fillers: string[] }>>;
+			languages?: Partial<
+				Record<string, { voice: string; fillers: string[]; searching?: string[] }>
+			>;
 		}>(),
 		/** Oración (#339): in the bar, for the whole family, only if it is on. */
 		prayerMode: boolean('prayer_mode').notNull().default(false),
