@@ -44,3 +44,13 @@ export const withoutTags = (text: string) =>
 		.replace(/<\/?[a-zA-Z_][\w-]*(\s[^<>]*)?>/g, ' ')
 		.replace(/\s+/g, ' ')
 		.trim();
+
+/** The «[Usó: …]» its earlier answers carry (assistantTurn), copied at the start of a new one. */
+export const USED_TAG = /^\s*\[Usó:[^\]]*\]\s*/;
+
+/**
+ * An answer that is only that tag, copied with nothing said (2026-12-18: «Sí.» to «¿lo busco?»
+ * gave «[Usó: answer]», no search, and nothing to say aloud): asked again, once.
+ */
+export const onlyUsedTag = (text: string | null | undefined) =>
+	Boolean(text && USED_TAG.test(text) && !text.replace(USED_TAG, '').trim());

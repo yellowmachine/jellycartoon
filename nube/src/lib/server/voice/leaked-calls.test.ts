@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { leakedCalls, withoutTags } from './leaked-calls.ts';
+import { leakedCalls, onlyUsedTag, withoutTags } from './leaked-calls.ts';
 
 const names = new Set(['answer', 'set_alarm']);
 
@@ -45,4 +45,13 @@ test('only tools it has; plain text, none', () => {
 test('no tag is ever read aloud', () => {
 	expect(withoutTags('<answer> Hola <b>tú</b> </answer>')).toBe('Hola tú');
 	expect(withoutTags('Menos de 3 < 5 grados')).toBe('Menos de 3 < 5 grados');
+});
+
+test('an answer that is only the «[Usó: …]» tag, copied with nothing said, is asked again', () => {
+	expect(onlyUsedTag('[Usó: answer]')).toBe(true);
+	expect(onlyUsedTag('  [Usó: web_search, do_now]  ')).toBe(true);
+	expect(onlyUsedTag('[Usó: web_search] Gran Hermano VIP, a las 21:45.')).toBe(false);
+	expect(onlyUsedTag('Hecho.')).toBe(false);
+	expect(onlyUsedTag('')).toBe(false);
+	expect(onlyUsedTag(null)).toBe(false);
 });
