@@ -47,10 +47,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Its tags are not pushed here (by digest, joined in images-merge), but they make its
+      # `version`: with the semver one, `2.249.1` as the releases say it (updates.ts), not the
+      # tag's `v2.249.1`. Without them (2026-12-09 to 20) the app answered `v…` and «Actualizar
+      # ahora» never saw the new version arrive.
       - id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}${{ matrix.image.suffix }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.event_name != 'release' }}
+            type=sha
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=stable,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
       - id: build
         uses: docker/build-push-action@v7
         with:
