@@ -30,3 +30,10 @@ export function uploadTarget(metadata: Upload['metadata']): string | null {
 	const inside = cleanRelative(`${metadata?.folder ?? ''}/${metadata?.path ?? ''}`);
 	return inside && isAudioName(inside) ? `${UPLOADS}/${inside}` : null;
 }
+
+/** `Subidas/…` inside it, cleaned; null for Subidas itself, its pieces, or anything outside. */
+export function insideUploads(value: string): string | null {
+	const clean = cleanRelative(value);
+	if (!clean?.startsWith(`${UPLOADS}/`)) return null;
+	return clean;
+}

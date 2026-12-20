@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cleanRelative, uploadTarget } from './upload-paths.ts';
+import { cleanRelative, insideUploads, uploadTarget } from './upload-paths.ts';
 
 describe('cleanRelative', () => {
 	test('keeps a folder and its file', () => {
@@ -30,5 +30,15 @@ describe('uploadTarget', () => {
 	test('only music', () => {
 		expect(uploadTarget({ folder: '', path: 'Queen/cover.jpg' })).toBeNull();
 		expect(uploadTarget({})).toBeNull();
+	});
+});
+
+describe('insideUploads', () => {
+	test('only what is inside Subidas', () => {
+		expect(insideUploads('Subidas/Queen')).toBe('Subidas/Queen');
+		expect(insideUploads('Subidas/Queen/01.flac')).toBe('Subidas/Queen/01.flac');
+		expect(insideUploads('Subidas')).toBeNull();
+		expect(insideUploads('Rock/Queen')).toBeNull();
+		expect(insideUploads('Subidas/../Rock')).toBe('Subidas/Rock');
 	});
 });

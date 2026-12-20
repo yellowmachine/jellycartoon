@@ -6,7 +6,7 @@ order from the one touched; the folders inside, opened.
 -->
 <script lang="ts" module>
 	import type { Snippet } from 'svelte';
-	import type { MusicFolder } from '../music.ts';
+	import type { MusicFolder, MusicTrack } from '../music.ts';
 
 	export interface MusicFolderViewProps {
 		/** The folder shown: its path, the folders inside and its own audios. */
@@ -21,6 +21,10 @@ order from the one touched; the folders inside, opened.
 		href?: (path: string) => string;
 		/** Where the «+» adds (AddToPlaylist's `endpoint`): the bucket's own lists (#534). */
 		listEndpoint?: string;
+		/** Under the title: jellycartoon's «Renombrar» and «Borrar» for an uploaded folder (#776). */
+		manage?: Snippet;
+		/** At the end of each audio's row: its «Borrar», likewise. */
+		trackActions?: Snippet<[MusicTrack]>;
 	}
 </script>
 
@@ -39,7 +43,9 @@ order from the one touched; the folders inside, opened.
 		toSnapcast,
 		extra,
 		href = folderUrl,
-		listEndpoint
+		listEndpoint,
+		manage,
+		trackActions
 	}: MusicFolderViewProps = $props();
 
 	/** «Música › Podcasts › Charlas», each a link but the last. */
@@ -64,6 +70,7 @@ order from the one touched; the folders inside, opened.
 	{/if}
 </nav>
 <h1 class="mt-1 mb-4 text-2xl font-bold break-words">{crumbs.length ? folder.name : 'Carpetas'}</h1>
+{@render manage?.()}
 
 {#if folder.folders.length}
 	<ul class="mb-6 divide-y divide-zinc-800 rounded-md border border-zinc-800">
@@ -113,5 +120,6 @@ order from the one touched; the folders inside, opened.
 		{playlists}
 		{listEndpoint}
 		onplay={(_, i) => musicTarget.play(folder.tracks, i, toSnapcast)}
+		actions={trackActions}
 	/>
 {/if}
