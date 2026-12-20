@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
@@ -305,6 +306,7 @@
 		{#if editing}
 			{@const e = editing}
 			<form
+				{@attach shownForm('start')}
 				method="post"
 				action="?/addAlarm"
 				class="flex flex-col gap-4 rounded-lg border border-zinc-700 p-4"
@@ -453,6 +455,7 @@
 		{:else if timing}
 			{@const t = timing}
 			<form
+				{@attach shownForm('start')}
 				method="post"
 				action="?/addTimer"
 				class="flex flex-col gap-4 rounded-lg border border-zinc-700 p-4"

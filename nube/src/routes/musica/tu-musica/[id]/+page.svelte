@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import { enhance } from '$app/forms';
 	import AddToPlaylist from 'comun/components/AddToPlaylist.svelte';
@@ -60,6 +61,7 @@
 	<div class="min-w-0">
 		{#if editing}
 			<form
+				{@attach shownForm('end')}
 				method="post"
 				action="?/rename"
 				class="mb-3 space-y-2"

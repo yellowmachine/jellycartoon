@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import GuideLink from '#lib/components/GuideLink.svelte';
 	import AltaAparato from '#lib/components/AltaAparato.svelte';
 	import ReglasSatelite from '#lib/components/ReglasSatelite.svelte';
@@ -691,6 +692,7 @@
 
 				{#if editing === p.id}
 					<form
+						{@attach shownForm('end')}
 						method="post"
 						action="?/save"
 						use:enhance={() =>

@@ -9,7 +9,9 @@
 	const onFolders = $derived(page.url.pathname.startsWith('/musica/carpetas'));
 	/** What plays and comes next (it was a panel under the player). */
 	const onQueue = $derived(page.url.pathname.startsWith('/musica/cola'));
-	const onAlbums = $derived(!onLists && !onFolders && !onQueue);
+	/** Files or folders from the browser into Subidas (#776): adults only. */
+	const onUpload = $derived(page.url.pathname.startsWith('/musica/subir'));
+	const onAlbums = $derived(!onLists && !onFolders && !onQueue && !onUpload);
 	const tab = (selected: boolean) => [
 		'border-b-2 px-1 pb-2 text-sm',
 		selected ? 'border-amber-500 text-white' : 'border-transparent text-zinc-400 hover:text-white'
@@ -29,6 +31,13 @@
 		>Carpetas</a
 	>
 	<a href="/musica/cola" class={tab(onQueue)} aria-current={onQueue ? 'page' : undefined}>Cola</a>
+	{#if !page.data.kid}
+		<a
+			href="/musica/subir"
+			class={[tab(onUpload), 'ml-auto']}
+			aria-current={onUpload ? 'page' : undefined}>Subir</a
+		>
+	{/if}
 </nav>
 
 {@render children()}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
@@ -204,7 +205,7 @@
 	{:else}
 		{#if draft}
 			{#key draft}
-				<div class="mb-6">
+				<div class="mb-6" {@attach shownForm(draft.id ? 'end' : 'start')}>
 					<PaperForm
 						action="?/save"
 						{draft}

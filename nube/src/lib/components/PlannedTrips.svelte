@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import { enhance } from '$app/forms';
 	import PointFinder from '#lib/components/PointFinder.svelte';
 	import { dayName, localDay, type AgendaPerson } from 'comun/agenda.ts';
@@ -88,6 +89,7 @@
 
 {#snippet tripForm(trip: PlannedTrip | null)}
 	<form
+		{@attach shownForm(trip ? 'end' : 'start')}
 		method="post"
 		action="?/saveTrip"
 		use:enhance={() =>
@@ -176,6 +178,7 @@
 {#snippet legForm(trip: PlannedTrip)}
 	{@const last = trip.legs.at(-1)}
 	<form
+		{@attach shownForm('start')}
 		method="post"
 		action="?/addLeg"
 		use:enhance={() =>

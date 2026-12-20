@@ -137,6 +137,10 @@ services:
       - ${HOST_CINEMA_DIR:-./no-cinema}:/cinema
       # Read-only, and an empty folder without HOST_MUSIC_DIR (no Música section).
       - ${HOST_MUSIC_DIR:-./no-music}:/music:ro
+      # Writable only for Música → Subir (#776): what is uploaded from the browser goes in there, the
+      # rest is never touched. Create it first with the house's user (install.sh does): if Docker
+      # creates it, it is root's and the app (PUID) cannot write in it.
+      - ${HOST_MUSIC_DIR:-./no-music}/Subidas:/music/Subidas
       # Read-only too, and an empty folder without HOST_GAMES_DIR (no Juegos section).
       - ${HOST_GAMES_DIR:-./no-games}:/games:ro
       # Only what lists Steam's games, read-only: their manifests and the library's pictures, not

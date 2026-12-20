@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import { aiReady } from '#lib/ai-state.ts';
 	import { takeSharedFile } from '#lib/shared-file.ts';
+	import { showForm } from '#lib/show-form.ts';
 	import { addMonths, euros, MONTH_NAMES, monthName, parseEuros } from 'comun/expenses.ts';
 	import { smallerPhoto } from 'comun/receipt-photo.ts';
 	import {
@@ -66,13 +67,14 @@
 		if (read.category) draft.category = read.category;
 		if (read.amount) draft.amount = typed(read.amount);
 		if (read.date) draft.date = read.date;
-		// Everything filled in: down to «Guardar», with the amount on it, to check and save.
+		// Everything filled in, to check and save: if it does not fit, its «Guardar» with the amount
+		// seen, as when changing one.
 		await tick();
-		saveButton?.scrollIntoView({ block: 'center' });
+		showForm(draftForm, 'end');
 	}
 
-	/** «Guardar», where a read invoice is taken to. */
-	let saveButton = $state<HTMLButtonElement>();
+	/** The form, at the top of the page: brought into view when it opens or an invoice is read. */
+	let draftForm = $state<HTMLFormElement>();
 	const saveAmount = $derived(draft ? parseEuros(draft.amount) : null);
 
 	/** The form's own file input: what it sends with the income. */
@@ -124,15 +126,17 @@
 
 	const typed = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 
-	function newOne() {
+	async function newOne() {
 		problem = null;
 		chosen = null;
 		// In the month being looked at: its last day if it is not this one.
 		const date = data.month === data.current ? data.today : `${data.month}-${lastDay(data.month)}`;
 		draft = { id: null, date, concept: '', category: 'Otros', amount: '', hasDocument: false };
+		await tick();
+		showForm(draftForm, 'start');
 	}
 
-	function edit(i: Income) {
+	async function edit(i: Income) {
 		problem = null;
 		chosen = null;
 		draft = {
@@ -143,6 +147,9 @@
 			amount: typed(i.amount),
 			hasDocument: i.document !== null
 		};
+		// Changing one: if it does not fit, its «Guardar» seen, the top cut off.
+		await tick();
+		showForm(draftForm, 'end');
 	}
 
 	/** A fixed one being written: new, or which. */
@@ -158,7 +165,8 @@
 		if (!fixed) fixedFrom = window.scrollY;
 		fixed = value;
 		await tick();
-		fixedForm?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		// A new one filled from the top; one changed, its «Guardar» seen.
+		showForm(fixedForm, value.id === null ? 'start' : 'end', 'smooth');
 	}
 
 	function closeFixed() {
@@ -243,6 +251,7 @@
 
 	{#if draft}
 		<form
+			bind:this={draftForm}
 			method="post"
 			action="?/save"
 			enctype="multipart/form-data"
@@ -323,10 +332,7 @@
 				</label>
 			{/if}
 			<div class="flex w-full gap-2">
-				<button
-					bind:this={saveButton}
-					class="{button} bg-amber-500 font-medium text-zinc-950 hover:bg-amber-400"
-				>
+				<button class="{button} bg-amber-500 font-medium text-zinc-950 hover:bg-amber-400">
 					Guardar{saveAmount === null ? '' : ` · ${euros(saveAmount)}`}
 				</button>
 				<button

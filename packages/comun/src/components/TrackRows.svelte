@@ -4,6 +4,7 @@ Tracks from different albums as rows, each one with its cover, artist and album,
 its «+» for the playlists; the one playing is marked. Tapping a row plays it.
 -->
 <script lang="ts" module>
+	import type { Snippet } from 'svelte';
 	import type { MusicTrack } from '../music.ts';
 
 	export interface TrackRowsProps {
@@ -17,6 +18,8 @@ its «+» for the playlists; the one playing is marked. Tapping a row plays it.
 		listEndpoint?: string;
 		/** A row tapped: its track and its place in `tracks`. */
 		onplay: (track: MusicTrack, index: number) => void;
+		/** At the end of each row: jellycartoon's «Borrar» for what was uploaded (#776). */
+		actions?: Snippet<[MusicTrack]>;
 	}
 </script>
 
@@ -27,7 +30,7 @@ its «+» for the playlists; the one playing is marked. Tapping a row plays it.
 	import AlbumCover from './AlbumCover.svelte';
 	import { resumeAt } from '../track-progress.svelte.ts';
 
-	let { tracks, key, playlists, listEndpoint, onplay }: TrackRowsProps = $props();
+	let { tracks, key, playlists, listEndpoint, onplay, actions }: TrackRowsProps = $props();
 </script>
 
 <ol class="divide-y divide-zinc-800 rounded-md border border-zinc-800">
@@ -64,6 +67,7 @@ its «+» for the playlists; the one playing is marked. Tapping a row plays it.
 					{playlists}
 					endpoint={listEndpoint}
 				/>{/if}
+			{@render actions?.(t)}
 		</li>
 	{/each}
 </ol>

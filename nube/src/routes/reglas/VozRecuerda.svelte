@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import Guardado from 'comun/components/Guardado.svelte';
 	import { enhance } from '$app/forms';
 	import { field, section, select, secondary } from '#lib/styles.ts';
@@ -31,6 +32,7 @@
 				{#if editing === m.id}
 					<li>
 						<form
+							{@attach shownForm('end')}
 							method="post"
 							action="?ver={tab}&/editMemory"
 							use:enhance={() =>

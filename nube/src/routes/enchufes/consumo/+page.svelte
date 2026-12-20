@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
@@ -144,7 +145,7 @@
 	<form
 		method="post"
 		action="{page.url.search ? `${page.url.search}&` : '?'}/fix"
-		{@attach (el) => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })}
+		{@attach shownForm('end')}
 		class="sticky left-0 my-2 flex w-[calc(100vw-2rem)] flex-col gap-2 rounded-md border border-amber-500/60 bg-zinc-900 p-3 text-zinc-200 {series.length
 			? 'max-w-xl'
 			: 'max-w-sm'}"

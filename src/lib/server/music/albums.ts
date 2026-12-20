@@ -138,7 +138,8 @@ async function folderTracks(where: SQL | undefined) {
 /**
  * A folder of the music (Música → Carpetas): its folders, with how many audios each has inside,
  * and its own audios in order (a disc's by number, the rest by name, as a file browser would).
- * With and without an album, all that can be played. Null if nothing can be played in it.
+ * With and without an album, all that can be played. Null if nothing can be played in it. The
+ * top one, holding only one folder, is that folder.
  */
 export async function musicFolder(folder: string): Promise<MusicFolder | null> {
 	const clean = folder
@@ -176,6 +177,9 @@ export async function musicFolder(folder: string): Promise<MusicFolder | null> {
 			(a.albumId && b.albumId ? (a.number ?? 999) - (b.number ?? 999) : 0) ||
 			natural(a.path, b.path)
 	);
+	// Everything in one folder (all of it uploaded into Subidas, #776): straight into it.
+	const [only] = folders.values();
+	if (!clean && !tracks.length && folders.size === 1 && only) return musicFolder(only.path);
 	return {
 		path: clean,
 		name: clean ? path.posix.basename(clean) : 'Música',

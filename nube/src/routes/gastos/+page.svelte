@@ -58,6 +58,7 @@
 	import { filterExpenses, isFiltered, noFilter } from '#lib/expense-filter.ts';
 	import { passSharedFile, takeSharedFile } from '#lib/shared-file.ts';
 	import { pendingReceipt } from '#lib/pending-receipt.svelte.ts';
+	import { showForm } from '#lib/show-form.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -133,8 +134,6 @@
 	let editing = $state<Editing | null>(null);
 	/** The form, at the top of the page: brought into view when an expense down the list opens in it. */
 	let editForm = $state<HTMLElement>();
-	/** «Guardar», where a read one is taken to: all filled in, what is left is to save it. */
-	let saveButton = $state<HTMLButtonElement>();
 	/** The short card of a favourite: brought into view when one is touched. */
 	let quickCard = $state<HTMLElement>();
 	/** The total on «Guardar», as it will be saved: « · 23,45 €», nothing while not valid. */
@@ -213,7 +212,7 @@
 			quick: { askAmount: f.total === null && !f.lines.some((l) => l.text.trim()) }
 		};
 		await tick();
-		quickCard?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		showForm(quickCard, 'start', 'smooth');
 	}
 
 	/** A favourite's lines in one line: «2 × durum, bebida». */
@@ -282,7 +281,8 @@
 			bill: billBoxes(e.bill)
 		};
 		await tick();
-		editForm?.scrollIntoView({ block: 'start' });
+		// Changing one: if it does not fit, its «Guardar» seen, the top cut off.
+		showForm(editForm, 'end');
 	}
 
 	/** Cancelled: back to the one it was correcting, if it was one. */
@@ -426,11 +426,11 @@
 			income: !into && draft.income === true
 		};
 		if (into) onFixed(into);
-		// Everything filled in: down to «Guardar», with the total on it, to check and save.
+		// Everything filled in, to check and save: if it does not fit, its «Guardar» with the total
+		// seen, as when changing one.
 		await tick();
 		// Unless it looks like an income: its question, at the top of the form, comes first.
-		if (editing.income) editForm?.scrollIntoView({ block: 'start' });
-		else saveButton?.scrollIntoView({ block: 'center' });
+		showForm(editForm, editing.income ? 'start' : 'end');
 	}
 
 	/**
@@ -668,7 +668,8 @@
 		if (!fixed) fixedFrom = window.scrollY;
 		fixed = value;
 		await tick();
-		fixedForm?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		// A new one filled from the top; one changed, its «Guardar» seen.
+		showForm(fixedForm, value.id === null ? 'start' : 'end', 'smooth');
 	}
 
 	function closeFixed() {
@@ -1206,7 +1207,6 @@
 							value={asInput && 'expense' in asInput ? JSON.stringify(asInput.expense) : ''}
 						/>
 						<button
-							bind:this={saveButton}
 							class="{button} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400"
 							disabled={saving}
 							>{saving

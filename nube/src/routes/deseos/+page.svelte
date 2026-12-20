@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { enhance, type SubmitFunction } from '$app/forms';
@@ -277,6 +278,7 @@
 				<div class="min-w-0 flex-1" class:pr-6={selecting} inert={selecting}>
 					{#if editing === w.id}
 						<form
+							{@attach shownForm('end')}
 							method="post"
 							action="?/update"
 							class="flex flex-col gap-2"

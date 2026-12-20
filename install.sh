@@ -223,7 +223,8 @@ y vuelve a pegar el comando de instalar."
 	fi
 
 	[ -z "$media" ] || mkdir -p "$media"
-	[ -z "$music" ] || mkdir -p "$music"
+	# Subidas: what is uploaded from Música (#776), the only part the app can write.
+	[ -z "$music" ] || mkdir -p "$music/Subidas"
 	# One folder per system, as games.ts names them: the others are not listed.
 	if [ -n "$games" ]; then
 		for system in nes snes gb gbc gba mastersystem megadrive arcade; do
