@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import Guardado from 'comun/components/Guardado.svelte';
 	import Espera from '#lib/components/Espera.svelte';
 	import { addDays, localDay } from 'comun/agenda.ts';
@@ -70,6 +71,7 @@
 				<li class="rounded-md bg-zinc-900 p-3">
 					{#if editing === e.id}
 						<form
+							{@attach shownForm('end')}
 							method="post"
 							action="?ver={tab}&/saveRule"
 							use:enhance={() => {

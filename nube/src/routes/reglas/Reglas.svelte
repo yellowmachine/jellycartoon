@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import Guardado from 'comun/components/Guardado.svelte';
 	import Espera from '#lib/components/Espera.svelte';
 	import AhoraMismo from './AhoraMismo.svelte';
@@ -121,6 +122,7 @@
 				<li class="rounded-md border border-zinc-800 bg-zinc-900/40 p-3">
 					{#if editing === r.id}
 						<form
+							{@attach shownForm('end')}
 							method="post"
 							action="?ver={tab}&/saveRule"
 							use:enhance={({ action }) => {

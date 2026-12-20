@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import NoteIcon from '#lib/components/NoteIcon.svelte';
@@ -40,6 +41,7 @@
 
 	{#if editing}
 		<form
+			{@attach shownForm('end')}
 			method="post"
 			action={act('edit')}
 			class="mb-6"

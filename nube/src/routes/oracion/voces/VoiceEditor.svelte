@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { AI_VOICES, MAX_TONE_CHARS } from 'comun/ai-voice.ts';
@@ -28,6 +29,7 @@
 </script>
 
 <form
+	{@attach shownForm(v.id ? 'end' : 'start')}
 	method="post"
 	action="?/save"
 	use:enhance={() =>

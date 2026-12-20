@@ -5,7 +5,7 @@
 	import ConIa from '#lib/components/ConIa.svelte';
 	import { aiReady } from '#lib/ai-state.ts';
 	import BarsBlock from '#lib/components/BarsBlock.svelte';
-	import { tick, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
 	import Caracol from '#lib/components/Caracol.svelte';
 	import ChatRecipeCard from '#lib/components/ChatRecipeCard.svelte';
@@ -138,11 +138,40 @@
 		bottom?.scrollIntoView({ block: 'end' });
 	};
 
+	/** The question just answered, by its id: shown with its answer once it comes. */
+	let answered: number | null = null;
+	let header: HTMLElement | undefined = $state();
+
+	/**
+	 * The answer come: the question and its answer, as the forms (show-form.ts). Both fit: down to
+	 * the end, as while it thought. Too long: the question at the top, under the header (the
+	 * page's, or the panel's own), and the answer read downwards from there.
+	 */
+	async function showAnswer(questionId: number) {
+		await toBottom();
+		const asked = root?.querySelector<HTMLElement>(`[data-mensaje="${questionId}"]`);
+		if (!asked) return;
+		const above = compact
+			? (header?.offsetHeight ?? 0)
+			: parseFloat(getComputedStyle(asked).getPropertyValue('--header-h')) || 0;
+		const limit = compact ? (header?.getBoundingClientRect().bottom ?? 0) : above;
+		if (asked.getBoundingClientRect().top >= limit) return;
+		asked.style.scrollMarginTop = `${above + 8}px`;
+		asked.scrollIntoView({ block: 'start' });
+	}
+
+	// On opening, and each question sent: down to the end. Its answer come: showAnswer.
 	$effect(() => {
-		void messages.length;
-		void pending;
-		void toBottom();
+		const waiting = pending;
+		untrack(() => {
+			if (!waiting && answered !== null) {
+				const id = answered;
+				answered = null;
+				void showAnswer(id);
+			} else void toBottom();
+		});
 	});
+	let root: HTMLElement | undefined = $state();
 
 	/**
 	 * What the AI no longer reads (over 2 hours, or before its last 20): dimmed above a line. The
@@ -179,8 +208,9 @@
 </script>
 
 <!-- In the panel, as tall as it: its title at the top and the box to write in at its foot, as in any chat. -->
-<div class={['flex flex-col', compact && 'flex-1']}>
+<div bind:this={root} class={['flex flex-col', compact && 'flex-1']}>
 	<header
+		bind:this={header}
 		class={[
 			'flex flex-wrap items-center gap-2',
 			heading ? 'justify-between' : 'justify-end',
@@ -254,7 +284,10 @@
 						<span class="h-px flex-1 bg-zinc-800"></span>
 					</li>
 				{/if}
-				<li class={[m.role === 'user' && 'flex justify-end', n < cut && 'opacity-50']}>
+				<li
+					data-mensaje={m.id}
+					class={[m.role === 'user' && 'flex justify-end', n < cut && 'opacity-50']}
+				>
 					{#if m.role === 'user'}
 						<div
 							class="max-w-[85%] rounded-2xl rounded-br-sm bg-amber-500/15 px-3 py-2 whitespace-pre-line text-zinc-100"
@@ -535,6 +568,7 @@
 					now = Date.now();
 					if (result.type === 'success' && Array.isArray(result.data?.messages)) {
 						const added = result.data.messages as ChatMessage[];
+						answered = added.find((m) => m.role === 'user')?.id ?? null;
 						// Read again meanwhile (the sheet closed and opened), they may be here already.
 						messages = [...messages.filter((m) => !added.some((a) => a.id === m.id)), ...added];
 						// In the panel, the page it opened shows beside it (the last, if several).

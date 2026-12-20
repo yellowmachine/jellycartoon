@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import { untrack } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { replaceState } from '$app/navigation';
@@ -155,6 +156,7 @@
 		<div class="flex min-w-0 flex-col gap-6">
 			{#if place}
 				<form
+					{@attach shownForm(place.id === null ? 'start' : 'end', place.id)}
 					method="post"
 					action="?/savePlace"
 					use:enhance={closeOnSuccess}
@@ -214,6 +216,7 @@
 
 			{#if route}
 				<form
+					{@attach shownForm(route.id === null ? 'start' : 'end', route.id)}
 					method="post"
 					action="?/saveRoute"
 					use:enhance={closeOnSuccess}

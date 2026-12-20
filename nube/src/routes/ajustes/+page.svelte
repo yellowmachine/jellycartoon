@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import ConfirmForm from 'comun/components/ConfirmForm.svelte';
 	import { dollars } from 'comun/ai-spend.ts';
 	import { enhance } from '$app/forms';
@@ -337,6 +338,7 @@
 						{/if}
 						{#if editingPerson === p.id}
 							<form
+								{@attach shownForm('end')}
 								method="post"
 								action="?seccion={tab}&/updatePerson"
 								class="mt-3 flex flex-col gap-3"
@@ -448,6 +450,7 @@
 			</ul>
 			{#if editingPerson === 'nueva'}
 				<form
+					{@attach shownForm('start')}
 					method="post"
 					action="?seccion={tab}&/addPerson"
 					class="flex flex-col gap-3"

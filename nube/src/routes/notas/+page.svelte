@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
@@ -598,6 +599,7 @@
 						</p>
 						{#if editing === n.id}
 							<form
+								{@attach shownForm('end')}
 								method="post"
 								action={act('edit')}
 								use:enhance={() =>

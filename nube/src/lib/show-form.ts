@@ -29,3 +29,15 @@ export function showForm(
 				: box.bottom - bottom;
 	window.scrollBy({ top: by, behavior });
 }
+
+/**
+ * The same, as an attachment on the form itself, when it appears: `{@attach shownForm('end')}`.
+ * Its arguments read in the markup (`shownForm(draft.id ? 'end' : 'start', draft.id)`), so another
+ * one opened in the same form is brought into view again. After the browser lays it out.
+ */
+export const shownForm =
+	(end: 'start' | 'end', _which?: unknown, behavior: ScrollBehavior = 'smooth') =>
+	(el: HTMLElement) => {
+		const frame = requestAnimationFrame(() => showForm(el, end, behavior));
+		return () => cancelAnimationFrame(frame);
+	};

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import { enhance } from '$app/forms';
 	import ConfirmForm from 'comun/components/ConfirmForm.svelte';
 	import { euros } from 'comun/expenses.ts';
@@ -366,6 +367,7 @@
 				<div class="border-b border-zinc-800/60 py-2">
 					{#if editing === `u${u.id}`}
 						<form
+							{@attach shownForm('end')}
 							method="post"
 							action="?/editUnit"
 							use:enhance={closing(() => (editing = null))}
@@ -444,6 +446,7 @@
 				<div class="border-b border-zinc-800/60 py-2">
 					{#if editing === `p${p.id}`}
 						<form
+							{@attach shownForm('end')}
 							method="post"
 							action="?/editPurchase"
 							use:enhance={closing(() => (editing = null))}

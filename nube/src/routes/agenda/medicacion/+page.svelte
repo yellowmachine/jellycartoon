@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { showForm } from '#lib/show-form.ts';
 	import { onMount, tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { goto, refreshAll } from '$app/navigation';
@@ -109,7 +110,8 @@
 		problem = null;
 		deleting = false;
 		await tick();
-		editor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		// A new one filled from the top; one changed, its «Guardar» seen (show-form.ts).
+		showForm(editor, e.id === null ? 'start' : 'end', 'smooth');
 	}
 
 	function fresh() {

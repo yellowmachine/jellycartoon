@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownForm } from '#lib/show-form.ts';
 	import ConfirmForm from 'comun/components/ConfirmForm.svelte';
 	import { enhance } from '$app/forms';
 	import Guardado from 'comun/components/Guardado.svelte';
@@ -35,6 +36,7 @@
 				<li class="py-2">
 					{#if editing === c.id}
 						<form
+							{@attach shownForm('end')}
 							method="post"
 							action="?seccion={tab}&/saveCar"
 							use:enhance={keep}
