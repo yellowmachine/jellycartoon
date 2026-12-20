@@ -13,6 +13,12 @@ import { forgetLyrics } from './lyrics.ts';
 /** Modified less than a minute ago: probably still being copied. */
 const SETTLE_MS = 60_000;
 
+/**
+ * Uploaded from Música → Subir (#776), whole: no need to wait for them to settle. Taken by the
+ * next scan that sees them.
+ */
+export const settledUploads = new Set<string>();
+
 export interface MusicScanResult {
 	added: number;
 	changed: number;
@@ -78,7 +84,8 @@ async function runScan(): Promise<MusicScanResult> {
 	for (const file of files) {
 		const info = await stat(path.join(musicRoot!, file));
 		const existing = known.get(file);
-		if (!existing && Date.now() - info.mtime.getTime() < SETTLE_MS) {
+		const uploaded = settledUploads.delete(file);
+		if (!existing && !uploaded && Date.now() - info.mtime.getTime() < SETTLE_MS) {
 			result.waiting++;
 			continue;
 		}

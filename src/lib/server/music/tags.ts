@@ -1,18 +1,9 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 export { searchTitles, titlesMatch } from 'comun/album-titles.ts';
+import { AUDIO_TYPES } from '#lib/music-files.ts';
 
 /** Pure helpers for the tags of ripped CDs, and for telling them apart from downloads. */
-
-/**
- * The music files catalogued, and their type: CD rips in FLAC, Opus, like what yt-dlp gets from
- * YouTube with `-x --audio-format opus` (Ogg), and MP3.
- */
-const AUDIO_TYPES: Record<string, string> = {
-	'.flac': 'audio/flac',
-	'.opus': 'audio/ogg',
-	'.mp3': 'audio/mpeg'
-};
 
 export const isMusicFile = (file: string) => path.extname(file).toLowerCase() in AUDIO_TYPES;
 export const audioType = (file: string) => AUDIO_TYPES[path.extname(file).toLowerCase()]!;
