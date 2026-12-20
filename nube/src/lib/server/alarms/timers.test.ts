@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import * as schema from '#lib/server/db/schema.ts';
 import { alarm, family, familyPerson } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
+import { localDay, localTime } from 'comun/agenda.ts';
 
 /**
  * The timers said to the cloud, on a real Postgres (PGlite, in memory) with the migrations as they
@@ -53,6 +54,9 @@ const {
 	houseTimers,
 	describeTimersOf,
 	listAlarms,
+	addAlarm,
+	skipAlarm,
+	soonAlarms,
 	ringDue,
 	ringingFor,
 	startTimer,
@@ -208,5 +212,51 @@ describe('the whole house’s timers, seen from anywhere (#557)', () => {
 			'Sacar las bebidas del congelador'
 		);
 		expect((await houseTimers(k)).map((t) => t.label)).toEqual(['Regar']);
+	});
+});
+
+describe("alarms about to sound (the banner's «Esta vez no»)", () => {
+	/** Its time moved to `minutes` from now, its day and time too: skipping it skips that one. */
+	const inMinutes = (label: string, minutes: number) => {
+		const at = new Date(Date.now() + minutes * 60_000);
+		at.setSeconds(0, 0);
+		return db
+			.update(alarm)
+			.set({ nextAt: at, startDay: localDay(at), time: localTime(at) })
+			.where(eq(alarm.label, label));
+	};
+	const once = (label: string, people: string[]) =>
+		addAlarm(k, {
+			kind: 'alarma',
+			label,
+			people,
+			place: 'casa',
+			time: '07:00',
+			day: '2099-01-01',
+			days: []
+		});
+
+	test("the house's and its person's, not someone else's, nor the far ones", async () => {
+		const [other] = await db
+			.insert(familyPerson)
+			.values({ familyId: 'A', name: 'Luis' })
+			.returning({ id: familyPerson.id });
+		await once('Despertador de Ana', [me]);
+		await once('Despertador de Luis', [String(other!.id)]);
+		await once('La basura', []);
+		await once('Mañana', [me]);
+		await inMinutes('Despertador de Ana', 3);
+		await inMinutes('Despertador de Luis', 3);
+		await inMinutes('La basura', 4);
+		await inMinutes('Mañana', 24 * 60);
+		const soon = await soonAlarms(k, me, 60 * 60_000);
+		expect(soon.map((a) => a.label)).toEqual(['Despertador de Ana', 'La basura']);
+	});
+
+	test('«Esta vez no» on one that does not repeat: over, gone from the list', async () => {
+		const [ana] = await soonAlarms(k, me, 60 * 60_000);
+		expect(await skipAlarm(k, ana!.id)).toHaveLength(1);
+		expect((await soonAlarms(k, me, 60 * 60_000)).map((a) => a.label)).toEqual(['La basura']);
+		expect((await listAlarms(k, me)).map((a) => a.label)).not.toContain('Despertador de Ana');
 	});
 });

@@ -107,7 +107,7 @@
 		aria-label="Pasos"
 	>
 		<div class="flex flex-col gap-2 px-4 has-[>*]:pt-3">
-			<AlarmBanner />
+			<AlarmBanner upcoming />
 			<TimerBar />
 			<HouseTimers />
 		</div>
