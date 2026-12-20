@@ -12,6 +12,7 @@
 	import AlarmBanner from 'comun/components/AlarmBanner.svelte';
 	import KidRequests from '#lib/components/KidRequests.svelte';
 	import AiStoppedBanner from '#lib/components/AiStoppedBanner.svelte';
+	import WeatherWarningBanner from '#lib/components/WeatherWarningBanner.svelte';
 	import SiteNav, { type UserLink } from 'comun/components/SiteNav.svelte';
 	import MusicBar from 'comun/components/MusicBar.svelte';
 	import AiSpendLine from 'comun/components/AiSpendLine.svelte';
@@ -624,6 +625,10 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 			<!-- The family's AI stopped (ai-block.ts), to who runs it: «Ya he recargado». -->
 			{#if data.aiBlocked}
 				<AiStoppedBanner why={data.aiBlocked.why} />
+			{/if}
+			<!-- AEMET's orange and red warnings where the family lives (#780). -->
+			{#if data.family}
+				<WeatherWarningBanner />
 			{/if}
 			<!-- An alarm ringing in the house (#241), with «Parar»: wherever it sounds. -->
 			{#if data.family}
