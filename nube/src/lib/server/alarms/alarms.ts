@@ -137,6 +137,36 @@ export function listAlarms(k: Kitchen, personId: string | null): Promise<Alarm[]
 	});
 }
 
+/**
+ * The alarms this person sees that will sound within `withinMs` (the banner's «en 4:12», with
+ * «Esta vez no»): not the timers, which count in their own places, nor those that only stop the
+ * music. Paused or ringing ones, left out.
+ */
+export function soonAlarms(k: Kitchen, personId: string | null, withinMs: number) {
+	return k.run(async (tx) => {
+		const rows = await tx
+			.select()
+			.from(alarm)
+			.where(
+				and(
+					eq(alarm.kind, 'alarma'),
+					eq(alarm.paused, false),
+					sql`${alarm.ringingSince} is null`,
+					sql`${alarm.action} <> 'parar_musica'`,
+					lte(alarm.nextAt, new Date(Date.now() + withinMs))
+				)
+			)
+			.orderBy(alarm.nextAt, alarm.id);
+		const of = await peopleOf(
+			tx,
+			rows.map((r) => r.id)
+		);
+		return rows
+			.filter((r) => !r.doneAt && visibleTo(of(r.id), personId))
+			.map((r) => asAlarm(r, of(r.id)));
+	});
+}
+
 /** Whether this person (null: the house) sees it, to change it: the house's, or theirs. */
 export async function canTouch(k: Kitchen, id: number, personId: string | null) {
 	return k.run(async (tx) => {
@@ -317,8 +347,19 @@ function ringDays(row: Row, from: string, to: string): string[] | null {
 async function setSkipDays(k: Kitchen, row: Row, skipDays: string[]) {
 	const today = localDay();
 	const kept = [...new Set(skipDays)].filter((day) => day >= today).sort();
-	const nextAt = row.paused ? row.nextAt : nextRing({ ...row, skipDays: kept });
-	await k.run((tx) => tx.update(alarm).set({ skipDays: kept, nextAt }).where(eq(alarm.id, row.id)));
+	// One that does not repeat, its day skipped: never (the Agenda's repetitions skip only theirs).
+	const onceSkipped = !row.repeat && kept.includes(row.startDay);
+	const nextAt = onceSkipped
+		? null
+		: row.paused
+			? row.nextAt
+			: nextRing({ ...row, skipDays: kept });
+	// Its last time skipped (one that does not repeat): over, as if it had rung; and back again
+	// («al final sí»), not over.
+	const doneAt = nextAt ? null : !row.paused && row.nextAt ? new Date() : row.doneAt;
+	await k.run((tx) =>
+		tx.update(alarm).set({ skipDays: kept, nextAt, doneAt }).where(eq(alarm.id, row.id))
+	);
 	changed(k.familyId);
 }
 

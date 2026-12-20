@@ -627,7 +627,7 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 			{/if}
 			<!-- An alarm ringing in the house (#241), with «Parar»: wherever it sounds. -->
 			{#if data.family}
-				<AlarmBanner />
+				<AlarmBanner upcoming />
 			{/if}
 			<!-- A child asking to enter on the family's device (#303), to its adults. -->
 			<!-- Not on the page that answers one by its QR: the same request twice. -->
