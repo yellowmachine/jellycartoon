@@ -409,6 +409,11 @@ services:
       # so it stays, with PRUNE at its default. Without it (2026-10-30 to 31), WUD saw each new
       # version and installed none.
       WUD_TRIGGER_DOCKER_JELLYCARTOON_PRUNE: 'false'
+      # The database's copy before updating (the app's wud.hook.1, run in jellycartoon-db-1): since
+      # WUD 9.11.0 a label's hook in another container is refused unless allowed here. Without it
+      # (2026-12-20), no update was installed: «Container update failed: Refusing to execute
+      # label-defined pre-update cross-container exec hook».
+      WUD_TRIGGER_DOCKER_JELLYCARTOON_ALLOWCROSSCONTAINERHOOKS: 'true'
       # Its web (http://127.0.0.1:3001 on this machine) and the API the app uses.
       WUD_AUTH_ADMIN_USER: admin
       WUD_AUTH_ADMIN_PASSWORD: ${WUD_PASSWORD:-}
