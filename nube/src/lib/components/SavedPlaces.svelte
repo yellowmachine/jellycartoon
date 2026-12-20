@@ -5,6 +5,7 @@
 	import { replaceState } from '$app/navigation';
 	import PlacesMap from '#lib/components/PlacesMap.svelte';
 	import PointFinder from '#lib/components/PointFinder.svelte';
+	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import { distanceText, type LngLat } from 'comun/road.ts';
 	import {
 		MAX_STOPS,
@@ -57,8 +58,12 @@
 	/** Asked twice, without a dialog: «Borrar» and then «Sí, borrar». */
 	let deleting = $state<string | null>(null);
 
+	/** The place's point is being searched again: its finder shown instead of the chosen point. */
+	let changingPoint = $state(false);
+
 	function editPlace(p: SavedPlace | null) {
 		route = null;
+		changingPoint = false;
 		place = p
 			? { id: p.id, name: p.name, at: p.at, address: p.address }
 			: { id: null, name: '', at: null, address: null };
@@ -128,6 +133,7 @@
 		if (place) {
 			place.at = at;
 			place.address = null;
+			changingPoint = false;
 		} else if (route) addStop({ name: `Punto ${route.stops.length + 1}`, at });
 	}
 
@@ -180,21 +186,47 @@
 					</label>
 					<div class="flex flex-col gap-1 text-sm">
 						Dónde
-						<PointFinder
-							query={place.id === null && !place.at ? startSearch : null}
-							onfound={(p) => {
-								place!.at = p.at;
-								place!.address = p.address;
-								focus = p.at;
-								if (!place!.name && p.address) place!.name = p.address.split(',')[0]!;
-							}}
-						/>
-						{#if place.at}
-							<p class="text-xs text-zinc-400">
-								{place.address ?? `${place.at[1].toFixed(5)}, ${place.at[0].toFixed(5)}`}
-							</p>
-						{:else if map}
-							<p class="text-xs text-zinc-500">O toca el mapa donde está.</p>
+						{#if place.at && !changingPoint}
+							<!-- The point that will be kept, as big as the name: not a hint under the finder. -->
+							<div
+								class="flex items-start gap-3 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2"
+							>
+								<SectionIcon name="ubicacion" class="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+								<div class="min-w-0 flex-1">
+									<p class="text-base text-zinc-100">{place.address ?? 'Punto elegido'}</p>
+									<p class="text-xs text-zinc-500">
+										{place.at[1].toFixed(5)}, {place.at[0].toFixed(5)}
+									</p>
+								</div>
+								<button
+									type="button"
+									class="shrink-0 rounded-md border border-zinc-700 px-3 py-1 text-sm hover:bg-zinc-800"
+									onclick={() => (changingPoint = true)}>Cambiar</button
+								>
+							</div>
+							{#if map}
+								<p class="text-xs text-zinc-500">O toca el mapa para moverlo.</p>
+							{/if}
+						{:else}
+							<PointFinder
+								query={place.id === null && !place.at ? startSearch : null}
+								onfound={(p) => {
+									place!.at = p.at;
+									place!.address = p.address;
+									focus = p.at;
+									changingPoint = false;
+									if (!place!.name && p.address) place!.name = p.address.split(',')[0]!;
+								}}
+							/>
+							{#if place.at}
+								<button
+									type="button"
+									class="self-start text-xs text-zinc-400 hover:text-zinc-200"
+									onclick={() => (changingPoint = false)}>Dejar el que estaba</button
+								>
+							{:else if map}
+								<p class="text-xs text-zinc-500">O toca el mapa donde está.</p>
+							{/if}
 						{/if}
 					</div>
 					{#if problems?.place}
