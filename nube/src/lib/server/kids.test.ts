@@ -157,6 +157,9 @@ describe('where a child may go', () => {
 		expect(kidMayOpen('/agenda', 'GET')).toBe(true);
 		// The week's weather, from the home page's days.
 		expect(kidMayOpen('/tiempo', 'GET')).toBe(true);
+		// AEMET's warnings in the banner (#780), not the rest of the weather's APIs.
+		expect(kidMayOpen('/api/tiempo/avisos', 'GET')).toBe(true);
+		expect(kidMayOpen('/api/tiempo/sitio', 'POST')).toBe(false);
 		expect(kidMayOpen('/api/noticias/leida', 'POST')).toBe(false);
 		for (const path of ['/notas', '/notas/subir', '/notas/1/audio', '/paseos/fotos'])
 			expect(kidMayOpen(path, 'GET')).toBe(false);
