@@ -24,6 +24,18 @@
 	}
 }
 
+/* The forms plugin's focus is blue (its ring and border, and a white gap around checkboxes): in
+   the app's amber instead, on every field without writing it on each. */
+@layer base {
+	:is(input, select, textarea):focus {
+		--tw-ring-color: var(--color-amber-400);
+		--tw-ring-offset-color: var(--color-zinc-950);
+	}
+	:is(input:not([type='checkbox'], [type='radio']), select, textarea):focus {
+		border-color: var(--color-amber-400);
+	}
+}
+
 /* Ticked, filled with its colour and the mark in the page's, as an amber button: it shows in the light
    themes too. @tailwindcss/forms' own has a fixed white mark, and the boxes' `bg-…` hid its fill.
    Out of the layers, to win over those utilities. `--marca`, the mark's colour on another surface. */
