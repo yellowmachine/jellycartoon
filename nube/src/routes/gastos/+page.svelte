@@ -177,7 +177,15 @@
 		notice = null;
 	}
 
-	function byHand() {
+	/** A new one by hand, brought into view by the forms' rule: below the favourites, on a phone it
+	 * opened out of sight. Filled from the top. */
+	async function byHand() {
+		newByHand();
+		await tick();
+		showForm(editForm, 'start', 'smooth');
+	}
+
+	function newByHand() {
 		close();
 		editing = {
 			id: null,
@@ -201,7 +209,7 @@
 	 * of sight.
 	 */
 	async function fromFavorite(f: ExpenseFavorite) {
-		byHand();
+		newByHand();
 		editing = {
 			...editing!,
 			store: f.store,
@@ -862,7 +870,12 @@
 				<button
 					type="button"
 					class="text-sm text-zinc-400 underline hover:text-white"
-					onclick={() => (e.quick = undefined)}>Cambiar algo</button
+					onclick={async () => {
+						// The whole form in the card's place: all filled, to check and save.
+						e.quick = undefined;
+						await tick();
+						showForm(editForm, 'end', 'smooth');
+					}}>Cambiar algo</button
 				>
 				{#if problem}<span class="text-sm text-red-400">{problem}</span>{/if}
 			</form>
