@@ -126,11 +126,23 @@
 			<fieldset class="flex flex-wrap items-center gap-3">
 				<legend class="float-left w-28 sm:w-44">Dicho con</legend>
 				<label class="flex items-center gap-1.5">
-					<input type="radio" name="aiAnswers" value="" bind:group={aiAnswers} />
+					<input
+						type="radio"
+						name="aiAnswers"
+						value=""
+						bind:group={aiAnswers}
+						class="border-zinc-600 bg-zinc-900 text-amber-500"
+					/>
 					Piper
 				</label>
 				<label class="flex items-center gap-1.5">
-					<input type="radio" name="aiAnswers" value="on" bind:group={aiAnswers} />
+					<input
+						type="radio"
+						name="aiAnswers"
+						value="on"
+						bind:group={aiAnswers}
+						class="border-zinc-600 bg-zinc-900 text-amber-500"
+					/>
 					Voz IA (Kore)
 				</label>
 				{#if aiAnswers}
@@ -149,7 +161,7 @@
 					max={EXPRESSIVENESS.max}
 					step="5"
 					bind:value={expressiveness}
-					class="min-w-32 flex-1"
+					class="min-w-32 flex-1 accent-amber-500"
 				/>
 				<span class="w-16 text-right tabular-nums">{expressiveness} %</span>
 			</label>
@@ -162,7 +174,7 @@
 					max={SPEED.max}
 					step="5"
 					bind:value={speed}
-					class="min-w-32 flex-1"
+					class="min-w-32 flex-1 accent-amber-500"
 				/>
 				<span class="w-16 text-right tabular-nums">{speed} %</span>
 			</label>
@@ -175,7 +187,7 @@
 					max={VOICE_GAIN.max}
 					step="1"
 					bind:value={gainDb}
-					class="min-w-32 flex-1"
+					class="min-w-32 flex-1 accent-amber-500"
 				/>
 				<span class="w-16 text-right tabular-nums">+{gainDb} dB</span>
 			</label>
@@ -189,7 +201,7 @@
 						max={MUSIC_DUCK.max}
 						step="1"
 						bind:value={duckDb}
-						class="min-w-32 flex-1"
+						class="min-w-32 flex-1 accent-amber-500"
 					/>
 					<span class="w-16 text-right tabular-nums">{duckDb} dB</span>
 				</label>
