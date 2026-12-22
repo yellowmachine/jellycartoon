@@ -1,5 +1,5 @@
 import { extensionOf } from './music-files.ts';
-import { cleanRelative, cutBytes, fromFileName, toFileName } from './upload-names.ts';
+import { cleanRelative, cutBytes, fromFileName, toFileName } from 'comun/upload-names.ts';
 
 /**
  * Title and year from a film's file name without extension (or its folder's name), e.g. `A Fistful of Dollars (1964)` or the

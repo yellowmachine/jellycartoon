@@ -1,17 +1,17 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { formatBytes, formatRemaining } from 'comun/format.ts';
+	import { formatBytes, formatRemaining } from '../format.ts';
 	import {
 		CHUNK,
 		type UploadItem,
 		type UploadList,
 		type UploadStatus
-	} from '#lib/upload-list.svelte.ts';
+	} from '../upload-list.svelte.ts';
 
 	/** The files of an UploadList: the total and its buttons, and each one with its progress. */
 	let {
 		list,
-		room,
+		room = Infinity,
 		left,
 		toSend = list.total,
 		canStart = true,
@@ -23,8 +23,8 @@
 		doneLink
 	}: {
 		list: UploadList;
-		/** Bytes that fit. */
-		room: number;
+		/** Bytes that fit; without it, all do (a bucket). */
+		room?: number;
 		/** What was left out of what was chosen, and why. */
 		left?: string;
 		/** Before starting: fewer bytes than the list's, when some are not to be sent. */

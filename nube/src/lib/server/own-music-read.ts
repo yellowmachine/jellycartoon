@@ -10,8 +10,11 @@ import type { Listed } from './own-music-index.ts';
  * real S3.
  */
 
-/** Each key under the bucket's folder, with its ETag and size (a thousand at a time). */
-export async function listAll(s3: S3Client, b: Bucket) {
+/**
+ * Each key under the bucket's folder, with its ETag and size (a thousand at a time); with `before`,
+ * only those from before then.
+ */
+export async function listAll(s3: S3Client, b: Bucket, before = Infinity) {
 	const objects: Listed[] = [];
 	let token: string | undefined;
 	do {
@@ -19,7 +22,7 @@ export async function listAll(s3: S3Client, b: Bucket) {
 			new ListObjectsV2Command({ Bucket: b.bucket, Prefix: b.prefix, ContinuationToken: token })
 		);
 		for (const o of page.Contents ?? [])
-			if (o.Key && !o.Key.endsWith('/'))
+			if (o.Key && !o.Key.endsWith('/') && (o.LastModified?.getTime() ?? 0) < before)
 				objects.push({ key: o.Key, etag: (o.ETag ?? '').replaceAll('"', ''), size: o.Size ?? 0 });
 		token = page.IsTruncated ? page.NextContinuationToken : undefined;
 	} while (token);

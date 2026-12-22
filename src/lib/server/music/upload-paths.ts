@@ -1,6 +1,6 @@
 import type { Upload } from '@tus/server';
 import { isAudioName } from '#lib/music-files.ts';
-import { cleanRelative } from '#lib/upload-names.ts';
+import { cleanRelative } from 'comun/upload-names.ts';
 
 /** Música → Subir (#776): where what comes from the browser goes (upload.ts). */
 

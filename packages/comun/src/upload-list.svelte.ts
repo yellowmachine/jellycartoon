@@ -1,10 +1,10 @@
 import { Upload, type DetailedError } from 'tus-js-client';
-import { keepScreenOn } from 'comun/screen-on.ts';
+import { keepScreenOn } from './screen-on.ts';
 
 /**
- * The files being sent from a page (Música → Subir #776, Series → Subir #785), like Cloudflare
- * R2's: the whole list first, each file with its progress, cancel all or one. With tus
- * (server/uploads/tus.ts): in pieces, a cut one goes on from where it was, even after closing the
+ * The files being sent from a page (the house's Música → Subir #776, Series and Cine #785; Seilide's
+ * Tu música #786), like Cloudflare R2's: the whole list first, each file with its progress, cancel
+ * all or one. With tus (each one's server/…/tus.ts, own-music-upload.ts): in pieces, a cut one goes on from where it was, even after closing the
  * page (the same files chosen again).
  */
 
@@ -33,7 +33,7 @@ export interface UploadOptions {
 	atOnce: number;
 }
 
-/** Pieces under the server's BODY_SIZE_LIMIT (10 MB, Dockerfile). */
+/** Pieces under the server's BODY_SIZE_LIMIT (each app's Dockerfile). */
 export const CHUNK = 8 * 1024 * 1024;
 
 export class UploadList {
@@ -141,9 +141,11 @@ export class UploadList {
 							? 'No cabe en el disco'
 							: status === 415
 								? this.#options.notThese
-								: status === 503
-									? this.#options.notWritable
-									: 'No se pudo subir';
+								: status === 413
+									? 'Pesa demasiado'
+									: status === 503
+										? this.#options.notWritable
+										: 'No se pudo subir';
 				}
 				this.#pump();
 			},

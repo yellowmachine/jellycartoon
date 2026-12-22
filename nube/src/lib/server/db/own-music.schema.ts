@@ -27,7 +27,7 @@ export const musicSource = pgTable(
 		bucket: text('bucket').notNull(),
 		/** What it says, without its keys: «abc.r2.cloudflarestorage.com · musica · Música/». */
 		label: text('label').notNull(),
-		/** Its keys can write too: said in Ajustes, as read-only ones are enough. */
+		/** Its keys can write too: for Música → Subir (#786); read-only ones are enough to listen. */
 		canWrite: boolean('can_write').notNull().default(false),
 		/** Indexing now: since when (one at a time per family; a stale one, from a restart, is let go). */
 		scanningSince: timestamp('scanning_since'),
@@ -64,7 +64,7 @@ export const ownAlbum = pgTable(
 		artist: text('artist').notNull(),
 		/**
 		 * As the family wrote them (#534), instead of the tags': kept apart, so reading the bucket
-		 * again (only reading: it is never written) does not undo them. Null, the tags'.
+		 * again (its files are never changed) does not undo them. Null, the tags'.
 		 */
 		customTitle: text('custom_title'),
 		customArtist: text('custom_artist'),

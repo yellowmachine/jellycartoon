@@ -3,10 +3,10 @@
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { formatBytes } from 'comun/format.ts';
-	import UploadItems from '#lib/components/UploadItems.svelte';
-	import UploadPicker from '#lib/components/UploadPicker.svelte';
+	import UploadItems from 'comun/components/UploadItems.svelte';
+	import UploadPicker from 'comun/components/UploadPicker.svelte';
 	import { isAudioName } from '#lib/music-files.ts';
-	import { UploadList } from '#lib/upload-list.svelte.ts';
+	import { UploadList } from 'comun/upload-list.svelte.ts';
 	import type { PageProps } from './$types';
 
 	/** Música → Subir (#776): files or whole folders into Subidas/, from the browser, at home. */

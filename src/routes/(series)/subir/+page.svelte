@@ -3,10 +3,10 @@
 	import { goto, invalidate } from '$app/navigation';
 	import { formatBytes } from 'comun/format.ts';
 	import { poll } from 'comun/poll.ts';
-	import UploadItems from '#lib/components/UploadItems.svelte';
-	import UploadPicker from '#lib/components/UploadPicker.svelte';
+	import UploadItems from 'comun/components/UploadItems.svelte';
+	import UploadPicker from 'comun/components/UploadPicker.svelte';
 	import { seriesUpload as up } from '#lib/series-upload.svelte.ts';
-	import type { UploadItem } from '#lib/upload-list.svelte.ts';
+	import type { UploadItem } from 'comun/upload-list.svelte.ts';
 	import type { PageProps } from './$types';
 
 	/**

@@ -17,7 +17,7 @@ La música del propio bucket de la familia (S3, R2, Backblaze…), con o sin cas
 bucket se guarda sellado con la clave de la familia (`music_source.bucket`, `family-secret.ts`),
 como el almacenamiento de ficheros (#480); puede ser el mismo con otra carpeta. Al guardarlo se
 comprueba que se puede listar y leer, y si las claves pueden escribir (se prueba a escribir un
-fichero vacío y se borra), para avisar de que bastan unas de solo lectura.
+fichero vacío y se borra): de solo lectura bastan para escuchar; para subir, no.
 
 - **Índice** (`own-music.ts`, `own-music-read.ts`, `own-music-index.ts`): se listan las claves de la
   carpeta y de cada audio nuevo o cambiado (ETag y tamaño) se leen las etiquetas con
@@ -29,6 +29,16 @@ fichero vacío y se borra), para avisar de que bastan unas de solo lectura.
   o la incrustada, guardada en el almacenamiento de la familia (área `musica`). Se lanza al guardar,
   con «Volver a buscar» y a medianoche (el reloj, sin esperarlo); una a la vez por familia
   (`scanning_since`, que caduca a los 30 minutos sin avanzar).
+- **Subir** (#786, `/musica/tu-musica/subir`, los mayores): con tus, el protocolo abierto de subidas
+  que se reanudan, y su almacén oficial para S3 (`@tus/s3-store`), en `own-music-upload.ts`; el
+  navegador manda trozos de 8 MB a `/api/music/own/subir` y Seilide los pasa al bucket, que así no
+  necesita CORS. Cada subida se hace aparte, en `.seilide-subidas/<uuid>` dentro de la carpeta de la
+  música, y al completarse se copia a su sitio con la marca `subido-con: seilide` en sus metadatos:
+  lo que va a medias no sale en el índice ni pisa lo que hay. Lo empezado y olvidado se borra a la
+  semana. Suben los audios y la imagen que el índice tomaría como portada de cada carpeta
+  (`own-music-files.ts`). El bucket se lee cuando llevan 20 segundos sin llegar trozos, y cada diez
+  minutos si no paran (`own-music-upload-family.ts`). Bun anterior a la 1.4.0 daña lo que se sube:
+  con uno así se rechaza (`comun/server/bun-uploads.ts`).
 - **Portadas de MusicBrainz**: tras leer, los discos sin imagen en la carpeta ni dentro de sus
   canciones se buscan en MusicBrainz por título y artista (`musicbrainz.ts`, las mismas reglas de
   títulos que la casa, `comun/album-titles.ts`) y se baja su portada del Cover Art Archive, o la de

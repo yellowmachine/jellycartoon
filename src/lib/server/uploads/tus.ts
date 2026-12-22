@@ -2,6 +2,7 @@ import { access, constants, mkdir, rename, rm, stat, statfs } from 'node:fs/prom
 import path from 'node:path';
 import { FileStore } from '@tus/file-store';
 import { Server, type Upload } from '@tus/server';
+import { BUN_NEEDED, bunKeepsUploads } from 'comun/server/bun-uploads.ts';
 import { log } from '#lib/server/log.ts';
 
 /**
@@ -70,15 +71,8 @@ export async function roomIn(folder: string, keepFree: number) {
 /** What an upload is told when refused: tus answers the request with it. */
 const refuse = (status_code: number, body: string) => ({ status_code, body });
 
-/**
- * Bun 1.3.14 mixed up the pieces of a body this big: every file came out damaged, without an error
- * (measured 2026-12-22, #785; right from 1.4.0). The images have a later one; a PC may not.
- */
-const BUN_NEEDED = '>=1.4.0';
-
 export function makeUploadServer(place: UploadPlace) {
-	const safe = Bun.semver.satisfies(Bun.version, BUN_NEEDED);
-	if (!safe)
+	if (!bunKeepsUploads)
 		log.error('subidas', `Bun ${Bun.version} daña lo que se sube: hace falta ${BUN_NEEDED}`);
 	let lastClean = 0;
 	const server: Server = new Server({
@@ -97,7 +91,7 @@ export function makeUploadServer(place: UploadPlace) {
 					.cleanUpExpiredUploads()
 					.catch((error) => log.warn('subidas', 'No se pudieron limpiar subidas', { error }));
 			}
-			if (!safe) throw refuse(400, `Bun ${Bun.version} daña lo que se sube`);
+			if (!bunKeepsUploads) throw refuse(400, `Bun ${Bun.version} daña lo que se sube`);
 			const target = await place.target(upload.metadata);
 			if (!target) throw refuse(415, place.notThese);
 			if ((await exists(path.join(place.root, target))) || (await place.taken?.(upload.metadata)))

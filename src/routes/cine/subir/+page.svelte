@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatBytes } from 'comun/format.ts';
-	import UploadItems from '#lib/components/UploadItems.svelte';
-	import UploadPicker from '#lib/components/UploadPicker.svelte';
+	import UploadItems from 'comun/components/UploadItems.svelte';
+	import UploadPicker from 'comun/components/UploadPicker.svelte';
 	import { filmFile, validYear } from '#lib/film-names.ts';
 	import { filmUpload as up } from '#lib/film-upload.svelte.ts';
-	import type { UploadItem } from '#lib/upload-list.svelte.ts';
+	import type { UploadItem } from 'comun/upload-list.svelte.ts';
 	import type { PageProps } from './$types';
 
 	/** Cine → Subir (#785): films from the browser, at home, with their title and year. */

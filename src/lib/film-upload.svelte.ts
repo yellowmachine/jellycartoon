@@ -2,7 +2,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { isVideoName } from './episode-names.ts';
 import { suggestFilm } from './film-names.ts';
 import { extensionOf } from './music-files.ts';
-import { UploadList, type UploadItem } from './upload-list.svelte.ts';
+import { UploadList, type UploadItem } from 'comun/upload-list.svelte.ts';
 
 /** A disc just ripped, more likely than a film already made smaller. */
 const RIPPED = 15e9;

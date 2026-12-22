@@ -7,7 +7,7 @@ import {
 	type EpisodePlan,
 	type EpisodeThere
 } from './episode-upload.ts';
-import { UploadList, type UploadItem } from './upload-list.svelte.ts';
+import { UploadList, type UploadItem } from 'comun/upload-list.svelte.ts';
 
 /**
  * Series → Subir (#785): the episodes chosen and what each will be. Outside the page: a season

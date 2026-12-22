@@ -7,7 +7,7 @@ import {
 	VIDEO_EXTENSIONS
 } from './episode-names.ts';
 import { extensionOf } from './music-files.ts';
-import { cleanRelative, cutBytes, toFileName } from './upload-names.ts';
+import { cleanRelative, cutBytes, toFileName } from 'comun/upload-names.ts';
 
 /**
  * Series → Subir (#785): what each file chosen will be, before sending it, and the name it is kept
