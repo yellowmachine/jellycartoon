@@ -2,11 +2,10 @@ import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { isKid } from '#lib/server/kids.ts';
 import {
-	freeBytes,
-	KEEP_FREE,
 	makeUploadFolder,
 	UPLOAD_PATH,
 	uploadFolders,
+	uploadRoom,
 	uploadsWritable
 } from '#lib/server/music/upload.ts';
 
@@ -19,8 +18,7 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 		writable,
 		endpoint: UPLOAD_PATH,
 		folders: writable ? await uploadFolders() : [],
-		// What can be uploaded: the disk's free space, less what is always left free.
-		room: writable ? Math.max(0, (await freeBytes()) - KEEP_FREE) : 0
+		room: writable ? await uploadRoom() : 0
 	};
 };
 

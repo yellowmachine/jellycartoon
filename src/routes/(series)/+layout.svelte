@@ -15,6 +15,7 @@
 		}
 	];
 	const selected = $derived(tabs.find((t) => t.match(page.url.pathname)));
+	const onUpload = $derived(page.url.pathname === '/subir');
 	const tab = (on: boolean) => [
 		'border-b-2 px-1 pb-2 text-sm',
 		on ? 'border-amber-500 text-white' : 'border-transparent text-zinc-400 hover:text-white'
@@ -28,6 +29,12 @@
 			>{t.label}</a
 		>
 	{/each}
+	<!-- Episodes from the browser (#785): adults only. -->
+	{#if !page.data.kid}
+		<a href="/subir" class={[tab(onUpload), 'ml-auto']} aria-current={onUpload ? 'page' : undefined}
+			>Subir</a
+		>
+	{/if}
 </nav>
 
 {@render children()}
