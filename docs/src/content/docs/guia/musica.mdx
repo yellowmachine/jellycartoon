@@ -66,22 +66,34 @@ lista. Caben unas 500 canciones (2 GB) por aparato.
 ## Tu música, en vuestro almacenamiento
 
 Si la familia guarda música en su propio almacenamiento en la nube (Amazon S3, Cloudflare R2,
-Backblaze…), sale en **Música**, aunque no tengáis la casa conectada. Seilide no la copia ni la
-sube a ningún sitio: solo la lee. La ve toda la familia, también los peques.
+Backblaze…), sale en **Música**, aunque no tengáis la casa conectada. Seilide no la
+copia a ningún otro sitio. La ve toda la familia, también los peques.
 
 Si tenéis las dos, la de casa y la de vuestro almacenamiento, cada uno elige la suya en **Ajustes →
 Para mí → Tu música, de dónde sale**. Música enseña solo esa: sus álbumes, sus listas y sus
 carpetas, como siempre. Lo que pides por voz también sale solo de esa.
 
 Para conectarlo, quien administra la familia va a **Ajustes → Conexiones → Tu música** y escribe
-la dirección del almacenamiento, el bucket, la carpeta donde está la música y unas claves. Mejor
-unas claves que **solo puedan leer**: Seilide avisa si las que pones también pueden escribir.
+la dirección del almacenamiento, el bucket, la carpeta donde está la música y unas claves. Para
+escuchar bastan unas claves que **solo puedan leer**; para subir música desde Seilide, tienen que
+poder **leer y escribir** (en Cloudflare, el permiso «Object Read & Write», limitado a ese bucket).
 
 Al guardar, Seilide busca las canciones (mp3, m4a, flac, ogg, opus y wav, también dentro de
 carpetas) y lee sus etiquetas: título, artista, disco y número. Una canción sin etiquetas toma el
 nombre del fichero y el disco de su carpeta. La portada es la imagen de la carpeta (`cover.jpg`,
 `folder.jpg`…), la que lleve dentro la canción o, si no hay ninguna, la del disco en MusicBrainz, una base de datos libre de música (hace falta que la canción diga su artista). Cada día vuelve a mirar si hay algo nuevo, y en
 Ajustes está **Volver a buscar** para no esperar.
+
+Los mayores pueden subir música desde **Música → Subir**, también fuera de casa:
+
+1. Elige la carpeta de destino y, si quieres, el nombre de una nueva dentro.
+2. Toca **Subir archivos** o **Elegir carpeta**, o arrástralos a la página. Suben las canciones y la
+   portada de cada carpeta; lo demás se queda fuera.
+3. Toca **Subir** y deja la página abierta hasta que acabe.
+
+Lo que ya estaba no se sube otra vez. Si se corta, elige los mismos archivos y la misma carpeta y
+sigue por donde iba. Al acabar, los discos aparecen en Álbumes en un minuto o algo más. Cada archivo
+puede pesar 4 GB como mucho.
 
 En **Álbumes** se ven los discos o los artistas, igual que con la música de casa, con un buscador, **▶︎ Reproducir**, **🔀 Mezclar
 y reproducir** y **🔀 Todo aleatorio**. En **⚙ Gestión** (solo quien administra la familia) se ve qué está haciendo (leyendo canciones o buscando portadas), los discos sin portada y los ficheros que no se pudieron leer. Lo que el navegador no sabe reproducir (por ejemplo, Apple

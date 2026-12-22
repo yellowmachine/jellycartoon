@@ -227,6 +227,8 @@ export async function startSeilide({
 			ORIGIN: APP,
 			PROTOCOL_HEADER: 'x-forwarded-proto',
 			HOST_HEADER: 'x-forwarded-host',
+			// As the image's (Dockerfile): the uploads' pieces are 8 MB.
+			BODY_SIZE_LIMIT: '16M',
 			DATABASE_URL: APP_DB,
 			AUTH_DATABASE_URL: AUTH_DB,
 			BETTER_AUTH_SECRET: secret,

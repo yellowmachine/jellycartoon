@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import MusicBackground from 'comun/components/MusicBackground.svelte';
+	import { vista } from '#lib/vista.svelte.ts';
 	import TabIcon from '#lib/components/TabIcon.svelte';
 	import type { LayoutProps } from './$types';
 
@@ -22,7 +23,10 @@
 	);
 	/** What plays and comes next (it was a panel under the player). */
 	const onQueue = $derived(page.url.pathname.startsWith('/musica/cola'));
-	const onAlbums = $derived(!onLists && !onFolders && !onQueue);
+	/** Into the family's own bucket (#786): the grown-ups, not from the wall. */
+	const onUpload = $derived(page.url.pathname.startsWith('/musica/tu-musica/subir'));
+	const canUpload = $derived(own && !data.family?.kid && !vista.kiosk);
+	const onAlbums = $derived(!onLists && !onFolders && !onQueue && !onUpload);
 	const tab = (selected: boolean) => [
 		'flex shrink-0 items-center gap-1.5 border-b-2 px-1 pb-2 text-sm',
 		selected ? 'border-amber-500 text-white' : 'border-transparent text-zinc-400 hover:text-white'
@@ -48,6 +52,14 @@
 	<a href="/musica/cola" class={tab(onQueue)} aria-current={onQueue ? 'page' : undefined}
 		><TabIcon href="/musica/cola" />Cola</a
 	>
+	{#if canUpload}
+		<a
+			href="/musica/tu-musica/subir"
+			class={[tab(onUpload), 'ml-auto']}
+			aria-current={onUpload ? 'page' : undefined}
+			><TabIcon href="/musica/tu-musica/subir" />Subir</a
+		>
+	{/if}
 </nav>
 
 {#if !own && (data.houseProblem || data.passProblem)}

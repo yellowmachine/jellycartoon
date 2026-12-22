@@ -40,7 +40,7 @@ import {
  * in Seilide, with or without a house. Seilide reads only what it needs of each file (its tags, by
  * ranges, music-metadata) and keeps an index of it; the audio, never: its address in Seilide
  * answers with a presigned one of the bucket, made each time it is asked for, and the browser
- * plays it from there.
+ * plays it from there. What is uploaded to it from Seilide: own-music-upload.ts (#786).
  */
 
 /** A presigned address lasts this long: a long song paused, or skipped into, still plays. */
@@ -105,7 +105,7 @@ export type SourceView = NonNullable<Awaited<ReturnType<typeof sourceView>>>;
 
 /**
  * Whether Seilide can read music in that bucket: its address may be reached, its folder listed and
- * a file in it read. And whether its keys can also write, said as a warning: read-only are enough.
+ * a file in it read. And whether its keys can also write, only needed to upload (#786).
  * What is wrong, or how it is.
  */
 export async function testSource(b: Bucket): Promise<{ problem: string } | { canWrite: boolean }> {
@@ -135,7 +135,7 @@ export async function testSource(b: Bucket): Promise<{ problem: string } | { can
 	} catch (err) {
 		return { problem: readProblem(err) };
 	}
-	// Writing: a file of nothing, deleted at once. Refused, as it should.
+	// Writing: a file of nothing, deleted at once. Refused, read-only keys.
 	const probe = `${b.prefix}.seilide-prueba-${randomUUID()}`;
 	try {
 		await s3.send(new PutObjectCommand({ Bucket: b.bucket, Key: probe, Body: '' }));
@@ -198,10 +198,10 @@ const running = new Set<string>();
 
 /**
  * The bucket read again: the new and changed files' tags, the gone ones out. One at a time per
- * family; another asked for meanwhile, nothing (Ajustes shows the one going).
+ * family; another asked for meanwhile, nothing (Ajustes shows the one going): false.
  */
 export async function indexMusic(familyId: string) {
-	if (running.has(familyId)) return;
+	if (running.has(familyId)) return false;
 	running.add(familyId);
 	try {
 		// Taken in the database too: another server (or this one before a restart) may be on it.
@@ -226,7 +226,7 @@ export async function indexMusic(familyId: string) {
 				)
 				.returning({ familyId: musicSource.familyId })
 		);
-		if (!taken.length) return;
+		if (!taken.length) return false;
 		await scan(familyId).catch(async (err) => {
 			const problem =
 				err instanceof Error && err.name === 'Seilide' ? err.message : readProblem(err);
@@ -235,6 +235,7 @@ export async function indexMusic(familyId: string) {
 				tx.update(musicSource).set({ scanningSince: null, phase: null, problem })
 			);
 		});
+		return true;
 	} finally {
 		running.delete(familyId);
 	}

@@ -1,11 +1,10 @@
 import { readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
+import { SUBTITLE_EXTENSIONS } from '#lib/episode-names.ts';
 import { db } from '#lib/server/db/index.ts';
 import { episode } from '#lib/server/db/schema.ts';
 import { hlsDir, sourceFile } from './paths.ts';
-
-export const SUBTITLE_EXTENSIONS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
 
 /** Subtitle files next to the video: `Name.en.vtt`, `Name.es-419.srt`, `Name.srt`… */
 export async function sidecarSubtitles(input: string) {

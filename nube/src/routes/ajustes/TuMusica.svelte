@@ -7,7 +7,7 @@
 	/**
 	 * «Tu música» (#534): the bucket (S3, R2, Backblaze…) where the family keeps its music, for
 	 * Música (with the house, as each one chooses: music-source.ts). It can be the same as the files' (Espacio), with another folder. Read-only
-	 * keys are enough, and better: Seilide only lists and reads.
+	 * keys are enough to listen; to upload to it (Música → Subir, #786), they have to write too.
 	 */
 	let { data, form, tab }: { data: PageData; form: ActionData; tab: string } = $props();
 
@@ -52,8 +52,8 @@
 		<h2 class="mb-1 font-semibold">Tu música</h2>
 		<p class="mb-4 text-sm text-zinc-400">
 			La música que tengáis en vuestro propio almacenamiento (S3, R2, Backblaze…), en Música, para
-			toda la familia; con casa también, cada uno elige en Para mí cuál ve. Seilide solo la lee: no
-			la copia ni la sube a ningún sitio.
+			toda la familia; con casa también, cada uno elige en Para mí cuál ve. Seilide no la copia a
+			ningún otro sitio.
 		</p>
 
 		{#if source}
@@ -74,12 +74,17 @@
 			{#if source.problem}
 				<p class="mb-3 text-sm text-amber-400">{source.problem}</p>
 			{/if}
-			{#if source.canWrite}
-				<p class="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-					Estas claves también pueden escribir y borrar. Seilide no lo hace, pero es más seguro unas
-					de solo lectura.
-				</p>
-			{/if}
+			<p class="mb-3 text-sm text-zinc-400">
+				{#if source.canWrite}
+					Con estas claves los mayores pueden subir música desde <a
+						href="/musica/tu-musica/subir"
+						class="text-amber-400 hover:underline">Música → Subir</a
+					>. Lo que ya hay no se cambia ni se borra.
+				{:else}
+					Estas claves solo leen: basta para escuchar. Para subir música desde Seilide hacen falta
+					unas que también escriban.
+				{/if}
+			</p>
 			<div class="flex flex-wrap gap-2">
 				<form method="post" action="?seccion={tab}&/ownMusicIndex" use:enhance={submit}>
 					<button class={secondary} disabled={busy || source.scanning}>Volver a buscar</button>
@@ -143,8 +148,9 @@
 					/>
 				</label>
 				<p class="text-xs text-zinc-500">
-					Mejor unas claves de solo lectura para ese bucket. Se comprueba al guardar. Solo para
-					música que tengáis derecho a escuchar, y para la familia.
+					Unas claves solo para ese bucket: de lectura, para escuchar; de lectura y escritura (en
+					Cloudflare, «Object Read &amp; Write»), para subir también desde Seilide. Se comprueba al
+					guardar. Solo para música que tengáis derecho a escuchar, y para la familia.
 				</p>
 				<button class={primary} disabled={busy}>{busy ? 'Comprobando…' : 'Guardar'}</button>
 			</form>

@@ -272,6 +272,7 @@
 				</select>
 			</form>
 		{/if}
+		<a href="/subir?serie={data.series.id}" class="hover:text-white">Subir capítulos</a>
 	</div>
 {/if}
 {#if form?.message}

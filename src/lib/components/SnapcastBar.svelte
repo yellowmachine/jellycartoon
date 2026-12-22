@@ -30,6 +30,8 @@
 	let draggingMaster = $state<number | null>(null);
 
 	const on = $derived(masterSpeakers(snap?.speakers ?? []));
+	/** Modo DJ, or that it stops by itself: on the phone, in a row of their own. */
+	const pills = $derived(!!(snap?.dj || snap?.stopAfterTrack || snap?.stopAt));
 	/** Their groups muted, as Snapweb's group mute. */
 	const allMuted = $derived(on.length > 0 && on.every((s) => s.groupMuted));
 </script>
@@ -44,6 +46,8 @@
 			onchange={(action, value) => musicTarget.send({ action, value })}
 		/>
 	{/snippet}
+	<!-- On the phone it goes in the second line: the title needs the width. -->
+	{#snippet where()}<span class="text-amber-400 sm:hidden">Snapcast ·&nbsp;</span>{/snippet}
 	<div class="rounded-md border border-zinc-700 bg-zinc-900/80 p-2 backdrop-blur">
 		{#if showSpeakers}
 			<div class="mb-2 border-b border-zinc-800 pb-2">
@@ -189,7 +193,9 @@
 					musicTarget.send({ action: 'seekTo', value: Number(e.currentTarget.value) })}
 			/>
 		{/if}
-		<div class="flex items-center gap-3">
+		<!-- On the phone, two rows, as in MusicBar: what sounds, with the speakers and stop, then the time
+		     and the controls (what stops it by itself, between them). A station fits in one. -->
+		<div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:flex-nowrap sm:gap-3">
 			<a
 				href={radio
 					? '/radio'
@@ -224,27 +230,36 @@
 				{/if}
 				<span class="min-w-0">
 					<span class="block truncate text-sm">
-						<span class="text-amber-400">Snapcast:</span>
+						<span class="hidden text-amber-400 sm:inline">Snapcast:</span>
 						{radio?.name ?? episode?.title ?? track?.title ?? '…'}
 					</span>
 					{#if radio}
 						<!-- What the station says is on, when it says it (not all do). -->
 						<span class="block truncate text-xs text-zinc-400" title={snap.nowPlaying}>
-							<span class="text-red-400">●</span>
+							{@render where()}<span class="text-red-400">●</span>
 							{snap.nowPlaying ?? `En directo · ${COUNTRIES[radio.country] ?? radio.country}`}
 						</span>
 					{:else if episode}
-						<span class="block truncate text-xs text-zinc-400">{episode.subtitle} · solo audio</span
+						<span class="block truncate text-xs text-zinc-400"
+							>{@render where()}{episode.subtitle} · solo audio</span
 						>
 					{:else if track}
-						<span class="block truncate text-xs text-zinc-400">{track.artist} · {track.album}</span>
+						<span class="block truncate text-xs text-zinc-400"
+							>{@render where()}{track.artist} · {track.album}</span
+						>
 					{/if}
 				</span>
 			</a>
+			{#if !radio || pills}
+				<span class="order-2 basis-full sm:hidden" aria-hidden="true"></span>
+			{/if}
+			{#if !radio && pills}
+				<span class="order-4 basis-full sm:hidden" aria-hidden="true"></span>
+			{/if}
 			{#if snap.dj}
 				<!-- Modo DJ: what is queued goes on without the DJ when it is left. -->
 				<button
-					class="shrink-0 rounded-full border border-amber-500/60 px-2 py-0.5 text-xs text-amber-400 hover:bg-zinc-800"
+					class="order-3 shrink-0 rounded-full border border-amber-500/60 px-2 py-0.5 text-xs text-amber-400 hover:bg-zinc-800 sm:order-none"
 					title="Salir del modo DJ: sigue lo que hay en la cola, sin locutor"
 					onclick={() => fetch('/api/music/dj/snapcast', { method: 'DELETE' })}>DJ ✕</button
 				>
@@ -252,7 +267,7 @@
 			{#if snap.stopAfterTrack || snap.stopAt}
 				<!-- Asked by voice: «para cuando acabe esta», «apágala en media hora». -->
 				<button
-					class="shrink-0 rounded-full border border-sky-500/60 px-2 py-0.5 text-xs text-sky-300 hover:bg-zinc-800"
+					class="order-3 shrink-0 rounded-full border border-sky-500/60 px-2 py-0.5 text-xs text-sky-300 hover:bg-zinc-800 sm:order-none"
 					title="Se parará sola. Tócalo para que no"
 					onclick={() => {
 						void musicTarget.send({ action: 'stopAfterTrack', value: false });
@@ -261,38 +276,53 @@
 				>
 			{/if}
 			{#if !radio}
-				<span class="hidden font-mono text-xs text-zinc-400 tabular-nums sm:inline">
+				<span
+					class="order-5 font-mono text-[11px] text-zinc-400 tabular-nums sm:order-none sm:text-xs"
+				>
 					{formatDuration(snap.positionSec) || '0:00'} / {formatDuration(
 						snap.durationSec ?? track?.durationSec
 					)}
 				</span>
-				<span class="hidden gap-1 sm:flex">{@render modes()}</span>
-				<button
-					class={control}
-					aria-label="Anterior"
-					onclick={() => musicTarget.send({ action: 'previous' })}
-					><MediaIcon name="previous" /></button
+				<!-- A bit smaller on the phone, so the time and every control fit in one row at 360px. -->
+				<span class="order-5 flex gap-1 sm:order-none max-sm:[&>button]:h-8 max-sm:[&>button]:w-8"
+					>{@render modes()}</span
 				>
 			{/if}
-			<button
-				class={primary}
-				aria-label={snap.paused ? 'Seguir' : 'Pausa'}
-				onclick={() => musicTarget.send({ action: 'pause', value: !snap.paused })}
-				><MediaIcon name={snap.paused ? 'play' : 'pause'} /></button
+			<span
+				class={[
+					'flex shrink-0 items-center gap-1 sm:order-none sm:ml-0 sm:gap-3',
+					!radio && 'order-5 ml-auto'
+				]}
 			>
-			{#if !radio}
+				{#if !radio}
+					<button
+						class="{control} max-sm:h-8 max-sm:w-8"
+						aria-label="Anterior"
+						onclick={() => musicTarget.send({ action: 'previous' })}
+						><MediaIcon name="previous" /></button
+					>
+				{/if}
 				<button
-					class={control}
-					aria-label="Siguiente"
-					disabled={snap.playlistPos !== null &&
-						snap.playlistPos >= (snap.playlistCount ?? 0) &&
-						!snap.repeat}
-					onclick={() => musicTarget.send({ action: 'next' })}><MediaIcon name="next" /></button
+					class={primary}
+					aria-label={snap.paused ? 'Seguir' : 'Pausa'}
+					onclick={() => musicTarget.send({ action: 'pause', value: !snap.paused })}
+					><MediaIcon name={snap.paused ? 'play' : 'pause'} /></button
 				>
-			{/if}
+				{#if !radio}
+					<button
+						class="{control} max-sm:h-8 max-sm:w-8"
+						aria-label="Siguiente"
+						disabled={snap.playlistPos !== null &&
+							snap.playlistPos >= (snap.playlistCount ?? 0) &&
+							!snap.repeat}
+						onclick={() => musicTarget.send({ action: 'next' })}><MediaIcon name="next" /></button
+					>
+				{/if}
+			</span>
 			<button
 				class={[
 					base,
+					'order-1 sm:order-none',
 					showSpeakers
 						? 'bg-zinc-800 text-amber-400'
 						: 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
@@ -303,22 +333,11 @@
 				onclick={() => (showSpeakers = !showSpeakers)}>🔈</button
 			>
 			<button
-				class={ghost}
+				class="{ghost} order-1 sm:order-none"
 				aria-label="Parar"
 				title="Parar Snapcast"
 				onclick={() => musicTarget.send({ action: 'stop' })}><MediaIcon name="stop" /></button
 			>
 		</div>
-		{#if !radio}
-			<!-- On the phone there is no room for them in the row above. -->
-			<div class="mt-1 flex items-center justify-between sm:hidden">
-				<span class="font-mono text-xs text-zinc-400 tabular-nums">
-					{formatDuration(snap.positionSec) || '0:00'} / {formatDuration(
-						snap.durationSec ?? track?.durationSec
-					)}
-				</span>
-				<span class="flex gap-1">{@render modes()}</span>
-			</div>
-		{/if}
 	</div>
 {/if}

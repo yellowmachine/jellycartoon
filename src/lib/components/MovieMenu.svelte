@@ -5,12 +5,14 @@
 	import type { AudioTrack } from 'comun/languages.ts';
 	import ActionMenu from 'comun/components/ActionMenu.svelte';
 	import CopyPathItem from './CopyPathItem.svelte';
+	import DeleteFilmDialog from './DeleteFilmDialog.svelte';
 	import InfoDialog from './InfoDialog.svelte';
 	import { closeAfter, menuItem } from 'comun/components/menu.ts';
 
 	interface Props {
 		movie: {
 			id: number;
+			title: string;
 			path: string;
 			size: number;
 			status: string;
@@ -40,6 +42,7 @@
 	);
 
 	let info = $state<InfoDialog>();
+	let deletion = $state<DeleteFilmDialog>();
 </script>
 
 <ActionMenu id="movie-menu-{movie.id}" plain>
@@ -97,8 +100,20 @@
 				info?.open();
 			}}>Información</button
 		>
+		{#if manage}
+			<hr class="my-1 border-zinc-800" />
+			<button
+				class={[menuItem, 'text-red-400']}
+				onclick={() => {
+					close();
+					deletion?.open();
+				}}>Borrar…</button
+			>
+		{/if}
 	{/snippet}
 </ActionMenu>
+
+{#if manage}<DeleteFilmDialog bind:this={deletion} film={movie} />{/if}
 
 <InfoDialog bind:this={info} title="Información de la película">
 	<dt>Fichero</dt>

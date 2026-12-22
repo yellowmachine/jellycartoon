@@ -21,7 +21,8 @@
 		"media-chrome": "^4.19.3",
 		"onnxruntime-web": "1.30.0",
 		"pmtiles": "^4.5.0",
-		"sortablejs": "^1.15.6"
+		"sortablejs": "^1.15.6",
+		"tus-js-client": "^4.3.1"
 	},
 	"devDependencies": {
 		"@types/sortablejs": "^1.15.9"

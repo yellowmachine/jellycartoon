@@ -56,6 +56,7 @@ Drawn rather than emoji, which depend on the fonts of the PC in the living room.
 		| 'listas'
 		| 'carpetas'
 		| 'cola'
+		| 'subir'
 		| 'encargos'
 		| 'memoria'
 		| 'fuentes'
@@ -336,6 +337,9 @@ Drawn rather than emoji, which depend on the fonts of the PC in the living room.
 		<!-- A numbered list: what comes next (Lucide's list-ordered). -->
 		<path d="M11 5h10M11 12h10M11 19h10M4 4h1v5M4 9h2" />
 		<path d="M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02" />
+	{:else if name === 'subir'}
+		<!-- An arrow up, out of a tray (Lucide's upload). -->
+		<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
 	{:else if name === 'encargos'}
 		<!-- A clipboard with a tick (Lucide's clipboard-check). -->
 		<rect width="8" height="4" x="8" y="2" rx="1" />

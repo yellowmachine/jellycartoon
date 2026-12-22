@@ -26,7 +26,7 @@
 	 */
 	let { data, form }: PageProps = $props();
 
-	/** «Editar»: its title and artist, as the family wants them (the bucket is never written). */
+	/** «Editar»: its title and artist, as the family wants them (its files are not changed). */
 	let editing = $state(false);
 	let saving = $state(false);
 

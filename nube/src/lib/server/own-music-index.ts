@@ -1,30 +1,12 @@
+import { audioType, folderCovers, folderOf, pictureType } from '../own-music-files.ts';
+
 /**
- * «Tu música» (#534), what is pure of its index: which files are audios and what the browser is
- * asked about each, which picture is a folder's cover, what an untagged file is called, and what
- * changed in the bucket since the last time. own-music.ts does the rest.
+ * «Tu música» (#534), what is pure of its index: what an untagged file is called, and what changed in
+ * the bucket since the last time (which files are audios or covers: own-music-files.ts).
+ * own-music.ts does the rest.
  */
 
-/** Audio files by their extension, and the type the browser is asked about (`canPlayType`). */
-export const AUDIO_TYPES: Record<string, string> = {
-	mp3: 'audio/mpeg',
-	m4a: 'audio/mp4',
-	aac: 'audio/aac',
-	flac: 'audio/flac',
-	ogg: 'audio/ogg',
-	oga: 'audio/ogg',
-	opus: 'audio/ogg; codecs="opus"',
-	wav: 'audio/wav',
-	wma: 'audio/x-ms-wma'
-};
-
-const extOf = (key: string) => key.slice(key.lastIndexOf('.') + 1).toLowerCase();
-
-/** The type of an audio file, by its extension; null, not one. */
-export function audioType(key: string) {
-	const name = key.slice(key.lastIndexOf('/') + 1);
-	if (name.startsWith('.') || !name.includes('.')) return null;
-	return AUDIO_TYPES[extOf(key)] ?? null;
-}
+export { audioType, folderCovers, folderOf, pictureType };
 
 /** As read: an `.m4a` with Apple Lossless inside is not what an `.m4a` usually is. */
 export function mimeOf(key: string, codec: string | undefined) {
@@ -32,43 +14,6 @@ export function mimeOf(key: string, codec: string | undefined) {
 	if (type === 'audio/mp4' && codec?.toUpperCase().includes('ALAC'))
 		return 'audio/mp4; codecs="alac"';
 	return type;
-}
-
-const COVER_NAMES = ['cover', 'folder', 'front', 'album', 'albumart', 'portada'];
-const PICTURE_TYPES: Record<string, string> = {
-	jpg: 'image/jpeg',
-	jpeg: 'image/jpeg',
-	png: 'image/png',
-	webp: 'image/webp'
-};
-
-export const pictureType = (key: string) => PICTURE_TYPES[extOf(key)] ?? null;
-
-/** A folder's key, with its `/`: `Música/Queen/A Night/`. */
-export const folderOf = (key: string) => key.slice(0, key.lastIndexOf('/') + 1);
-
-/**
- * Each folder's cover, of the pictures listed: `cover.jpg`, `folder.jpg`… in that order of names;
- * none of those, the only picture in it if there is just one.
- */
-export function folderCovers(keys: string[]) {
-	const pictures = new Map<string, string[]>();
-	for (const key of keys) {
-		if (!pictureType(key)) continue;
-		const folder = folderOf(key);
-		pictures.set(folder, [...(pictures.get(folder) ?? []), key]);
-	}
-	const covers = new Map<string, string>();
-	for (const [folder, list] of pictures) {
-		const named = (key: string) => {
-			const name = key.slice(folder.length, key.lastIndexOf('.')).toLowerCase();
-			const at = COVER_NAMES.indexOf(name);
-			return at === -1 ? Infinity : at;
-		};
-		const best = [...list].sort((a, b) => named(a) - named(b))[0]!;
-		if (named(best) !== Infinity || list.length === 1) covers.set(folder, best);
-	}
-	return covers;
 }
 
 export interface Tags {

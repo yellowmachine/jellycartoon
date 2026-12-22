@@ -5,7 +5,7 @@ import { db } from '#lib/server/db/index.ts';
 import { movie, movieProgress, movieTitle } from '#lib/server/db/schema.ts';
 import { chatConfig, costlyAiOn } from '#lib/server/app-settings.ts';
 import { chatHistory } from '#lib/server/cinema/chat.ts';
-import { play, rename, setWatched } from '#lib/server/cinema/film-actions.ts';
+import { play, remove, rename, setWatched } from '#lib/server/cinema/film-actions.ts';
 import { choose, forget, identify, lookUp, savedMovieInfo } from '#lib/server/cinema/info.ts';
 import { namingState, startNaming } from '#lib/server/cinema/scenes.ts';
 import { mpvEnabled } from '#lib/server/cinema/mpv.ts';
@@ -98,6 +98,7 @@ export const actions: Actions = {
 	play,
 	rename,
 	setWatched,
+	remove,
 	addTag: async ({ params, request }) => {
 		const name = tagName(String((await request.formData()).get('name') ?? ''));
 		if (!name) return fail(400, { message: 'Escribe una etiqueta' });

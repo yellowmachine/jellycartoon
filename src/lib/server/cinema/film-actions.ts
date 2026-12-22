@@ -1,4 +1,4 @@
-import { fail, type Action } from '@sveltejs/kit';
+import { fail, redirect, type Action } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import { AUDIO_LANG } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
@@ -16,6 +16,7 @@ import { allowedMovies } from '#lib/server/kids.ts';
 import { videoClosed } from '#lib/server/kid-time.ts';
 import { getSettings } from '#lib/server/settings.ts';
 import { log } from '#lib/server/log.ts';
+import { deleteFilm } from './delete-film.ts';
 import { mpvEnabled, play as playOnHost } from './mpv.ts';
 
 /** Form actions shared by the Cine page and each film's page. */
@@ -122,6 +123,19 @@ export const rename: Action = async ({ request }) => {
 		.update(movie)
 		.set({ customTitle: title || null })
 		.where(eq(movie.id, Number(form.get('id'))));
+};
+
+/** Deleted for good, from its menu or its page (which is no longer there). */
+export const remove: Action = async ({ request, route }) => {
+	const id = Number((await request.formData()).get('id'));
+	try {
+		if (!Number.isInteger(id) || !(await deleteFilm(id)))
+			return fail(404, { message: 'Película no encontrada' });
+	} catch (error) {
+		log.error('cine', 'No se pudo borrar la película', { movieId: id, error });
+		return fail(500, { message: 'No se pudo borrar: la carpeta de Cine no deja escribir' });
+	}
+	if (route.id === '/cine/[id]') redirect(303, '/cine');
 };
 
 export const setWatched: Action = async ({ request, locals }) => {
