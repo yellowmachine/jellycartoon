@@ -10,20 +10,7 @@ export const audioType = (file: string) => AUDIO_TYPES[path.extname(file).toLowe
 /** Already Opus: it needs no copy for mobile data (#64), and recompressing it only loses. */
 export const isOpus = (file: string) => path.extname(file).toLowerCase() === '.opus';
 
-/** yt-dlp names files after the video, with its 11-character id: `Song [ix5Ntnavdgg].flac`. */
-const VIDEO_ID = /\s*\[[\w-]{11}\]$/;
-
-/**
- * Downloaded with yt-dlp (it keeps the video's id): never an album, whatever its tags say (a
- * folder of songs from many videos is not one), only in Música → Carpetas.
- */
-export const isDownload = (file: string) => VIDEO_ID.test(path.parse(file).name);
-
-/** A file's name as a title: without its extension, nor yt-dlp's video id. */
-export const fileTitle = (file: string) => {
-	const name = path.parse(file).name;
-	return name.replace(VIDEO_ID, '').trim() || name;
-};
+export { fileTitle, isDownload } from 'comun/downloads.ts';
 
 /** Vorbis comments are case-insensitive: Asunder writes `ARTIST` and `track`, fre:ac `album_artist`. */
 export function normalizeTags(tags: Record<string, string> | undefined) {

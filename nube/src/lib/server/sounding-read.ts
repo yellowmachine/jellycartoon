@@ -4,6 +4,7 @@ import type { Kitchen } from '#lib/server/fridge.ts';
 import { catalog } from '#lib/server/music.ts';
 import { soundingQueue } from '#lib/server/music-now.ts';
 import { ownCatalog } from '#lib/server/own-music.ts';
+import { ownSongNames } from '#lib/server/own-music-names.ts';
 import { episodeToPlay } from '#lib/server/podcasts/podcasts.ts';
 import { soundingIn } from '#lib/server/rules.ts';
 
@@ -48,6 +49,9 @@ async function queueSaid(k: Kitchen, who: { id: string; email: string }, q: Queu
 				if (t)
 					return `«${t.title}», de ${t.artist || a.artist} (álbum «${a.title}»${a.year ? `, ${a.year}` : ''})`;
 			}
+			// Of no album (downloaded from YouTube).
+			const loose = (await ownSongNames(k, [entry.own])).get(entry.own);
+			if (loose) return `«${loose.title}», de ${loose.artist}`;
 		} else {
 			for (const a of await catalog(who)) {
 				const t = a.tracks.find((x) => x.id === entry);

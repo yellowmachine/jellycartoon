@@ -68,6 +68,12 @@ export const ownAlbum = pgTable(
 		 */
 		customTitle: text('custom_title'),
 		customArtist: text('custom_artist'),
+		/**
+		 * Not an album: a folder's audios downloaded from YouTube (comun/downloads.ts), only in
+		 * Carpetas, as the house's. `title` is then the folder, relative to the music's, `artist`
+		 * nothing and `customTitle` the folder's name.
+		 */
+		loose: boolean('loose').notNull().default(false),
 		year: integer('year'),
 		/** Its cover: a picture in the bucket (`cover.jpg`, `folder.jpg`…), by its key. */
 		coverKey: text('cover_key'),

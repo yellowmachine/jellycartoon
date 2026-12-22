@@ -1,0 +1,1 @@
+ALTER TABLE "own_album" ADD COLUMN "loose" boolean DEFAULT false NOT NULL;
