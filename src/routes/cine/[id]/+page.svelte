@@ -5,6 +5,7 @@
 	import BirdsEye from '#lib/components/BirdsEye.svelte';
 	import Backdrop from 'comun/components/Backdrop.svelte';
 	import { backdropUrl, chooseFilmBackdrop } from '#lib/backdrop.svelte.ts';
+	import DeleteFilmDialog from '#lib/components/DeleteFilmDialog.svelte';
 	import FilmChat from '#lib/components/FilmChat.svelte';
 	import Scenes from '#lib/components/Scenes.svelte';
 	import TagBar from '#lib/components/TagBar.svelte';
@@ -30,6 +31,7 @@
 	);
 
 	let editing = $state(false);
+	let deletion = $state<DeleteFilmDialog>();
 	let searching = $state(false);
 	const searchEnhance = () => {
 		searching = true;
@@ -438,4 +440,11 @@
 		<dt class="text-zinc-400">Fichero</dt>
 		<dd class="font-mono text-xs break-all">{film.path} · {formatBytes(film.size)}</dd>
 	</dl>
+	{#if !data.kid}
+		<button
+			class="mt-4 rounded-md border border-red-800 px-4 py-2 text-sm text-red-400 hover:border-red-600 hover:bg-red-950 hover:text-red-300"
+			onclick={() => deletion?.open()}>Borrar película…</button
+		>
+		<DeleteFilmDialog bind:this={deletion} {film} />
+	{/if}
 </section>

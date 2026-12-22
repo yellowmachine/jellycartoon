@@ -6,17 +6,20 @@ import { movie } from '#lib/server/db/schema.ts';
 import { VIDEO_EXTENSIONS } from '#lib/server/library/scan.ts';
 import { cinemaRoot } from '#lib/server/library/paths.ts';
 import { log } from '#lib/server/log.ts';
+import { parseMovieName } from '#lib/film-names.ts';
 import { looksUnmounted } from '#lib/scan-safety.ts';
 import { wakeCatalog } from './catalog.ts';
 import { INBOX } from './inbox-plan.ts';
 import { wakeInfo } from './info.ts';
-import { parseMovieName } from './title.ts';
 
 /** Disc structures copied as is: hundreds of pieces that are not films on their own. */
 const DISC_FOLDERS = new Set(['BDMV', 'VIDEO_TS', 'CERTIFICATE', 'AACS']);
 
 /** Modified less than a minute ago: probably still being copied. */
 const SETTLE_MS = 60_000;
+
+/** Whole already, though just written: uploaded from the browser (#785, film-upload.ts). */
+export const settledFilms = new Set<string>();
 
 export interface CinemaScanResult {
 	added: number;
@@ -94,7 +97,8 @@ async function runScan(): Promise<CinemaScanResult> {
 	for (const file of found.files) {
 		const info = await stat(path.join(cinemaRoot!, file));
 		const existing = known.get(file);
-		if (!existing && Date.now() - info.mtime.getTime() < SETTLE_MS) {
+		const uploaded = settledFilms.delete(file);
+		if (!existing && !uploaded && Date.now() - info.mtime.getTime() < SETTLE_MS) {
 			result.waiting++;
 			continue;
 		}

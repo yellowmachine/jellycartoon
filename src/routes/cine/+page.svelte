@@ -151,6 +151,9 @@
 				{scanning ? 'Escaneando…' : 'Escanear carpeta'}
 			</button>
 		</form>
+		<a href="/cine/subir" class="rounded-md bg-zinc-800 px-3 py-1 text-sm hover:bg-zinc-700"
+			>Subir</a
+		>
 	{/if}
 </div>
 

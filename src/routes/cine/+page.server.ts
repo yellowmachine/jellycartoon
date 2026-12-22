@@ -5,7 +5,7 @@ import { db } from '#lib/server/db/index.ts';
 import { movie, movieInfo, movieProgress, movieTitle } from '#lib/server/db/schema.ts';
 import { wakeCatalog } from '#lib/server/cinema/catalog.ts';
 import { mpvEnabled } from '#lib/server/cinema/mpv.ts';
-import { play, rename, setWatched } from '#lib/server/cinema/film-actions.ts';
+import { play, remove, rename, setWatched } from '#lib/server/cinema/film-actions.ts';
 import { scanFilms } from '#lib/server/library/nightly.ts';
 import { cinemaRoot, hostMoviePath } from '#lib/server/library/paths.ts';
 import { allowedMovies } from '#lib/server/kids.ts';
@@ -95,6 +95,7 @@ export const actions: Actions = {
 	rename,
 	play,
 	setWatched,
+	remove,
 	retry: async ({ request }) => {
 		const id = Number((await request.formData()).get('id'));
 		await db

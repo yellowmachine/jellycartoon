@@ -7,7 +7,7 @@ import {
 	VIDEO_EXTENSIONS
 } from './episode-names.ts';
 import { extensionOf } from './music-files.ts';
-import { cleanRelative } from './upload-names.ts';
+import { cleanRelative, cutBytes, toFileName } from './upload-names.ts';
 
 /**
  * Series → Subir (#785): what each file chosen will be, before sending it, and the name it is kept
@@ -82,30 +82,11 @@ export function subtitleOf(subtitle: string, videos: string[]) {
 	return { video: same, lang: dot > base.lastIndexOf('/') ? lang(base.slice(dot + 1)) : '' };
 }
 
-/** Not allowed in the names of NTFS and exFAT disks: the look-alikes the scan turns back. */
-const FULL_WIDTH: Record<string, string> = {
-	'?': '？',
-	'"': '＂',
-	'/': '⧸',
-	'*': '＊',
-	'<': '＜',
-	'>': '＞'
-};
-
-/** A title's part of a file name, short enough for a name (255 bytes) with what goes around it. */
+/** A title's part of a file name, short enough with what goes around it. */
 function fileTitle(title: string) {
-	const safe = title
-		.replace(/[?"/*<>]/g, (c) => FULL_WIDTH[c])
-		// The scan would take these as separating the title from the show's name.
-		.replace(/\s*[:|｜：]\s*/g, ' - ')
-		.trim();
-	const bytes = new TextEncoder();
-	let short = '';
-	for (const c of safe) {
-		if (bytes.encode(short + c).length > 180) break;
-		short += c;
-	}
-	return cleanRelative(short.trim()) ?? '';
+	// `:` and `|` first: the scan would take them as separating the title from the show's name.
+	const safe = toFileName(title.replace(/\s*[:|｜：]\s*/g, ' - ')).trim();
+	return cleanRelative(cutBytes(safe, 180).trim()) ?? '';
 }
 
 /** `Temporada 1/S01E03 - El fin.mkv`, inside the series' folder; null if it is not an episode. */
