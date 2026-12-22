@@ -1,7 +1,7 @@
 import { and, asc, count, eq, gt, inArray, lt, desc, sql } from 'drizzle-orm';
 import { asFamily } from './family.ts';
 import { ownAlbum, ownPlaylist, ownPlaylistItem, ownTrack } from './db/schema.ts';
-import type { OwnAlbumRow, OwnTrackRow } from './own-music.ts';
+import type { OwnTrackRow, TrackAlbum } from './own-music.ts';
 import { moveBefore } from 'comun/reorder.ts';
 
 /**
@@ -25,7 +25,7 @@ export interface OwnPlaylistSummary {
 export interface OwnPlaylistItem {
 	itemId: number;
 	track: OwnTrackRow;
-	album: Pick<OwnAlbumRow, 'id' | 'title' | 'hasCover' | 'coverVersion'>;
+	album: TrackAlbum;
 }
 
 export async function ownPlaylists(familyId: string): Promise<OwnPlaylistSummary[]> {
@@ -114,6 +114,7 @@ export async function ownPlaylistOf(familyId: string, id: number) {
 				album: {
 					id: ownAlbum.id,
 					title: sql<string>`coalesce(${ownAlbum.customTitle}, ${ownAlbum.title})`,
+					folder: sql<string | null>`case when ${ownAlbum.loose} then ${ownAlbum.title} end`,
 					coverKey: ownAlbum.coverKey,
 					coverFile: ownAlbum.coverFile
 				}
@@ -130,7 +131,8 @@ export async function ownPlaylistOf(familyId: string, id: number) {
 				id: r.album.id,
 				title: r.album.title,
 				hasCover: Boolean(r.album.coverKey || r.album.coverFile),
-				coverVersion: r.album.coverKey ?? r.album.coverFile
+				coverVersion: r.album.coverKey ?? r.album.coverFile,
+				folder: r.album.folder ?? undefined
 			}
 		}));
 		return { ...list, items };

@@ -1184,6 +1184,13 @@
       "when": 1797502848793,
       "tag": "0168_green_rattler",
       "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1797958786248,
+      "tag": "0169_simple_master_chief",
+      "breakpoints": true
     }
   ]
 }

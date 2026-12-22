@@ -254,8 +254,15 @@ async function scan(familyId: string) {
 	const covers = folderCovers(listed.map((l) => l.key));
 	const indexed = await asFamily(familyId, (tx) =>
 		tx
-			.select({ id: ownTrack.id, key: ownTrack.key, etag: ownTrack.etag, size: ownTrack.size })
+			.select({
+				id: ownTrack.id,
+				key: ownTrack.key,
+				etag: ownTrack.etag,
+				size: ownTrack.size,
+				loose: ownAlbum.loose
+			})
 			.from(ownTrack)
+			.innerJoin(ownAlbum, eq(ownAlbum.id, ownTrack.albumId))
 	);
 	const { read, gone } = changes(audios, indexed);
 	const progress = (done: number) =>
@@ -326,6 +333,7 @@ async function findCovers(familyId: string) {
 			.from(ownAlbum)
 			.where(
 				and(
+					eq(ownAlbum.loose, false),
 					eq(ownAlbum.coverStatus, 'pendiente'),
 					isNull(ownAlbum.coverKey),
 					isNull(ownAlbum.coverFile)
@@ -442,6 +450,7 @@ export async function management(familyId: string) {
 				source: ownAlbum.coverSource
 			})
 			.from(ownAlbum)
+			.where(eq(ownAlbum.loose, false))
 			.orderBy(asc(shownArtist), asc(shownTitle));
 		const count = (source: string) => albums.filter((a) => a.source === source).length;
 		return {
@@ -483,6 +492,8 @@ async function indexFile(
 				familyId,
 				title: info.album,
 				artist: info.albumArtist,
+				customTitle: info.shownAs,
+				loose: info.loose,
 				year: info.year,
 				coverKey: folderCover
 			})
@@ -511,7 +522,7 @@ async function indexFile(
 			.insert(ownTrack)
 			.values(row)
 			.onConflictDoUpdate({ target: [ownTrack.familyId, ownTrack.key], set: row });
-		return { ...album!, needsPicture: !album!.coverKey && !album!.coverFile };
+		return { ...album!, needsPicture: !info.loose && !album!.coverKey && !album!.coverFile };
 	});
 	// No picture in its folder: the one inside the track, kept in the family's storage.
 	if (albumId.needsPicture && picture && storageReady && picture.data.length < 4 * 1024 * 1024) {
@@ -623,10 +634,13 @@ export interface OwnAlbumRow {
 	tracks: OwnTrackRow[];
 }
 
-/** Every album with its tracks in order: the tab searches and groups them in the browser. */
+/**
+ * Every album with its tracks in order: the tab searches and groups them in the browser. Without what
+ * was downloaded from YouTube, only in Carpetas.
+ */
 export async function ownCatalog(familyId: string): Promise<OwnAlbumRow[]> {
 	return asFamily(familyId, async (tx) => {
-		const albums = await tx.select().from(ownAlbum);
+		const albums = await tx.select().from(ownAlbum).where(eq(ownAlbum.loose, false));
 		const tracks = await tx
 			.select({
 				id: ownTrack.id,
@@ -668,9 +682,14 @@ export async function ownCatalog(familyId: string): Promise<OwnAlbumRow[]> {
 	});
 }
 
+/** What a track needs of its album; `folder`, it has none: the folder it is in, to go to. */
+export type TrackAlbum = Pick<OwnAlbumRow, 'id' | 'title' | 'hasCover' | 'coverVersion'> & {
+	folder?: string;
+};
+
 /** A track as Carpetas shows it: with its album's, for the player (own-music.ts `asTrack`). */
 export interface OwnFolderTrack extends OwnTrackRow {
-	album: Pick<OwnAlbumRow, 'id' | 'title' | 'hasCover' | 'coverVersion'>;
+	album: TrackAlbum;
 }
 
 /**
@@ -696,6 +715,7 @@ export async function ownFolder(familyId: string, path: string) {
 				key: ownTrack.key,
 				albumTitle: ownAlbum.title,
 				customTitle: ownAlbum.customTitle,
+				loose: ownAlbum.loose,
 				coverKey: ownAlbum.coverKey,
 				coverFile: ownAlbum.coverFile
 			})
@@ -707,13 +727,22 @@ export async function ownFolder(familyId: string, path: string) {
 	return {
 		...view,
 		tracks: view.tracks.map(
-			({ key: _key, albumTitle, customTitle, coverKey, coverFile, ...t }): OwnFolderTrack => ({
+			({
+				key: _key,
+				albumTitle,
+				customTitle,
+				loose,
+				coverKey,
+				coverFile,
+				...t
+			}): OwnFolderTrack => ({
 				...t,
 				album: {
 					id: t.albumId,
 					title: customTitle ?? albumTitle,
 					hasCover: Boolean(coverKey || coverFile),
-					coverVersion: coverKey ?? coverFile
+					coverVersion: coverKey ?? coverFile,
+					folder: loose ? albumTitle : undefined
 				}
 			})
 		)

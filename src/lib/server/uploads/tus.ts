@@ -33,8 +33,8 @@ export interface UploadPlace {
 	taken?: (metadata: Upload['metadata']) => Promise<boolean>;
 	/** Why `target` said no. */
 	notThese: string;
-	/** Complete and in its place, relative to `root`. */
-	stored: (relative: string) => void;
+	/** Complete and in its place, relative to `root`; waited for before saying it is done. */
+	stored: (relative: string, size: number) => void | Promise<void>;
 }
 
 const exists = (file: string) =>
@@ -109,7 +109,7 @@ export function makeUploadServer(place: UploadPlace) {
 			await rename(upload.storage!.path, file);
 			// The store's notes about it, beside where its pieces were.
 			await rm(`${upload.storage!.path}.json`, { force: true });
-			place.stored(path.relative(place.root, file));
+			await place.stored(path.relative(place.root, file), upload.size ?? 0);
 			return {};
 		}
 	});

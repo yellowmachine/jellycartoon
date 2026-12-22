@@ -9,7 +9,7 @@
 	import { UploadList } from 'comun/upload-list.svelte.ts';
 	import type { PageProps } from './$types';
 
-	/** Música → Subir (#776): files or whole folders into Subidas/, from the browser, at home. */
+	/** Música → Subir (#776): files or whole folders from the browser, at home. */
 
 	let { data, form }: PageProps = $props();
 
@@ -27,7 +27,7 @@
 		metadata: (item) => ({ path: item.path, folder }),
 		prefix: 'subir',
 		notThese: 'No es música',
-		notWritable: 'No se puede escribir en Subidas',
+		notWritable: 'No se puede escribir en la carpeta de música',
 		atOnce: 3
 	});
 
@@ -42,7 +42,7 @@
 		const first = list.items[0]?.path ?? '';
 		// A folder chosen: into it; loose files: the folder they went into.
 		const top = first.includes('/') ? first.slice(0, first.indexOf('/')) : '';
-		uploadedTo = ['Subidas', folder, top].filter(Boolean).join('/');
+		uploadedTo = [data.base, folder, top].filter(Boolean).join('/');
 		list.start();
 	}
 
@@ -61,16 +61,15 @@
 	<title>Subir música · JellyCartoon</title>
 </svelte:head>
 
-{#if !data.writable}
+{#if data.base === null}
 	<div class="rounded-lg border border-amber-500/40 bg-zinc-900 p-4 text-sm">
-		<p class="mb-2 font-semibold text-amber-400">No se puede escribir en la carpeta Subidas</p>
+		<p class="mb-2 font-semibold text-amber-400">No se puede escribir en la carpeta de música</p>
 		<p class="text-zinc-300">
-			La música se sube a <code>Subidas</code>, dentro de la carpeta de música. En el ordenador de
-			la casa, créala con tu usuario y vuelve a arrancar la app:
+			En el ordenador de la casa, comprueba que esa carpeta es de tu usuario, descarga el
+			<code>compose.prod.yaml</code> nuevo y vuelve a arrancar la app:
 		</p>
 		<pre
-			class="mt-2 overflow-x-auto rounded bg-zinc-950 p-2 text-xs">mkdir -p "$HOST_MUSIC_DIR/Subidas"
-docker compose -f compose.prod.yaml up -d</pre>
+			class="mt-2 overflow-x-auto rounded bg-zinc-950 p-2 text-xs">docker compose -f compose.prod.yaml up -d</pre>
 	</div>
 {:else}
 	<UploadPicker label="Subir música" accept="audio/*,.flac,.opus,.mp3" onadd={add}>
@@ -82,9 +81,9 @@ docker compose -f compose.prod.yaml up -d</pre>
 					disabled={list.busy}
 					class="max-w-full rounded-md border-zinc-700 bg-zinc-900 text-white"
 				>
-					<option value="">Subidas</option>
+					<option value="">{data.base || 'Música'}</option>
 					{#each data.folders as f (f)}
-						<option value={f}>Subidas/{f}</option>
+						<option value={f}>{data.base ? `${data.base}/${f}` : f}</option>
 					{/each}
 				</select>
 			</label>
@@ -124,6 +123,13 @@ docker compose -f compose.prod.yaml up -d</pre>
 		FLAC, Opus o MP3. Los discos salen en Álbumes por sus etiquetas; lo que no las tiene, en
 		Carpetas. Caben {formatBytes(data.room)}.
 	</p>
+	{#if data.base}
+		<p class="mt-2 text-xs text-zinc-500">
+			En esta casa solo se puede subir a {data.base}. Para subir a cualquier carpeta, descarga en su
+			ordenador el <code>compose.prod.yaml</code> nuevo y haz
+			<code>docker compose -f compose.prod.yaml up -d</code>.
+		</p>
+	{/if}
 	{#if leftHalfway && !list.items.length}
 		<p class="mt-3 text-sm text-amber-400">
 			Quedó una subida a medias: elige otra vez los mismos archivos y en la misma carpeta, y seguirá

@@ -1,3 +1,4 @@
+import { fileTitle, isDownload } from 'comun/downloads.ts';
 import { audioType, folderCovers, folderOf, pictureType } from '../own-music-files.ts';
 
 /**
@@ -36,21 +37,36 @@ const clean = (text: string | undefined) => text?.replace(/\s+/g, ' ').trim() ||
 
 /**
  * What a file is, by its tags; without them, by its name and its folder («01 - Bohemian
- * Rhapsody.mp3» in «Queen/A Night at the Opera»: the track 1 of that album).
+ * Rhapsody.mp3» in «Queen/A Night at the Opera»: the track 1 of that album). Downloaded from
+ * YouTube, `loose`: of no album, whatever its tags say, but of its folder (`album`, its path).
  */
 export function trackInfo(key: string, root: string, tags: Tags) {
-	const file = key.slice(key.lastIndexOf('/') + 1, key.lastIndexOf('.'));
+	const file = fileTitle(key);
 	const numbered = /^(\d{1,3})[\s.\-_]+(.+)$/.exec(file);
 	const folders = folderOf(key).slice(root.length).split('/').filter(Boolean);
 	const artist =
 		clean(tags.artist) ??
 		clean(tags.albumartist) ??
 		(folders.length >= 2 ? folders.at(-2)! : 'Desconocido');
+	if (isDownload(key))
+		return {
+			title: clean(tags.title) ?? file,
+			artist: clean(tags.artist) ?? 'Desconocido',
+			album: folders.join('/'),
+			albumArtist: '',
+			shownAs: folders.at(-1) ?? 'Tu música',
+			loose: true,
+			year: null,
+			number: null,
+			disc: null
+		};
 	return {
 		title: clean(tags.title) ?? (numbered ? numbered[2]!.trim() : file),
 		artist,
 		album: clean(tags.album) ?? (folderName(key, root) || 'Sin álbum'),
 		albumArtist: clean(tags.albumartist) ?? artist,
+		shownAs: null,
+		loose: false,
 		year: tags.year && tags.year > 0 && tags.year < 10_000 ? tags.year : null,
 		number: tags.track?.no ?? (numbered ? Number(numbered[1]) : null),
 		disc: tags.disk?.no ?? null
@@ -63,14 +79,20 @@ export interface Listed {
 	size: number;
 }
 
-/** What to read again (new or changed: another ETag or size) and which tracks are gone. */
-export function changes<T extends Listed & { id: number }>(listed: Listed[], indexed: T[]) {
+/**
+ * What to read again (new or changed: another ETag or size; or a download that was read as an album's,
+ * before they were told apart) and which tracks are gone.
+ */
+export function changes<T extends Listed & { id: number; loose: boolean }>(
+	listed: Listed[],
+	indexed: T[]
+) {
 	const known = new Map(indexed.map((t) => [t.key, t]));
 	const there = new Set(listed.map((l) => l.key));
 	return {
 		read: listed.filter((l) => {
 			const t = known.get(l.key);
-			return !t || t.etag !== l.etag || t.size !== l.size;
+			return !t || t.etag !== l.etag || t.size !== l.size || t.loose !== isDownload(l.key);
 		}),
 		gone: indexed.filter((t) => !there.has(t.key)).map((t) => t.id)
 	};

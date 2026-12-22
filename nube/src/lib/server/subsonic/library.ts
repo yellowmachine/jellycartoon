@@ -18,6 +18,8 @@ export async function readLibrary(tx: AnyDb): Promise<Library | null> {
 		.select({ track: ownTrack, album: ownAlbum })
 		.from(ownTrack)
 		.innerJoin(ownAlbum, eq(ownAlbum.id, ownTrack.albumId))
+		// What was downloaded from YouTube, of no album: as the house's, not in the apps.
+		.where(eq(ownAlbum.loose, false))
 		.orderBy(asc(ownTrack.disc), asc(ownTrack.number), asc(ownTrack.key));
 	return buildLibrary(
 		rows.map(({ track: t, album: a }) => ({

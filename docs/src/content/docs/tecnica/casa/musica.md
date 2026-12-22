@@ -3,9 +3,16 @@ title: 'Música'
 ---
 
 Una carpeta de música ripeada de CD, en FLAC con sus etiquetas, que se escucha en el navegador.
-Con `HOST_MUSIC_DIR="/ruta/a/la/musica"` en el `.env` se monta de solo lectura y aparece la
+Con `HOST_MUSIC_DIR="/ruta/a/la/musica"` en el `.env` se monta la carpeta y aparece la
 sección Música; en desarrollo se usa `MUSIC_DIR`.
 
+- **Subir** (#776, `/musica/subir`, los mayores, solo en casa): archivos o carpetas desde el
+  navegador, con tus, a cualquier carpeta de la música; nunca pisa un archivo que ya está. Lo subido
+  se apunta en `uploaded_track` (ruta y tamaño), y en Carpetas solo eso se puede borrar o renombrar:
+  una carpeta, si todo lo que tiene se subió. Lo que se copió a mano no se toca. Con un
+  `compose.prod.yaml` anterior al 22-12-2026 la música está montada de solo lectura salvo
+  `Subidas/`, y la app sube solo ahí; para pasar al modo nuevo, descargar el compose y
+  `docker compose -f compose.prod.yaml up -d`.
 - «Escanear carpeta» busca los FLAC de la carpeta y sus subcarpetas, y en segundo plano lee sus
   etiquetas. Solo se catalogan los que tienen etiqueta de álbum: las descargas de YouTube (que no
   la tienen, y cuyo nombre acaba con el id del vídeo, `[ix5Ntnavdgg]`) se dejan fuera solas.

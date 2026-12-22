@@ -9,7 +9,7 @@
 	const onFolders = $derived(page.url.pathname.startsWith('/musica/carpetas'));
 	/** What plays and comes next (it was a panel under the player). */
 	const onQueue = $derived(page.url.pathname.startsWith('/musica/cola'));
-	/** Files or folders from the browser into Subidas (#776): adults only. */
+	/** Files or folders from the browser (#776): adults only. */
 	const onUpload = $derived(page.url.pathname.startsWith('/musica/subir'));
 	const onAlbums = $derived(!onLists && !onFolders && !onQueue && !onUpload);
 	const tab = (selected: boolean) => [

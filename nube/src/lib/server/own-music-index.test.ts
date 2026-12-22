@@ -61,6 +61,8 @@ describe('what a file is', () => {
 			artist: 'Queen',
 			album: 'A Night at the Opera',
 			albumArtist: 'Queen',
+			shownAs: null,
+			loose: false,
 			year: 1975,
 			number: 11,
 			disc: 1
@@ -94,13 +96,36 @@ describe('what a file is', () => {
 	});
 });
 
+describe('downloaded from YouTube', () => {
+	test('of its folder, not of an album, whatever its tags say; without the id', () => {
+		expect(
+			trackInfo('m/Listas/80s/Take On Me [djV11Xbc914].opus', 'm/', {
+				artist: 'a-ha',
+				album: 'Hunting High and Low'
+			})
+		).toMatchObject({
+			title: 'Take On Me',
+			artist: 'a-ha',
+			album: 'Listas/80s',
+			albumArtist: '',
+			shownAs: '80s',
+			loose: true
+		});
+	});
+	test('read before as an album’s: read again', () => {
+		const one = { key: 'a [djV11Xbc914].opus', etag: 'e', size: 1 };
+		expect(changes([one], [{ ...one, id: 1, loose: false }]).read).toEqual([one]);
+		expect(changes([one], [{ ...one, id: 1, loose: true }]).read).toEqual([]);
+	});
+});
+
 describe('what changed', () => {
 	test('new and changed (ETag or size) are read; gone ones go; the rest stay', () => {
 		const indexed = [
-			{ id: 1, key: 'a.mp3', etag: 'e1', size: 10 },
-			{ id: 2, key: 'b.mp3', etag: 'e2', size: 20 },
-			{ id: 3, key: 'c.mp3', etag: 'e3', size: 30 },
-			{ id: 4, key: 'd.mp3', etag: 'e4', size: 40 }
+			{ id: 1, key: 'a.mp3', etag: 'e1', size: 10, loose: false },
+			{ id: 2, key: 'b.mp3', etag: 'e2', size: 20, loose: false },
+			{ id: 3, key: 'c.mp3', etag: 'e3', size: 30, loose: false },
+			{ id: 4, key: 'd.mp3', etag: 'e4', size: 40, loose: false }
 		];
 		const listed = [
 			{ key: 'a.mp3', etag: 'e1', size: 10 },

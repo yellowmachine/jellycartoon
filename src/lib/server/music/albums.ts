@@ -177,7 +177,7 @@ export async function musicFolder(folder: string): Promise<MusicFolder | null> {
 			(a.albumId && b.albumId ? (a.number ?? 999) - (b.number ?? 999) : 0) ||
 			natural(a.path, b.path)
 	);
-	// Everything in one folder (all of it uploaded into Subidas, #776): straight into it.
+	// Everything in one folder (all of it in Subidas, #776): straight into it.
 	const [only] = folders.values();
 	if (!clean && !tracks.length && folders.size === 1 && only) return musicFolder(only.path);
 	return {

@@ -1,5 +1,5 @@
 import type { MusicAlbum, MusicTrack } from 'comun/music.ts';
-import type { OwnAlbumRow, OwnTrackRow } from '#lib/server/own-music.ts';
+import type { OwnAlbumRow, OwnTrackRow, TrackAlbum } from '#lib/server/own-music.ts';
 
 /**
  * «Tu música» (#534) in the browser: its tracks as the player takes them (`src`, its own cover and
@@ -14,10 +14,7 @@ export const ownCoverUrl = (id: number, version?: string | null) =>
 export const ownTrackSrc = (id: number) => `/api/music/own/tracks/${id}`;
 
 /** For the player: its address in Seilide, which sends it on to the bucket. */
-export const asTrack = (
-	t: OwnTrackRow,
-	a: Pick<OwnAlbumRow, 'id' | 'title' | 'hasCover' | 'coverVersion'>
-): MusicTrack => ({
+export const asTrack = (t: OwnTrackRow, a: TrackAlbum): MusicTrack => ({
 	id: t.id,
 	title: t.title,
 	artist: t.artist,
@@ -29,7 +26,7 @@ export const asTrack = (
 	src: ownTrackSrc(t.id),
 	own: true,
 	cover: a.hasCover ? ownCoverUrl(a.id, a.coverVersion) : undefined,
-	home: ownAlbumUrl(a.id)
+	home: a.folder === undefined ? ownAlbumUrl(a.id) : ownFolderUrl(a.folder)
 });
 
 const said = new Map<string, boolean>();
