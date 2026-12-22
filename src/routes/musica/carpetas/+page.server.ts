@@ -4,13 +4,13 @@ import { folderUrl } from 'comun/music.ts';
 import { isKid } from '#lib/server/kids.ts';
 import { musicFolder } from '#lib/server/music/albums.ts';
 import {
+	changeableTracks,
 	deleteUploadFolder,
 	deleteUploadTrack,
 	folderChangeable,
-	renameUploadFolder,
-	tracksChangeable
+	renameUploadFolder
 } from '#lib/server/music/manage-uploads.ts';
-import { uploadsWritable } from '#lib/server/music/upload.ts';
+import { uploadBase } from '#lib/server/music/upload.ts';
 
 /** Música → Carpetas: a folder of the music as it is on disk (`?ruta=`), with what has no album. */
 export const load: PageServerLoad = async ({ url, locals }) => {
@@ -21,11 +21,20 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		(ruta ? null : { path: '', name: 'Música', folders: [], tracks: [] });
 	if (!folder) error(404, 'En esa carpeta no hay audios');
 	// What was uploaded (#776) can be renamed and deleted here, by the adults.
-	const may = !isKid(locals.user) && (await uploadsWritable());
+	const base = isKid(locals.user) ? null : await uploadBase();
 	return {
 		folder,
-		changeFolder: may && folderChangeable(folder.path),
-		changeTracks: may && tracksChangeable(folder.path)
+		changeFolder: base !== null && (await folderChangeable(folder.path, base)),
+		/** Their ids. */
+		changeTracks:
+			base === null
+				? []
+				: (
+						await changeableTracks(
+							folder.tracks.map((t) => t.id),
+							base
+						)
+					).map((t) => t.id)
 	};
 };
 
@@ -38,31 +47,34 @@ async function stillThere(folder: string) {
 
 async function adult(locals: App.Locals) {
 	if (isKid(locals.user)) error(403, 'Solo los mayores pueden cambiar la música');
-	if (!(await uploadsWritable())) error(503, 'No se puede escribir en Subidas');
+	const base = await uploadBase();
+	if (base === null) error(503, 'No se puede escribir en la carpeta de música');
+	return base;
 }
 
 export const actions: Actions = {
 	rename: async ({ request, locals }) => {
-		await adult(locals);
+		const base = await adult(locals);
 		const form = await request.formData();
 		const result = await renameUploadFolder(
 			String(form.get('path') ?? ''),
-			String(form.get('name') ?? '')
+			String(form.get('name') ?? ''),
+			base
 		);
 		if ('problem' in result) return fail(400, { problem: result.problem });
 		redirect(303, folderUrl(result.path));
 	},
 	deleteFolder: async ({ request, locals }) => {
-		await adult(locals);
+		const base = await adult(locals);
 		const form = await request.formData();
-		const parent = await deleteUploadFolder(String(form.get('path') ?? ''));
+		const parent = await deleteUploadFolder(String(form.get('path') ?? ''), base);
 		if (parent === null) return fail(400, { problem: 'Esa carpeta no se puede borrar' });
 		redirect(303, folderUrl(await stillThere(parent)));
 	},
 	deleteTrack: async ({ request, locals }) => {
-		await adult(locals);
+		const base = await adult(locals);
 		const form = await request.formData();
-		const folder = await deleteUploadTrack(Number(form.get('id')));
+		const folder = await deleteUploadTrack(Number(form.get('id')), base);
 		if (folder === null) return fail(400, { problem: 'Ese audio no se puede borrar' });
 		redirect(303, folderUrl(await stillThere(folder)));
 	}

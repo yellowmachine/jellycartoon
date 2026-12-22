@@ -827,6 +827,18 @@ export const track = pgTable(
 	(t) => [index('track_album_idx').on(t.albumId, t.number)]
 );
 
+/**
+ * What was uploaded from Música → Subir (#776): only this can be renamed or deleted from the app
+ * (manage-uploads.ts), whatever folder it is in. With its size: another file put by hand in its
+ * place is not it.
+ */
+export const uploadedTrack = pgTable('uploaded_track', {
+	/** Relative to MUSIC_DIR, as `track.path`. */
+	path: text('path').primaryKey(),
+	size: bigint('size', { mode: 'number' }).notNull(),
+	uploadedAt: timestamp('uploaded_at').notNull().defaultNow()
+});
+
 /** What was found of a song's lyrics (lyrics.ts): with times, without, none (instrumental), or not found. */
 export const lyricsKind = pgEnum('lyrics_kind', ['synced', 'plain', 'instrumental', 'none']);
 

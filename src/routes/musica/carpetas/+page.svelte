@@ -98,7 +98,7 @@
 		{#if form?.problem}<p class="-mt-2 mb-4 text-sm text-red-400">{form.problem}</p>{/if}
 	{/snippet}
 	{#snippet trackActions(t)}
-		{#if data.changeTracks}
+		{#if data.changeTracks.includes(t.id)}
 			{#if askingTrack === t.id}
 				<form
 					method="post"

@@ -1,62 +1,62 @@
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Server } from '@tus/server';
 import { musicRoot } from '#lib/server/library/paths.ts';
+import { log } from '#lib/server/log.ts';
 import { makeUploadServer, roomIn, writable } from '#lib/server/uploads/tus.ts';
-import { cleanRelative, UPLOADS, uploadTarget } from './upload-paths.ts';
+import { rememberUpload } from './manage-uploads.ts';
+import { newFolder, UPLOADS, uploadTarget, type UploadBase } from './upload-paths.ts';
 import { scanMusic, settledUploads } from './scan.ts';
 
 /**
  * Música → Subir (#776): files or whole folders sent from the browser, at home only (the tunnel
  * lets through only /rest and /api/v1, deploy/Caddyfile), with tus (uploads/tus.ts).
  *
- * Into `Subidas/` of the music folder, the only part of it mounted writable (compose.prod.yaml):
- * what was already there is never touched. The pieces wait in `Subidas/.parciales` (the scan skips
- * names with a dot), on the same disk, so a finished one is moved, not copied.
+ * Into any folder of the music; what was already there is never touched. The pieces wait in
+ * `.parciales` (the scan skips names with a dot), on the same disk, so a finished one is moved, not
+ * copied. A house that updated the app but not its compose.prod.yaml has the music read-only but
+ * for `Subidas/`: there, only into it, as before.
  */
 
-export { UPLOADS };
 export const UPLOAD_PATH = '/api/musica/subir';
-export const uploadsRoot = musicRoot && path.join(musicRoot, UPLOADS);
-const partialsDir = uploadsRoot && path.join(uploadsRoot, '.parciales');
+const PARTIALS = '.parciales';
 
 /** Always left free on the disk. */
 const KEEP_FREE = 2 * 1024 ** 3;
 /** One file: a long FLAC is a few hundred MB, a whole disc in one file about 1 GB. */
 const MAX_FILE = 4 * 1024 ** 3;
 
-/** Whether Subidas can be written: mounted writable and the house's user its owner. */
-export async function uploadsWritable() {
-	return uploadsRoot ? writable(uploadsRoot) : false;
+/** Where it can be written: all the music, only Subidas, or nowhere (null). */
+export async function uploadBase(): Promise<UploadBase | null> {
+	if (!musicRoot) return null;
+	if (await writable(musicRoot)) return '';
+	return (await writable(path.join(musicRoot, UPLOADS))) ? UPLOADS : null;
 }
 
 /** What can be uploaded, in bytes. */
-export async function uploadRoom() {
-	return uploadsRoot ? roomIn(uploadsRoot, KEEP_FREE) : 0;
-}
+export const uploadRoom = (base: UploadBase) => roomIn(path.join(musicRoot!, base), KEEP_FREE);
 
-/** The folders inside Subidas, to upload into: `Rock/Queen`, at most three deep. */
-export async function uploadFolders(): Promise<string[]> {
-	if (!uploadsRoot) return [];
+/** The folders to upload into, relative to `base`: `Rock/Queen`, at most three deep. */
+export async function uploadFolders(base: UploadBase): Promise<string[]> {
+	const root = path.join(musicRoot!, base);
 	const found: string[] = [];
 	async function walk(dir: string, depth: number) {
 		const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
 		for (const e of entries) {
 			if (!e.isDirectory() || e.name.startsWith('.')) continue;
-			const rel = path.relative(uploadsRoot!, path.join(dir, e.name));
-			found.push(rel);
+			found.push(path.relative(root, path.join(dir, e.name)));
 			if (depth < 3) await walk(path.join(dir, e.name), depth + 1);
 		}
 	}
-	await walk(uploadsRoot, 1);
+	await walk(root, 1);
 	return found.sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
 }
 
-/** A new folder inside Subidas («Crear carpeta»): its path, or null if the name is not valid. */
-export async function makeUploadFolder(parent: string, name: string) {
-	const rel = cleanRelative(`${parent}/${name}`);
-	if (!rel || !uploadsRoot || !cleanRelative(name)) return null;
-	await mkdir(path.join(uploadsRoot, rel), { recursive: true });
+/** «Crear carpeta»: its path relative to `base`, or null if the name is not valid. */
+export async function makeUploadFolder(base: UploadBase, parent: string, name: string) {
+	const rel = newFolder(parent, name);
+	if (!rel) return null;
+	await mkdir(path.join(musicRoot!, base, rel), { recursive: true });
 	return rel;
 }
 
@@ -74,23 +74,35 @@ function scanSoon() {
 	}, 3000);
 }
 
-let server: Server | null = null;
+const servers = new Map<UploadBase, Server>();
 
-/** The tus server, made on first use: only with a music folder. */
-export function uploadServer() {
-	if (server || !musicRoot || !uploadsRoot || !partialsDir) return server;
-	server = makeUploadServer({
-		path: UPLOAD_PATH,
-		root: musicRoot,
-		partials: partialsDir,
-		maxFile: MAX_FILE,
-		keepFree: KEEP_FREE,
-		target: uploadTarget,
-		notThese: 'No es un archivo de música',
-		stored(relative) {
-			settledUploads.add(relative);
-			scanSoon();
-		}
-	});
+/** The tus server, made on first use. */
+export function uploadServer(base: UploadBase) {
+	let server = servers.get(base);
+	if (!server) {
+		// From when only Subidas was writable: its pieces, in no one's hands now.
+		if (!base)
+			void rm(path.join(musicRoot!, UPLOADS, PARTIALS), { recursive: true, force: true }).catch(
+				(error) => log.warn('música', 'No se pudieron borrar los trozos de antes', { error })
+			);
+		server = makeUploadServer({
+			path: UPLOAD_PATH,
+			root: musicRoot!,
+			partials: path.join(musicRoot!, base, PARTIALS),
+			maxFile: MAX_FILE,
+			keepFree: KEEP_FREE,
+			target: (metadata) => uploadTarget(metadata, base),
+			notThese: 'No es un archivo de música',
+			async stored(relative, size) {
+				settledUploads.add(relative);
+				scanSoon();
+				// The song is there all the same; without this, it cannot be deleted from the app.
+				await rememberUpload(relative, size).catch((error) =>
+					log.warn('música', `No se pudo apuntar que se subió ${relative}`, { error })
+				);
+			}
+		});
+		servers.set(base, server);
+	}
 	return server;
 }

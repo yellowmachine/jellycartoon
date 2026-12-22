@@ -19,16 +19,22 @@ import {
 } from './tags.ts';
 
 let running: Promise<void> | null = null;
+let reading: Promise<void> | null = null;
+/** Asked since the last round began: another one after it. */
+let again = false;
 
 /**
  * Reads the tags of the tracks the scan found, one at a time in the background, and then looks
  * for the covers of the albums without one, and the songs' lyrics. Resolves when there is nothing left; then their Opus
  * copies are made, on their own.
+ *
+ * Asked while covers or lyrics are being looked for (minutes, a whole collection), the new tracks'
+ * tags are read at once, not after them: what was just uploaded shows (#776).
  */
 export function wakeMusicCatalog() {
-	running ??= readPending()
-		.then(findCovers)
-		.then(findLyrics)
+	again = true;
+	if (running) void readTags().catch(() => {});
+	running ??= catalogAll()
 		.catch((error) => log.error('música', 'Fallo inesperado al catalogar la música', { error }))
 		.finally(() => {
 			running = null;
@@ -36,6 +42,25 @@ export function wakeMusicCatalog() {
 			void wakeOpus();
 		});
 	return running;
+}
+
+async function catalogAll() {
+	while (again) {
+		again = false;
+		await readTags();
+		await findCovers();
+		await findLyrics();
+	}
+}
+
+/** One reading at a time; the phase as it was, if it came in the middle of another. */
+function readTags() {
+	const { phase } = musicProgress;
+	reading ??= readPending().finally(() => {
+		reading = null;
+		if (phase === 'covers' || phase === 'lyrics') musicProgress.phase = phase;
+	});
+	return reading;
 }
 
 async function readPending() {
