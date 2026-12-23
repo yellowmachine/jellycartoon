@@ -192,7 +192,13 @@ describe('where a child may go', () => {
 		expect(kidMayOpen('/oracion/texto/3', 'POST')).toBe(false);
 	});
 	test('Emergencias (#794): to look and to say where it is, not to change it', () => {
-		for (const path of ['/emergencias', '/api/emergencias', '/carretera/donde', '/sin-conexion'])
+		for (const path of [
+			'/emergencias',
+			'/api/emergencias',
+			'/carretera/donde',
+			'/sin-conexion',
+			'/privacidad'
+		])
 			expect(kidMayOpen(path, 'GET')).toBe(true);
 		expect(kidMayOpen('/emergencias', 'POST')).toBe(false);
 		// Its own health card (#797), to look at.

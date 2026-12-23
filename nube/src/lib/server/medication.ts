@@ -280,7 +280,7 @@ export async function sendDueDoses(k: Kitchen) {
 				}
 			]
 		});
-		console.info(`[medicación] Aviso de las ${time}: ${these.map((m) => m.name).join(', ')}`, {
+		console.info(`[medicación] Aviso de las ${time}: ${these.length}`, {
 			personId
 		});
 	}

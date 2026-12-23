@@ -296,6 +296,11 @@
 				>
 					{sending ? 'Enviando…' : 'Pedir acceso'}
 				</button>
+				<p class="text-center text-xs text-zinc-500">
+					Se guarda para responderte. <a href="/privacidad" class="text-amber-400 hover:underline"
+						>Privacidad</a
+					>
+				</p>
 			</form>
 			<p class="mt-4 text-center text-sm text-zinc-400">
 				¿Ya tienes invitación? <a href="/login" class="text-amber-400 hover:underline"
@@ -304,4 +309,7 @@
 			</p>
 		{/if}
 	</section>
+	<footer class="border-t border-zinc-800 py-6 text-center text-sm">
+		<a href="/privacidad" class="text-zinc-400 hover:text-white">Privacidad</a>
+	</footer>
 </div>

@@ -61,6 +61,10 @@ services:
       # How each night's copy went (deploy/vps-backup.sh), for /admin: the same in /etc/vps-backup.env.
       BACKUP_REPORT_TOKEN: ${BACKUP_REPORT_TOKEN:-}
       BUNQ_SANDBOX: ${BUNQ_SANDBOX:-}
+      # Who answers for the data, and whose servers these are: shown to anyone in /privacidad.
+      LEGAL_NAME: ${LEGAL_NAME:-}
+      LEGAL_EMAIL: ${LEGAL_EMAIL:-}
+      LEGAL_HOSTING: ${LEGAL_HOSTING:-}
       # The app's emails (the landing page's «Pedir acceso»): Proton's SMTP. Without SMTP_HOST, none.
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

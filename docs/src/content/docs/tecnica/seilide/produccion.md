@@ -25,6 +25,9 @@ cada arranque, después de las migraciones (`scripts/migrate.ts`): no hay SQL a 
    S3_SECRET_ACCESS_KEY=…        # openssl rand -hex 24
    # STORAGE_QUOTA_MB=1024       # lo que puede guardar cada familia (por defecto 1 GB); la de una, en /admin → Espacio
    ADMIN_FAMILY="Casa García"
+   LEGAL_NAME="Nombre y apellidos"   # quién responde de los datos: público, en /privacidad
+   LEGAL_EMAIL=privacidad@tu-dominio.com   # dónde escribirle: público también
+   LEGAL_HOSTING="Ejemplo GmbH, en Alemania"   # de quién son los servidores y dónde
    SMTP_HOST=smtp.protonmail.ch  # los correos («Pedir acceso» de la portada); sin él, no se envían
    SMTP_USER=no-reply@seilide.app
    SMTP_PASS=…                   # el token SMTP de Proton

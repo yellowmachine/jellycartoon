@@ -277,7 +277,8 @@
 						: `Quiero guardar los datos de salud de ${p.name} en Seilide, y puedo decidirlo por esa persona`}
 					<span class="block text-xs text-zinc-500"
 						>Solo para verlos aquí en una emergencia. Van cifrados, no los leen la IA ni la voz, y
-						se pueden borrar cuando quieras.</span
+						se pueden borrar cuando quieras.
+						<a href="/privacidad" class="text-amber-400 hover:underline">Privacidad</a></span
 					>
 				</span>
 			</label>

@@ -45,6 +45,8 @@ export const init: ServerInit = () => {
  */
 const PUBLIC_PATHS = [
 	'/login',
+	// What is kept and where it goes: read before having an account.
+	'/privacidad',
 	// «Eliminar mi cuenta» (#315): by then there is no session.
 	'/cuenta/eliminada',
 	'/api/auth',

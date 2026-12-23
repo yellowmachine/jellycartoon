@@ -147,6 +147,11 @@
 				<button disabled={busy} class={primary}>
 					{ownFamily ? 'Crear mi cuenta y mi familia' : 'Crear mi cuenta'}
 				</button>
+				<p class="text-center text-xs text-zinc-500">
+					Antes, mira <a href="/privacidad" target="_blank" class="text-amber-400 hover:underline"
+						>qué se guarda y quién lo ve</a
+					>.
+				</p>
 			</form>
 			<p class="mt-4 text-center text-sm text-zinc-400">
 				¿Ya tienes cuenta con este email? <a href={loginHere} class="text-amber-400 hover:underline"

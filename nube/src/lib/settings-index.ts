@@ -362,7 +362,7 @@ export const SETTINGS_INDEX: SettingsEntry<SettingsTab, SettingsShown>[] = [
 		id: 'mis-datos',
 		tab: 'cuenta',
 		title: 'Tus datos',
-		words: 'descargar datos zip exportar copia portabilidad rgpd mis llevarme'
+		words: 'privacidad descargar datos zip exportar copia portabilidad rgpd mis llevarme'
 	},
 	{
 		id: 'contrasena',
