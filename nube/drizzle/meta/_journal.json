@@ -1219,6 +1219,13 @@
       "when": 1798048624106,
       "tag": "0173_solid_wraith",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1798050497829,
+      "tag": "0174_grey_anthem",
+      "breakpoints": true
     }
   ]
 }

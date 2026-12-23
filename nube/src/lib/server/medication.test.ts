@@ -41,7 +41,10 @@ mock.module('#lib/server/inbox.ts', () => ({
 
 const {
 	doseRuleLink,
+	consentedPeople,
+	deleteMedication,
 	dosesFor,
+	giveConsent,
 	listMedication,
 	markDose,
 	pendingDosesOf,
@@ -109,8 +112,10 @@ const pill = (personId: string, times: string[]): MedicationInput => ({
 
 describe('medication', () => {
 	test('only for a person of its own family', async () => {
-		expect(await saveMedication(ana, null, pill(people.Otro!, ['08:00']))).toBeNull();
-		expect(await saveMedication(ana, null, pill(people.Ana!, ['08:00', '22:00']))).toBeNumber();
+		expect(await saveMedication(ana, null, pill(people.Otro!, ['08:00']), true)).toBeNull();
+		expect(
+			await saveMedication(ana, null, pill(people.Ana!, ['08:00', '22:00']), true)
+		).toBeNumber();
 		expect(await listMedication(kitchen('otro'))).toEqual([]);
 	});
 
@@ -135,17 +140,32 @@ describe('medication', () => {
 
 	test("one notice for a person's doses at a time, once; none if already marked", async () => {
 		const now = localTime();
-		const id = await saveMedication(ana, null, {
-			...pill(people['Lucía']!, [now]),
-			name: 'Dalsy',
-			dose: '5 ml'
-		});
-		const other = await saveMedication(ana, null, {
-			...pill(people['Lucía']!, [now]),
-			name: 'Apiretal',
-			dose: null
-		});
-		const early = await saveMedication(ana, null, { ...pill(people.Ana!, [now]), name: 'Hierro' });
+		const id = (await saveMedication(
+			ana,
+			null,
+			{
+				...pill(people['Lucía']!, [now]),
+				name: 'Dalsy',
+				dose: '5 ml'
+			},
+			true
+		)) as number;
+		const other = (await saveMedication(
+			ana,
+			null,
+			{
+				...pill(people['Lucía']!, [now]),
+				name: 'Apiretal',
+				dose: null
+			},
+			true
+		)) as number;
+		const early = (await saveMedication(
+			ana,
+			null,
+			{ ...pill(people.Ana!, [now]), name: 'Hierro' },
+			true
+		)) as number;
 		await markDose(ana, early!, today, now, true);
 		told.length = 0;
 		await sendDueDoses(house);
@@ -167,10 +187,15 @@ describe('medication', () => {
 	});
 
 	test("a rule's notice of a dose not marked: the dose to mark, only if all it goes to are told of it", async () => {
-		const id = (await saveMedication(ana, null, {
-			...pill(people['Bebé']!, ['13:00']),
-			name: 'Vitamina D'
-		}))!;
+		const id = (await saveMedication(
+			ana,
+			null,
+			{
+				...pill(people['Bebé']!, ['13:00']),
+				name: 'Vitamina D'
+			},
+			true
+		)) as number;
 		const key = `toma:${people['Bebé']}:13:00:${today}`;
 		expect(await doseRuleLink(house, key, ['ana', 'pepe'])).toBe(
 			`/agenda/medicacion?persona=${people['Bebé']}&dia=${today}&hora=13%3A00&id=${id}`
@@ -194,24 +219,29 @@ describe('medication', () => {
 			dose: '1 pastilla',
 			doses: ['', '2 pastillas']
 		};
-		const id = (await saveMedication(ana, null, input))!;
+		const id = (await saveMedication(ana, null, input, true)) as number;
 		const doses = async () => {
 			const m = (await listMedication(ana)).find((m) => m.id === id)!;
 			return (await dosesFor(ana, [m], today)).map((d) => d.dose);
 		};
 		expect(await doses()).toEqual(['1 pastilla', '2 pastillas']);
 		await markDose(ana, id, today, '09:00', true);
-		await saveMedication(ana, id, { ...input, dose: '3 pastillas', doses: [] });
+		await saveMedication(ana, id, { ...input, dose: '3 pastillas', doses: [] }, true);
 		expect(await doses()).toEqual(['1 pastilla', '3 pastillas']);
 		await markDose(ana, id, today, '09:00', false);
 		expect(await doses()).toEqual(['3 pastillas', '3 pastillas']);
 		// Its notice says how much at that time.
 		const now = localTime();
-		await saveMedication(ana, id, {
-			...input,
-			times: [now, '21:00'],
-			doses: ['4 pastillas', '']
-		});
+		await saveMedication(
+			ana,
+			id,
+			{
+				...input,
+				times: [now, '21:00'],
+				doses: ['4 pastillas', '']
+			},
+			true
+		);
 		told.length = 0;
 		await sendDueDoses(house);
 		expect(told.map((t) => t.body)).toEqual(['Equis (4 pastillas)']);
@@ -219,7 +249,12 @@ describe('medication', () => {
 	});
 
 	test("the home page's: only what is told to each grown-up, not taken yet", async () => {
-		await saveMedication(ana, null, { ...pill(people['Bebé']!, ['23:59']), name: 'Vitamina D' });
+		await saveMedication(
+			ana,
+			null,
+			{ ...pill(people['Bebé']!, ['23:59']), name: 'Vitamina D' },
+			true
+		);
 		const of = async (userId: string) =>
 			(await pendingDosesOf(kitchen(userId), userId)).map((d) => `${d.name} ${d.time}`);
 		// Ana: her Sintrom's 08:00 and 22:00 (not her Hierro, taken), Lucía's Dalsy, the baby's.
@@ -230,5 +265,51 @@ describe('medication', () => {
 		expect((await of('ana')).some((d) => d.startsWith('Hierro'))).toBe(false);
 		// Pepe: only the baby's, who has no adults of its own.
 		expect(await of('pepe')).toEqual(['Vitamina D 23:59']);
+	});
+});
+
+describe('consent, as it is health data', () => {
+	const luis = async (name: string) => {
+		const [row] = await db.insert(familyPerson).values({ familyId: 'A', name }).returning();
+		return String(row!.id);
+	};
+
+	test('asked the first time for each person, and again once all of theirs is gone', async () => {
+		const who = await luis('Luis');
+		expect(await saveMedication(ana, null, pill(who, ['08:00']), false)).toBe('consent');
+		expect(await listMedication(ana, Number(who))).toEqual([]);
+		const first = await saveMedication(ana, null, pill(who, ['08:00']), true);
+		const second = await saveMedication(ana, null, pill(who, ['09:00']), false);
+		expect(second).toBeNumber();
+		expect(await consentedPeople(ana)).toContain(who);
+		// The first gone, the second has it still.
+		await deleteMedication(ana, first as number);
+		expect(await saveMedication(ana, second as number, pill(who, ['10:00']), false)).toBe(
+			second as number
+		);
+		// Changed to be another's: theirs to ask.
+		const other = await luis('Eva');
+		expect(await saveMedication(ana, second as number, pill(other, ['10:00']), false)).toBe(
+			'consent'
+		);
+		await deleteMedication(ana, second as number);
+		expect(await consentedPeople(ana)).not.toContain(who);
+		expect(await saveMedication(ana, null, pill(who, ['08:00']), false)).toBe('consent');
+	});
+
+	test('what was there before is kept without it, until given; never for another family', async () => {
+		const who = Number(await luis('Abuelo'));
+		const old = { familyId: 'A', personId: who, times: ['08:00'], startDay: today };
+		await db.insert(schema.medication).values([
+			{ ...old, name: 'Hierro' },
+			{ ...old, name: 'Calcio' }
+		]);
+		expect(await listMedication(ana, who)).toHaveLength(2);
+		expect(await giveConsent(kitchen('otro'), who)).toBe(false);
+		expect(await consentedPeople(ana)).not.toContain(String(who));
+		expect(await giveConsent(ana, who)).toBe(true);
+		const rows = (await db.select().from(schema.medication)).filter((m) => m.personId === who);
+		expect(rows.map((r) => r.consentBy)).toEqual(['ana', 'ana']);
+		expect(await giveConsent(ana, Number(await luis('Sin nada')))).toBe(false);
 	});
 });

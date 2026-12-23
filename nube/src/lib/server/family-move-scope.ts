@@ -669,7 +669,8 @@ async function move(
 	await write(pushSubscription, of('push_subscription'));
 	await write(medication, of('medication'), (r) => ({
 		personId,
-		userId: onlyMine(r.userId, userId)
+		userId: onlyMine(r.userId, userId),
+		consentBy: onlyMine(r.consentBy, userId)
 	}));
 	await write(medicationDose, of('medication_dose'), (r) => ({
 		takenBy: onlyMine(r.takenBy, userId)

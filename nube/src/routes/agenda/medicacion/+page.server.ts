@@ -5,8 +5,10 @@ import { parseMark, parseMedicationInput } from 'comun/medication.ts';
 import { agendaPeople, personOf } from '#lib/server/agenda/agenda.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import {
+	consentedPeople,
 	deleteMedication,
 	dosesFor,
+	giveConsent,
 	listMedication,
 	markDose,
 	saveMedication
@@ -23,8 +25,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const asked = Number(url.searchParams.get('persona'));
 	const [people, me] = await Promise.all([agendaPeople(k), personOf(k, locals.user!.id)]);
 	const person = people.some((p) => p.id === String(asked)) ? String(asked) : null;
-	const meds = await listMedication(k, person ? Number(person) : null);
-	return { today, people, me, person, meds, doses: await dosesFor(k, meds, today) };
+	const [meds, consented] = await Promise.all([
+		listMedication(k, person ? Number(person) : null),
+		consentedPeople(k)
+	]);
+	return { today, people, me, person, meds, consented, doses: await dosesFor(k, meds, today) };
 };
 
 const kitchen = (locals: App.Locals) => kitchenOf(locals.user!.id);
@@ -41,9 +46,22 @@ export const actions: Actions = {
 		}
 		const input = parseMedicationInput(body);
 		if (!input) return fail(400, { message: 'Falta para quién, qué o a qué hora' });
-		const id = await saveMedication(await kitchen(locals), Number(form.get('id')) || null, input);
+		const id = await saveMedication(
+			await kitchen(locals),
+			Number(form.get('id')) || null,
+			input,
+			form.has('consent')
+		);
+		if (id === 'consent')
+			return fail(400, { message: 'Falta marcar que quieres guardar estos datos' });
 		if (!id) return fail(404, { message: 'Ya no está' });
 		return { saved: id };
+	},
+	/** For what was kept of a person before it was asked. */
+	consent: async ({ request, locals }) => {
+		const personId = Number((await request.formData()).get('person'));
+		if (!Number.isInteger(personId) || !(await giveConsent(await kitchen(locals), personId)))
+			return fail(400, { message: 'De esa persona no hay nada guardado' });
 	},
 	delete: async ({ request, locals }) => {
 		await deleteMedication(await kitchen(locals), Number((await request.formData()).get('id')));

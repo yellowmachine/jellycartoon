@@ -164,6 +164,13 @@
 		else list.push(value);
 	}
 
+	/** Those with something kept from before their consent was asked. */
+	const unasked = $derived(
+		data.people.filter(
+			(p) => !data.consented.includes(p.id) && data.meds.some((m) => m.personId === p.id)
+		)
+	);
+
 	const href = (id: string | null) => (id ? `?persona=${id}` : '?');
 
 	const field =
@@ -185,6 +192,18 @@
 				'bg-zinc-600'}">{p.emoji ?? p.name.slice(0, 1)}</span
 		>
 	{/if}
+{/snippet}
+
+{#snippet consentText(id: string)}
+	{id === data.me
+		? 'Quiero guardar en Seilide lo que tomo'
+		: `Quiero guardar en Seilide lo que toma ${person(id)?.name ?? ''}, y está de acuerdo o puedo decidirlo por esa persona`}
+{/snippet}
+
+{#snippet consentNote()}
+	Son datos de salud: sirven para avisar de las tomas, y los ven los adultos de la familia. Si usáis
+	la IA, le pueden llegar, por ejemplo al hablar de ellos. Se borran con «Quitar», cuando quieras.
+	<a href="/privacidad" class="text-amber-400 hover:underline">Privacidad</a>
 {/snippet}
 
 <svelte:head>
@@ -245,6 +264,30 @@
 				onclick={() => (fromNotice = null)}>✕</button
 			>
 		</div>
+	{/if}
+
+	{#if unasked.length}
+		<section class="mb-6 rounded-md border border-amber-500/40 bg-amber-500/10 p-4">
+			<h2 class="mb-1 font-semibold">Falta tu permiso para guardar esto</h2>
+			<p class="mb-3 text-sm text-zinc-400">{@render consentNote()}</p>
+			<ul class="space-y-3">
+				{#each unasked as p (p.id)}
+					<li>
+						<form method="post" action="?/consent" use:enhance class="flex items-center gap-3">
+							<input type="hidden" name="person" value={p.id} />
+							<span class="min-w-0 flex-1 text-sm">{@render consentText(p.id)}</span>
+							<button
+								class="{button} shrink-0 bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400"
+								>Sí</button
+							>
+						</form>
+					</li>
+				{/each}
+			</ul>
+			<p class="mt-3 text-sm text-zinc-400">
+				Mientras tanto, los avisos siguen llegando. Si no, quítala abajo, en «Lo que toma».
+			</p>
+		</section>
 	{/if}
 
 	<h2 class="mb-2 font-semibold text-amber-400 first-letter:uppercase">
@@ -456,6 +499,23 @@
 				>
 					{#if e.id}<input type="hidden" name="id" value={e.id} />{/if}
 					<input type="hidden" name="medication" value={JSON.stringify(asInput)} />
+					{#if !data.consented.includes(e.personId)}
+						<!-- Another person's, asked anew. -->
+						{#key e.personId}
+							<label class="mb-2 flex w-full items-start gap-2 text-sm">
+								<input
+									type="checkbox"
+									name="consent"
+									required
+									class="mt-0.5 rounded border-zinc-700 bg-zinc-950 text-amber-500"
+								/>
+								<span>
+									{@render consentText(e.personId)}
+									<span class="block text-xs text-zinc-500">{@render consentNote()}</span>
+								</span>
+							</label>
+						{/key}
+					{/if}
 					<button
 						class="{button} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400"
 						disabled={saving}>{saving ? 'Guardando…' : 'Guardar'}</button

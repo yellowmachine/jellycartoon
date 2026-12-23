@@ -233,8 +233,8 @@ try {
 
 	// Medicación (#308): the grandmother's pills, one in the morning and one at night (the Vista, #525).
 	await sql`
-		insert into medication (family_id, person_id, name, dose, times, start_day, user_id)
-		values (${family}, ${people['Abuela Carmen']!}, 'Sintrom', '1 pastilla', '{09:00,21:00}', ${day(-30)}, ${userId})`;
+		insert into medication (family_id, person_id, name, dose, times, start_day, user_id, consent_by, consent_at)
+		values (${family}, ${people['Abuela Carmen']!}, 'Sintrom', '1 pastilla', '{09:00,21:00}', ${day(-30)}, ${userId}, ${userId}, now())`;
 
 	// Enchufes (#396): two that have connected before (not now: no Shelly here).
 	for (const [id, name, kind, output] of [
