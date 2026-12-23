@@ -21,6 +21,7 @@ import {
 	fridgeNote,
 	shoppingPhoto,
 	heard,
+	healthCard,
 	house,
 	houseKey,
 	musicHouse,
@@ -112,6 +113,7 @@ const TABLES: [string, PgTable][] = [
 	['push_subscription', pushSubscription],
 	['medication', medication],
 	['medication_dose', medicationDose],
+	['health_card', healthCard],
 	['wish', wish],
 	// Their calls, of a family of one: with no one else in it, their own history (#330).
 	['call', call],
@@ -284,7 +286,18 @@ export function familyJoinScope(
 				copied.push({ area: PAPERS_AREA_NAME, name: p.file });
 			}
 
-			await inTx(userId, (tx) => move(tx, { token, who, from, to, sealed }));
+			const healthCards = await inTx(userId, async (tx) => {
+				await setFamily(tx, from);
+				return tx.select().from(healthCard);
+			});
+			const cards = new Map<number, string>();
+			for (const c of healthCards) {
+				const open = await openFor(from, c.card);
+				if (open === null) throw new Stopped('No se pudo abrir una ficha de salud');
+				cards.set(c.personId, await sealFor(to, open));
+			}
+
+			await inTx(userId, (tx) => move(tx, { token, who, from, to, sealed, cards }));
 		} catch (error) {
 			for (const { area, name } of copied)
 				await storage
@@ -310,6 +323,8 @@ export function familyJoinScope(
 			from: string;
 			to: string;
 			sealed: Map<number, { name: string; notes: string | null }>;
+			/** The «Fichas de salud», sealed again, by person. */
+			cards: Map<number, string>;
 		}
 	) {
 		const userId = m.who.id;
@@ -338,8 +353,11 @@ export function familyJoinScope(
 		for (const [name, table] of TABLES) rows.set(name, (await tx.select().from(table)) as Row[]);
 		const of = (name: string) => rows.get(name) ?? [];
 
-		// Papers added since they were sealed again would be lost: said, and tried again.
-		if (of('paper').some((p) => !m.sealed.has(p.id as number)))
+		// What was added since they were sealed again would be lost: said, and tried again.
+		if (
+			of('paper').some((p) => !m.sealed.has(p.id as number)) ||
+			of('health_card').some((c) => !m.cards.has(c.personId as number))
+		)
 			throw new Stopped('Algo ha cambiado mientras tanto. Prueba otra vez');
 
 		// Its family goes, and everything in it with it (its house's way in, after: `join`).
@@ -401,6 +419,7 @@ export function familyJoinScope(
 		};
 		const change: Record<string, (row: Row) => Row> = {
 			paper: (r) => ({ ...m.sealed.get(r.id as number) }),
+			health_card: (r) => ({ card: m.cards.get(r.personId as number), shared: false }),
 			// Shared with the house they had alone, not with this one.
 			note: () => ({ shared: false }),
 			alarm: () => ({ place: 'movil', ringingSince: null }),

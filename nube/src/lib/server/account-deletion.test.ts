@@ -16,6 +16,7 @@ import {
 	medication,
 	note,
 	oauthClient,
+	healthCard,
 	paper,
 	paperPerson,
 	plannedTrip,
@@ -158,6 +159,25 @@ describe('what goes with an account (#315)', () => {
 	test('with nothing shared left, their person goes too', async () => {
 		await deleted('luis');
 		expect(await db.select().from(familyPerson).where(eq(familyPerson.id, 2))).toEqual([]);
+	});
+
+	test('their «Ficha de salud» goes, though their person stays', async () => {
+		await db.insert(healthCard).values({ familyId: 'A', personId: 2, card: 'x' });
+		await db.insert(paper).values({
+			id: 9,
+			familyId: 'A',
+			category: 'otros',
+			name: 'y',
+			file: 'z.pdf',
+			userId: 'ana'
+		});
+		await db.insert(paperPerson).values([
+			{ familyId: 'A', paperId: 9, personId: 2 },
+			{ familyId: 'A', paperId: 9, personId: 1 }
+		]);
+		await deleted('luis');
+		expect(await db.select().from(familyPerson).where(eq(familyPerson.id, 2))).toHaveLength(1);
+		expect(await db.select().from(healthCard)).toEqual([]);
 	});
 
 	test('a paper only theirs goes with its file; a shared one stays', async () => {

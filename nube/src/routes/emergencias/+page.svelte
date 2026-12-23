@@ -153,6 +153,13 @@
 
 <div class="mb-8"><HereCard auto={false} /></div>
 
+<a href="/emergencias/salud" class="mb-8 block rounded-lg bg-zinc-900 px-4 py-3 hover:bg-zinc-800">
+	<span class="block font-medium">Fichas de salud</span>
+	<span class="block text-sm text-zinc-400"
+		>Alergias, medicación y lo que preguntan, para leérselo al 112. Con conexión.</span
+	>
+</a>
+
 <section class={section}>
 	<h2 class="mb-3 font-semibold">Los nuestros</h2>
 	{#if numbers}

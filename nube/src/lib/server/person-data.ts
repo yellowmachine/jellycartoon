@@ -265,6 +265,12 @@ export const PERSON_DATA: Record<string, PersonData> = {
 		zip: { file: 'medicacion', where: [forMe()] },
 		note: 'By person_id'
 	},
+	health_card: {
+		leaving: 'moves',
+		joining: 'moves',
+		zip: { file: 'ficha-de-salud', where: [forMe()], sealed: ['card'] },
+		note: 'By person_id. Sealed again, and no longer shared: they are other people'
+	},
 	medication_dose: {
 		leaving: 'moves',
 		joining: 'moves',

@@ -1212,6 +1212,13 @@
       "when": 1798047942311,
       "tag": "0172_sudden_metal_master",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1798048624106,
+      "tag": "0173_solid_wraith",
+      "breakpoints": true
     }
   ]
 }

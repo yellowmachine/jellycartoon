@@ -195,6 +195,9 @@ describe('where a child may go', () => {
 		for (const path of ['/emergencias', '/api/emergencias', '/carretera/donde', '/sin-conexion'])
 			expect(kidMayOpen(path, 'GET')).toBe(true);
 		expect(kidMayOpen('/emergencias', 'POST')).toBe(false);
+		// Its own health card (#797), to look at.
+		expect(kidMayOpen('/emergencias/salud', 'GET')).toBe(true);
+		expect(kidMayOpen('/emergencias/salud', 'POST')).toBe(false);
 		expect(kidMayOpen('/carretera', 'GET')).toBe(false);
 	});
 	test('nothing else', () => {

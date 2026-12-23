@@ -8,6 +8,7 @@ import {
 	family,
 	familyMember,
 	familyPerson,
+	healthCard,
 	invitation,
 	kidGuardian,
 	medication,
@@ -102,6 +103,8 @@ export function accountDeletionScope(
 		const files: { area: string; name: string }[] = [];
 		if (person) {
 			await tx.delete(medication).where(eq(medication.personId, person.id));
+			// Before the person is left without an account: every grown-up would see it.
+			await tx.delete(healthCard).where(eq(healthCard.personId, person.id));
 
 			/** The rows of something for people that have only this person. */
 			const onlyTheirs = async (table: PgTable, key: PgColumn, who: PgColumn) =>
