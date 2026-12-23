@@ -71,15 +71,72 @@ export function bestName({ whole, byTitle }: Names, fullName: string) {
 	return best?.name ?? null;
 }
 
+/**
+ * GitHub asks to wait (its rate limit): until then nothing more is asked of that server, as asking
+ * on makes it longer (https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api).
+ */
+export class GitHubWait extends Error {
+	constructor(
+		readonly until: number,
+		/** GitHub's own answer; false, not even asked, as it had said so before. */
+		readonly told: boolean
+	) {
+		super(`GitHub pide esperar hasta ${new Date(until).toISOString()}`);
+	}
+}
+
+/** Without saying how long. */
+const WAIT_MS = 5 * 60_000;
+/** Whatever it says, asked again within this. */
+const MOST_WAIT_MS = 2 * 60 * 60_000;
+
+/** Until when each server asked to wait: the names' (api) and the pictures' (raw) have their own. */
+const waits = new Map<string, number>();
+
+/** Until when an answer says to wait; null if it is not about that. */
+export function waitOf(res: Response, now = Date.now()) {
+	const spent = res.headers.get('x-ratelimit-remaining') === '0';
+	const after = res.headers.get('retry-after');
+	if (res.status !== 429 && !(res.status === 403 && (spent || after))) return null;
+	const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000;
+	const said = after
+		? /^\d+$/.test(after)
+			? now + Number(after) * 1000
+			: Date.parse(after)
+		: spent && reset
+			? reset
+			: NaN;
+	const until = Number.isNaN(said) ? now + WAIT_MS : said;
+	return Math.min(Math.max(until, now + 1000), now + MOST_WAIT_MS);
+}
+
+/** How many seconds are left of the longest wait; null, none. */
+export function secondsToWait() {
+	const left = Math.max(0, ...waits.values()) - Date.now();
+	return left > 0 ? Math.ceil(left / 1000) : null;
+}
+
+async function askGitHub(url: string, headers: Record<string, string> = {}) {
+	const { host } = new URL(url);
+	const waiting = waits.get(host) ?? 0;
+	if (waiting > Date.now()) throw new GitHubWait(waiting, false);
+	const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
+	const until = waitOf(res);
+	if (until) {
+		// Several at once are all told: said (logged) once.
+		const told = (waits.get(host) ?? 0) <= Date.now();
+		waits.set(host, until);
+		throw new GitHubWait(until, told);
+	}
+	return res;
+}
+
 type Tree = { truncated: boolean; tree: { path: string; sha: string }[] };
 
 async function treeOf(system: string, sha: string): Promise<Tree> {
-	const res = await fetch(
+	const res = await askGitHub(
 		`https://api.github.com/repos/libretro-thumbnails/${repository(system)}/git/trees/${sha}`,
-		{
-			headers: { accept: 'application/vnd.github+json' },
-			signal: AbortSignal.timeout(20_000)
-		}
+		{ accept: 'application/vnd.github+json' }
 	);
 	if (!res.ok) throw new Error(`GitHub (libretro-thumbnails): ${res.status}`);
 	return res.json() as Promise<Tree>;
@@ -123,9 +180,8 @@ export async function libretroPng(
 	name: string,
 	links = 1
 ): Promise<Uint8Array<ArrayBuffer>> {
-	const res = await fetch(
-		`https://raw.githubusercontent.com/libretro-thumbnails/${repository(system)}/HEAD/${LIBRETRO_PICTURES[kind]}/${encodeURIComponent(name)}.png`,
-		{ signal: AbortSignal.timeout(20_000) }
+	const res = await askGitHub(
+		`https://raw.githubusercontent.com/libretro-thumbnails/${repository(system)}/HEAD/${LIBRETRO_PICTURES[kind]}/${encodeURIComponent(name)}.png`
 	);
 	if (!res.ok) throw new Error(`GitHub (libretro-thumbnails): ${res.status}, ${name}`);
 	const bytes = new Uint8Array(await res.arrayBuffer());

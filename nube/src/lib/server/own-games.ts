@@ -23,8 +23,9 @@ import type {
 	PlayerData
 } from 'comun/games.ts';
 import { lookUpGameInfo, type GameLookup } from 'comun/wikidata/game-lookup.ts';
+import { coversAnswer, type CoversAnswer } from 'comun/game-list.ts';
 import { SYSTEMS, type LibretroPicture } from 'comun/game-systems.ts';
-import { libretroPng, pictureName } from 'comun/libretro-pictures.ts';
+import { GitHubWait, libretroPng, pictureName, secondsToWait } from 'comun/libretro-pictures.ts';
 import { isGameKeys, type GameKeys } from 'comun/game-keys.ts';
 import { asFamily, withFamily } from './family.ts';
 import { openFor, sealFor } from './family-secret.ts';
@@ -283,7 +284,8 @@ async function libretroHas(familyId: string, row: Row, kind: 'caratula' | 'titul
 	const has = await pictureName(row.system, row.fullName, kind).then(
 		(name) => (name ? ('si' as const) : ('no' as const)),
 		(problem) => {
-			console.warn('[tus juegos] No se pudo preguntar a libretro', String(problem));
+			if (!(problem instanceof GitHubWait) || problem.told)
+				console.warn('[tus juegos] No se pudo preguntar a libretro', String(problem));
 			return null;
 		}
 	);
@@ -297,17 +299,23 @@ async function libretroHas(familyId: string, row: Row, kind: 'caratula' | 'titul
 	return has ?? row[column];
 }
 
-/**
- * The boxes of some of a console's games, by file. Null, libretro has none; not there, it could not
- * be asked.
- */
-export async function ownCovers(familyId: string, system: string, files: string[]) {
-	const covers: Record<string, string | null> = {};
-	for (const row of await presentGames(familyId, system, files)) {
+/** The boxes of some of a console's games. */
+export async function ownCovers(
+	familyId: string,
+	system: string,
+	files: string[]
+): Promise<CoversAnswer> {
+	const covers: CoversAnswer['covers'] = {};
+	const rows = await presentGames(familyId, system, files);
+	for (const row of rows) {
 		const has = await libretroHas(familyId, row, 'caratula');
 		if (has) covers[row.file] = has === 'si' ? pictureUrl(row.id, 'caratula') : null;
 	}
-	return covers;
+	return coversAnswer(
+		rows.map((r) => r.file),
+		covers,
+		secondsToWait()
+	);
 }
 
 /** A game of the family's bucket by its folder and file, as the URL has them. */
@@ -481,8 +489,10 @@ export async function libretroImage(familyId: string, id: number, kind: Libretro
 	const png = await pictureName(row.system, row.fullName, kind)
 		.then((name) => (name ? libretroPng(row.system, kind, name) : null))
 		.catch((problem) => {
-			console.warn('[tus juegos] No se pudo bajar una imagen de libretro', String(problem));
-			error(502, 'Sin imagen');
+			const waiting = problem instanceof GitHubWait;
+			if (!waiting || problem.told)
+				console.warn('[tus juegos] No se pudo bajar una imagen de libretro', String(problem));
+			error(waiting ? 503 : 502, 'Sin imagen');
 		});
 	if (!png) error(404, 'Sin imagen');
 	return new Response(png, {

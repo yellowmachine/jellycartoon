@@ -66,6 +66,29 @@ export function withQuery(url: Pick<URL, 'href'>, { letter, search }: GameQuery)
 	return to;
 }
 
+/** The boxes of the games asked for. */
+export interface CoversAnswer {
+	/** By file; null, libretro has none; not there, it could not be asked. */
+	covers: Record<string, string | null>;
+	/** GitHub asks to wait: in how many seconds to ask again for those not there; null, it does not. */
+	retryAfter: number | null;
+}
+
+/** The answer to `files`: the wait only if some box is missing for it. */
+export const coversAnswer = (
+	files: string[],
+	covers: CoversAnswer['covers'],
+	wait: number | null
+): CoversAnswer => ({
+	covers,
+	retryAfter: files.some((f) => covers[f] === undefined) ? wait : null
+});
+
+/** Whether it is one, and not the boxes alone, by file. */
+export const isCoversAnswer = (
+	answer: CoversAnswer | CoversAnswer['covers']
+): answer is CoversAnswer => typeof answer.covers === 'object' && answer.covers !== null;
+
 /** The files whose boxes are asked for, as they came in the body: no more than a page of them. */
 export function askedFiles(body: unknown): string[] {
 	const files = (body as { files?: unknown } | null)?.files;

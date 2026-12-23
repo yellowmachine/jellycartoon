@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
 	askedFiles,
+	coversAnswer,
 	gamesFor,
+	isCoversAnswer,
 	letterOf,
 	lettersOf,
 	PAGE,
@@ -71,4 +73,11 @@ test('askedFiles: only names, and a page at most', () => {
 	expect(askedFiles({ files: ['a', 1, null, 'b'] })).toEqual(['a', 'b']);
 	expect(askedFiles(null)).toEqual([]);
 	expect(askedFiles({ files: Array.from({ length: 500 }, () => 'a') })).toHaveLength(PAGE);
+});
+
+test('coversAnswer: the wait, only for boxes missing; told from the boxes alone', () => {
+	expect(coversAnswer(['a', 'b'], { a: null }, 60).retryAfter).toBe(60);
+	expect(coversAnswer(['a'], { a: null }, 60).retryAfter).toBeNull();
+	expect(isCoversAnswer(coversAnswer([], {}, null))).toBe(true);
+	expect(isCoversAnswer({ 'a.zip': null, covers: null })).toBe(false);
 });

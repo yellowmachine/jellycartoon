@@ -1,5 +1,7 @@
 import { error } from '@sveltejs/kit';
+import { coversAnswer } from 'comun/game-list.ts';
 import type { PlayerData } from 'comun/games.ts';
+import { secondsToWait } from 'comun/libretro-pictures.ts';
 import { controlsOf } from '#lib/server/game-controls.ts';
 import { shaderFor } from '#lib/server/game-shaders.ts';
 import { savesOf } from '#lib/server/game-saves.ts';
@@ -55,7 +57,12 @@ export async function consolePage(id: string) {
 export async function coversOf(id: string, files: string[]) {
 	const asked = new Set(files);
 	const games = (await gamesOf(id)).filter((g) => asked.has(g.file));
-	return systemCovers(id, games);
+	const covers = await systemCovers(id, games);
+	return coversAnswer(
+		games.map((g) => g.file),
+		covers,
+		secondsToWait()
+	);
 }
 
 /** Only what the page shows. */

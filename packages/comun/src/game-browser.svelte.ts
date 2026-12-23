@@ -1,5 +1,12 @@
 import type { ConsoleGame } from 'comun/games.ts';
-import { COVERS_AT_ONCE, gamesFor, lettersOf, PAGE, type GameQuery } from 'comun/game-list.ts';
+import {
+	COVERS_AT_ONCE,
+	gamesFor,
+	lettersOf,
+	PAGE,
+	type CoversAnswer,
+	type GameQuery
+} from 'comun/game-list.ts';
 
 /**
  * How many games were shown of each list looked at, in this browser: back from a game, as many
@@ -20,6 +27,8 @@ export class GameBrowser {
 	covers = $state<Record<string, string | null>>({});
 	/** Some boxes could not be asked for: the house or libretro did not answer. */
 	failed = $state(false);
+	/** When those that wait for GitHub (its rate limit) are asked for again; null, none does. */
+	resumesAt = $state<Date | null>(null);
 
 	/** Whether there are enough games for letters and a search. */
 	long = $derived.by(() => this.#games().length > PAGE);
@@ -65,12 +74,17 @@ export class GameBrowser {
 	#asked = new Set<string>();
 	#queue: string[] = [];
 	#asking = false;
+	/** The boxes GitHub asked to wait for, and what asks for them again. */
+	#waiting = new Set<string>();
+	#resume: ReturnType<typeof setTimeout> | undefined;
+	#last: { system: string; files: string[] } = { system: '', files: [] };
 
 	/**
 	 * The boxes of the games shown now that were not asked for yet, a few at a time: the first time,
 	 * the server asks libretro for each. Called again with others, those left are not asked for.
 	 */
 	async askCovers(system: string, files: string[]) {
+		this.#last = { system, files };
 		this.#queue = files.filter((f) => !this.#asked.has(f));
 		if (this.#asking) return;
 		this.#asking = true;
@@ -83,19 +97,43 @@ export class GameBrowser {
 				body: JSON.stringify({ files: some })
 			}).catch(() => null);
 			// Without them, their icon; the rest neither, until the page is opened again.
-			const covers = res?.ok ? await res.json().catch(() => null) : null;
-			if (!covers) {
+			const answer: CoversAnswer | null = res?.ok ? await res.json().catch(() => null) : null;
+			if (!answer) {
 				this.failed = true;
 				break;
 			}
-			if (some.some((f) => covers[f] === undefined)) this.failed = true;
-			Object.assign(this.covers, covers);
+			const missing = some.filter((f) => answer.covers[f] === undefined);
+			// The rest is still asked for: the house has some already, and does not ask GitHub.
+			if (missing.length && answer.retryAfter) this.#wait(missing, answer.retryAfter);
+			else if (missing.length) this.failed = true;
+			Object.assign(this.covers, answer.covers);
 		}
 		this.#asking = false;
 	}
 
+	#wait(files: string[], seconds: number) {
+		for (const f of files) this.#waiting.add(f);
+		// A little later than it says, for the clocks.
+		const ms = (seconds + 5) * 1000;
+		this.resumesAt = new Date(Date.now() + ms);
+		clearTimeout(this.#resume);
+		this.#resume = setTimeout(() => {
+			for (const f of this.#waiting) this.#asked.delete(f);
+			this.#waiting.clear();
+			this.resumesAt = null;
+			void this.askCovers(this.#last.system, this.#last.files);
+		}, ms);
+	}
+
+	/** Its address was known, but the picture did not come (Seilide's own games): its icon. */
+	noPicture(file: string) {
+		delete this.covers[file];
+		this.failed = true;
+	}
+
 	/** The page is left: no more boxes. */
 	stop() {
+		clearTimeout(this.#resume);
 		this.#queue = [];
 	}
 }
