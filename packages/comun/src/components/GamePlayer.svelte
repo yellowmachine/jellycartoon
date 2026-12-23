@@ -31,6 +31,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		type GameKeys,
 		type KeyButton
 	} from 'comun/game-keys.ts';
+	import { fileToRun } from 'comun/amstrad-disk.ts';
 	import { firstGamepad } from 'comun/gamepad.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 
@@ -151,6 +152,9 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		cartridgeReady?: Promise<void>;
 		saveCartridge?: () => Promise<void>;
 		setKeys?: (keys: GameKeys) => void;
+		/** An Amstrad disk's list of files (emulador.html). */
+		disk?: () => Uint8Array;
+		runFile?: (place: number) => Promise<void>;
 	};
 	const player = () => frame?.contentWindow as Player | null | undefined;
 	const emulator = () => (player()?.EJS_emulator?.started ? player()!.EJS_emulator! : null);
@@ -518,6 +522,36 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		close();
 	}
 
+	/**
+	 * An Amstrad disk with one clear file to run starts by itself (amstrad-disk.ts), also when it
+	 * restarts; «Elegir archivo» shows its list instead. Not when opening a saved game: loading it
+	 * closes the list.
+	 */
+	let asked = false;
+	let opened = false;
+	onMount(() => {
+		const list = () => {
+			const loading = Boolean(saveId) && !opened;
+			opened = true;
+			if (asked || loading) {
+				asked = false;
+				return;
+			}
+			try {
+				const place = fileToRun(player()!.disk!());
+				if (place !== null) void player()!.runFile!(place);
+			} catch {
+				// The list is there, to choose from it.
+			}
+		};
+		addEventListener('juegos:lista', list);
+		return () => removeEventListener('juegos:lista', list);
+	});
+	function chooseFile() {
+		asked = true;
+		restart();
+	}
+
 	/** Out of the game, to its page: past the menu's step and the game's. */
 	function exit() {
 		skipBack = true;
@@ -614,7 +648,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 				<h2 class="mb-2 text-5xl font-bold">{data.title}</h2>
 				<p class="mb-8 text-xl text-zinc-400">En pausa · Atrás para seguir jugando</p>
 				<div class="flex flex-col gap-3">
-					{#each [{ label: 'Continuar', run: close }, { label: 'Guardar partida', run: save }, { label: 'Cargar partida', run: showSaves }, ...(web ? [] : [{ label: `Imagen: ${shaderName(shader)}`, run: showShaders }]), ...(data.keys ? [{ label: 'Teclas del mando', run: showKeys }] : []), { label: 'Reiniciar', run: restart }, { label: 'Salir', run: exit }] as option (option.run)}
+					{#each [{ label: 'Continuar', run: close }, { label: 'Guardar partida', run: save }, { label: 'Cargar partida', run: showSaves }, ...(web ? [] : [{ label: `Imagen: ${shaderName(shader)}`, run: showShaders }]), ...(data.keys ? [{ label: 'Teclas del mando', run: showKeys }] : []), { label: 'Reiniciar', run: restart }, ...(data.core === 'crocods' ? [{ label: 'Elegir archivo', run: chooseFile }] : []), { label: 'Salir', run: exit }] as option (option.run)}
 						<button
 							class="rounded-2xl border-2 border-white/10 bg-zinc-900 px-8 py-4 text-left text-3xl font-semibold transition duration-150 focus-visible:scale-105 focus-visible:border-lime-300 focus-visible:bg-zinc-800 disabled:opacity-50"
 							disabled={busy}

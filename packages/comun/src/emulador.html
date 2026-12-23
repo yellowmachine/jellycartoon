@@ -117,6 +117,7 @@
 					await loadCartridge(emulator).catch(() => {});
 					emulator.on('saveSaveFiles', sendCartridge);
 					ready.resolve();
+					window.listUp?.();
 				};
 				const loader = document.createElement('script');
 				loader.src = window.EJS_pathtodata + 'loader.js';
@@ -288,6 +289,8 @@
 				const simulate = manager.simulateInput.bind(manager);
 				const restart = manager.restart.bind(manager);
 				let choosing = true;
+				/** Which time the list is up. */
+				let turn = 0;
 				const held = new Set();
 				manager.simulateInput = (player, button, value) => {
 					if ((button === A || button === B) && value) choosing = false;
@@ -295,7 +298,36 @@
 				};
 				manager.restart = () => {
 					choosing = true;
-					return restart();
+					const restarted = restart();
+					window.listUp();
+					return restarted;
+				};
+				/** The page around may choose for the person (GamePlayer): each time the list comes up. */
+				window.listUp = () => {
+					turn++;
+					parent.dispatchEvent(new Event('juegos:lista'));
+				};
+				/** The disk, to look for what to run in it. */
+				window.disk = () => manager.FS.readFile(`/${emulator.fileName}`);
+				/**
+				 * The file in that place of the list, as with the gamepad: down to it, and A. Not if the
+				 * person has chosen meanwhile, or has loaded a saved game; waits while in the menu.
+				 */
+				window.runFile = async (place) => {
+					const mine = turn;
+					const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+					const press = async (button) => {
+						while (emulator.paused) await wait(100);
+						if (!choosing || turn !== mine) return;
+						manager.simulateInput(0, button, 1);
+						await wait(80);
+						simulate(0, button, 0);
+						await wait(80);
+					};
+					// The list takes nothing until it is drawn.
+					await wait(400);
+					for (let i = 0; i < place; i++) await press(5);
+					await press(A);
 				};
 				const loadState = manager.loadState.bind(manager);
 				manager.loadState = (state) => {
