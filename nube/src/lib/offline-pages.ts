@@ -17,6 +17,7 @@ export const KEPT_SOURCE = 'guardada';
 export const KEPT_PAGES = [
 	{ path: OFFLINE_PAGE, from: OFFLINE_PAGE },
 	{ path: '/juegos/aqui', from: '/juegos/aqui' },
+	{ path: '/emergencias', from: '/emergencias' },
 	{ path: '/carretera', from: `/carretera?${KEPT_SOURCE}` }
 ];
 

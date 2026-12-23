@@ -121,6 +121,7 @@ const guia = [
 	'llamadas',
 	'mensajes',
 	'coche',
+	'emergencias',
 	'preguntar',
 	'energia',
 	'papeles',

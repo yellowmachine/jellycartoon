@@ -33,6 +33,8 @@ conectar la IA, invitar a la familia y dar cuenta a los peques.
   voz.
 - **[Llamar a la familia](/guia/llamadas/):** llamadas por internet entre los mayores, también con
   los abuelos.
+- **[Emergencias](/guia/emergencias/):** el 112, los teléfonos importantes de la familia y los
+  públicos, también sin conexión.
 - **[Viajes](/guia/viajes/):** preparar un viaje con sus tramos y el tiempo que hará, tus sitios y
   rutas, y los viajes hechos.
 - **[¿Dónde está el coche?](/guia/coche/):** dónde se aparcó cada coche y cómo llegar andando.

@@ -219,12 +219,23 @@ const KID_APIS = [
 	'/api/llamadas'
 ];
 
-/** Oración (#339): to pray with its lists, not to change them (nor to spend the AI's credit). */
-const KID_LISTEN = ['/oracion', '/api/oracion'];
+/**
+ * Only to look: Oración (#339), to pray with its lists, not to change them (nor to spend the AI's
+ * credit); Emergencias (#794), all the family's numbers, and the address where it is.
+ */
+const KID_LOOK = [
+	'/oracion',
+	'/api/oracion',
+	'/emergencias',
+	'/api/emergencias',
+	'/carretera/donde',
+	// With no network, the way to it.
+	'/sin-conexion'
+];
 
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 export const kidMayOpen = (path: string, method: string) =>
 	(KID_PAGES.includes(path) && (path !== '/agenda' || method === 'GET')) ||
-	(method === 'GET' && KID_LISTEN.some((prefix) => under(path, prefix))) ||
+	(method === 'GET' && KID_LOOK.some((prefix) => under(path, prefix))) ||
 	[...KID_SECTIONS, ...KID_APIS].some((prefix) => under(path, prefix));

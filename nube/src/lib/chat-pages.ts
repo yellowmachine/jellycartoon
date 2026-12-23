@@ -14,6 +14,7 @@ export const PAGES = {
 	agenda: 'La agenda de una semana o de un mes',
 	notas: 'Las notas de esta persona, buscadas por palabras',
 	viajes: 'Viajes: los planeados y los hechos',
+	emergencias: 'Emergencias: el 112, los teléfonos importantes de la familia y los públicos',
 	deseos: 'La lista de deseos de la familia, de una tienda si se dice',
 	simulacion:
 		'Energía → Simulación: las facturas de luz del último año con su tarifa y con hasta dos ofertas (A y B), aparatos y consumo pasados al valle; Seilide calcula y te devuelve las cifras'
@@ -194,6 +195,8 @@ export function openPage(
 		}
 		case 'viajes':
 			return { href: '/viajes', label: 'Viajes' };
+		case 'emergencias':
+			return { href: '/emergencias', label: 'Emergencias' };
 		case 'deseos': {
 			const shop = words(args.shop);
 			return {

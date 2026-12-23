@@ -5,11 +5,10 @@ the coordinates from the GPS, without network too, and the address near them if 
 the site's size; in the road mode, `big` and with the position its map already has.
 -->
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { coordsText, whereAmI, type AssistedCar } from '#lib/cars.ts';
+	import HereCard from '#lib/components/HereCard.svelte';
+	import type { AssistedCar } from '#lib/cars.ts';
 	import { numberText, telHref } from '#lib/sim-number.ts';
 	import type { LngLat } from 'comun/road.ts';
-	import { metresBetween } from 'comun/road-guide.ts';
 
 	let {
 		cars,
@@ -23,41 +22,7 @@ the site's size; in the road mode, `big` and with the position its map already h
 		big?: boolean;
 	} = $props();
 
-	let asked = $state<{ at: LngLat; accuracy: number } | null>(null);
-	let problem = $state<string | null>(null);
-	let locating = $state(false);
-	/** The address near `of`; not shown once away from there. */
-	let near = $state<{ of: LngLat; label: string } | null>(null);
-	const NEAR_METRES = 200;
-
-	const here = $derived(at ?? asked?.at ?? null);
-	const coords = $derived(here && coordsText(here));
 	const today = new Date().toLocaleDateString('sv');
-
-	async function locate() {
-		locating = true;
-		problem = null;
-		try {
-			const { lon, lat, accuracy } = await whereAmI();
-			asked = { at: [lon, lat], accuracy };
-			await address();
-		} catch (err) {
-			problem = (err as Error).message;
-		} finally {
-			locating = false;
-		}
-	}
-
-	/** Once per opening or «Actualizar», not with each position: the family's quota. */
-	async function address() {
-		if (!here) return;
-		const of = here;
-		const res = await fetch(`/carretera/donde?lon=${of[0]}&lat=${of[1]}`).catch(() => null);
-		const label = res?.ok ? ((await res.json()) as { label: string | null }).label : null;
-		near = label ? { of, label } : null;
-	}
-
-	onMount(() => void (at ? address() : locate()));
 
 	const day = (d: string) =>
 		new Date(`${d}T12:00`).toLocaleDateString('es', {
@@ -107,30 +72,5 @@ the site's size; in the road mode, `big` and with the position its map already h
 		</div>
 	{/each}
 
-	<div class={big ? 'rounded-2xl bg-zinc-900 p-4' : 'rounded-md bg-zinc-900 p-3'}>
-		<p class={['text-zinc-400', big ? 'text-lg' : 'text-sm']}>Estás en</p>
-		{#if coords}
-			{#if near && here && metresBetween(near.of, here) < NEAR_METRES}
-				<p class={big ? 'text-2xl font-semibold' : 'text-lg font-medium'}>
-					Cerca de {near.label}
-				</p>
-			{/if}
-			<p class={['tabular-nums select-all', big ? 'text-2xl' : 'text-lg']}>{coords}</p>
-			{#if !at && asked}
-				<p class={['text-zinc-400', big ? 'text-base' : 'text-sm']}>
-					Con un margen de {asked.accuracy} m
-				</p>
-			{/if}
-		{:else if locating}
-			<p class={big ? 'text-xl' : ''}>Buscando dónde estás…</p>
-		{/if}
-		{#if problem}
-			<p class={['text-red-400', big ? 'text-lg' : 'text-sm']}>{problem}</p>
-		{/if}
-		<button
-			class={['mt-2 text-amber-400 disabled:opacity-50', big ? 'py-2 text-lg' : 'text-sm']}
-			disabled={locating}
-			onclick={() => void (at ? address() : locate())}>Actualizar</button
-		>
-	</div>
+	<HereCard {at} {big} />
 </div>

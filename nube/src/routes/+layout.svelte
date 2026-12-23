@@ -271,6 +271,10 @@
 		})();
 		// The pages that open with no network (offline-pages.ts), for this version.
 		void import('#lib/offline-pages.ts').then((p) => p.keepOfflinePages(version)).catch(() => {});
+		// Emergencias' numbers, there with no network even if it was never opened (#794).
+		const userId = data.user.id;
+		if (data.family)
+			void import('#lib/emergency-kept.ts').then((e) => e.freshNumbers(userId)).catch(() => {});
 	});
 
 	/**

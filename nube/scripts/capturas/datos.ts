@@ -542,6 +542,15 @@ try {
 		returning id`;
 	await sql`insert into car_driver (family_id, user_id, car_id) values (${family}, ${userId}, ${car!.id})`;
 
+	// Emergencias: the family's numbers, invented (000 000 is nobody's).
+	for (const [name, phone, note] of [
+		['Centro de salud', '910 000 000', 'De 8 a 21 h'],
+		['Seguro del hogar', '900 000 001', null],
+		['Abuela Carmen', '600 000 000', null]
+	])
+		await sql`insert into emergency_contact (family_id, name, phone, note)
+			values (${family}, ${name}, ${phone}, ${note})`;
+
 	// Notas: Ana's, two said (one to the voice, one recorded on the page) and one written for the
 	// whole house, with their tags.
 	for (const [text, source, shared, tags, hoursAgo] of [

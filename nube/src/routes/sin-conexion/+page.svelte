@@ -36,41 +36,48 @@
 <h1 class="mb-1 text-2xl font-bold">Sin conexión</h1>
 <p class="mb-6 text-zinc-400">Ahora no llega la conexión con Seilide.</p>
 
-{#if games || road}
-	<p class="mb-3">Lo que este dispositivo lleva sí funciona:</p>
-	<div class="flex flex-col gap-3">
-		{#if road}
-			<!-- Loaded whole: its kept page is the service worker's, not the server's data. -->
-			<a
-				href="/carretera"
-				data-sveltekit-reload
-				class="flex items-center gap-3 rounded-lg bg-zinc-800 p-4 hover:bg-zinc-700"
-			>
-				<SectionIcon name="viajes" class="h-8 w-8 text-lime-300" />
-				<span>
-					<span class="block font-semibold">Carretera</span>
-					<span class="text-sm text-zinc-400">Con {road}</span>
+<p class="mb-3">Lo que este dispositivo lleva sí funciona:</p>
+<div class="flex flex-col gap-3">
+	<a
+		href="/emergencias"
+		data-sveltekit-reload
+		class="flex items-center gap-3 rounded-lg bg-zinc-800 p-4 hover:bg-zinc-700"
+	>
+		<SectionIcon name="emergencias" class="h-8 w-8 text-red-400" />
+		<span>
+			<span class="block font-semibold">Emergencias</span>
+			<span class="text-sm text-zinc-400">El 112 y los teléfonos importantes</span>
+		</span>
+	</a>
+	{#if road}
+		<!-- Loaded whole: its kept page is the service worker's, not the server's data. -->
+		<a
+			href="/carretera"
+			data-sveltekit-reload
+			class="flex items-center gap-3 rounded-lg bg-zinc-800 p-4 hover:bg-zinc-700"
+		>
+			<SectionIcon name="viajes" class="h-8 w-8 text-lime-300" />
+			<span>
+				<span class="block font-semibold">Carretera</span>
+				<span class="text-sm text-zinc-400">Con {road}</span>
+			</span>
+		</a>
+	{/if}
+	{#if games}
+		<a
+			href="/juegos/aqui"
+			class="flex items-center gap-3 rounded-lg bg-zinc-800 p-4 hover:bg-zinc-700"
+		>
+			<SectionIcon name="juegos" class="h-8 w-8 text-lime-300" />
+			<span>
+				<span class="block font-semibold">Juegos</span>
+				<span class="text-sm text-zinc-400">
+					{games === 1 ? '1 juego' : `${games} juegos`} en este dispositivo
 				</span>
-			</a>
-		{/if}
-		{#if games}
-			<a
-				href="/juegos/aqui"
-				class="flex items-center gap-3 rounded-lg bg-zinc-800 p-4 hover:bg-zinc-700"
-			>
-				<SectionIcon name="juegos" class="h-8 w-8 text-lime-300" />
-				<span>
-					<span class="block font-semibold">Juegos</span>
-					<span class="text-sm text-zinc-400">
-						{games === 1 ? '1 juego' : `${games} juegos`} en este dispositivo
-					</span>
-				</span>
-			</a>
-		{/if}
-	</div>
-{:else}
-	<p class="text-zinc-400">Este dispositivo no lleva nada para usar sin conexión.</p>
-{/if}
+			</span>
+		</a>
+	{/if}
+</div>
 
 <button
 	type="button"

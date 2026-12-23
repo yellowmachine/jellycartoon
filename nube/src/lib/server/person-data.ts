@@ -382,6 +382,12 @@ export const PERSON_DATA: Record<string, PersonData> = {
 		zip: { file: 'coche-conductor', where: [mine()] },
 		note: 'Follows its car; deleted if it stays'
 	},
+	emergency_contact: {
+		leaving: 'stays',
+		joining: 'moves',
+		zip: false,
+		note: 'The house’s numbers in Emergencias, of no one in particular'
+	},
 	planned_trip: {
 		leaving: 'onlyTheirsOrCopy',
 		joining: 'moves',

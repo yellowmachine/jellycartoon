@@ -35,6 +35,7 @@ Drawn rather than emoji, which depend on the fonts of the PC in the living room.
 		| 'gestion'
 		| 'buzon'
 		| 'deseos'
+		| 'emergencias'
 		// A section's tabs (nav.ts, TAB_ICONS): in the tab and in a shortcut to it.
 		| 'alarmas'
 		| 'medicacion'
@@ -226,6 +227,11 @@ Drawn rather than emoji, which depend on the fonts of the PC in the living room.
 		<path d="M12 8v13" />
 		<path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
 		<path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5" />
+	{:else if name === 'emergencias'}
+		<!-- A warning triangle (Lucide's triangle-alert). -->
+		<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+		<path d="M12 9v4" />
+		<path d="M12 17h.01" />
 	{:else if name === 'buzon'}
 		<!-- A tray (Lucide's inbox): the notices, not Mensajes' chat. -->
 		<path d="M22 12h-6l-2 3h-4l-2-3H2" />
