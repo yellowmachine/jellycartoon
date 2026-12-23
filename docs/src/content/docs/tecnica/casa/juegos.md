@@ -41,6 +41,14 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   juegos con el mismo título y distinta editora son distintos. Cambiar de disco jugando no se puede.
 - En los juegos de Amstrad y Spectrum funcionan a la vez el mando, con las teclas de cada juego, y
   un teclado, cuyas teclas van tal cual al ordenador emulado.
+- En Amstrad, cuando el disco tiene varios archivos, CrocoDS enseña una lista que solo atiende al
+  mando. En el navegador, las flechas e Intro hacen de su cruceta y su A hasta que se elige uno (y
+  otra vez al reiniciar). En la Vista TV no: allí, OK abre el menú del juego.
+- Con varios mandos, el jugador 1 es el primero que el navegador reconoce como mando normal (el
+  mapeo «standard» de la Gamepad API), aunque antes haya un joystick de vuelo o un teclado que se
+  anuncia como mando. Se cambia en el menú de mandos del emulador.
+- En una pantalla táctil, los botones se esconden con un mando conectado, o al usar un teclado
+  hasta que se toca la pantalla.
 - Las imágenes vienen de las miniaturas de
   [libretro](https://docs.libretro.com/guides/roms-playlists-thumbnails/) (las de RetroArch), sin
   cuenta: la carátula al salir el juego en la lista de su consola, y la pantalla de título y una captura al abrir el juego.

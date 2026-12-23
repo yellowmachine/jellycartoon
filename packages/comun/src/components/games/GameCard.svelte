@@ -67,6 +67,12 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 		Con mando o con teclado, sin elegir: funcionan los dos a la vez. Qué tecla es cada botón del
 		mando se cambia jugando, en Menú → Teclas del mando.
 	</p>
+	{#if SYSTEMS[system]?.keyboard === 'amstrad'}
+		<p class="mt-2 text-sm text-zinc-300">
+			Si sale una lista de archivos, elige con las flechas e Intro, o con la cruceta y A del mando.
+			Suele ser el que ya está marcado, o el que acaba en BAS.
+		</p>
+	{/if}
 {/if}
 {#if game.played.seconds >= 60 && game.played.last}
 	<p class="mt-3 text-sm text-zinc-300">
