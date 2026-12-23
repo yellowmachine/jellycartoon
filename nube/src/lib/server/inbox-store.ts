@@ -32,6 +32,8 @@ export type InboxKind =
 	| 'energia'
 	// Someone's location, or their trip as it goes (#550).
 	| 'ubicacion'
+	// A car's insurance or its ITV about to run out (#798).
+	| 'coche'
 	// A week's or a month's Resumen, over (#624, phase 4).
 	| 'resumen';
 

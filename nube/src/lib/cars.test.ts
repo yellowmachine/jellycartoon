@@ -71,7 +71,8 @@ describe('the insurance (#794)', () => {
 		insurer: null,
 		assistancePhone: null,
 		policyNumber: null,
-		insuredUntil: null
+		insuredUntil: null,
+		itvUntil: null
 	};
 
 	test('all optional, and trimmed', () => {
@@ -91,6 +92,7 @@ describe('the insurance (#794)', () => {
 	test('not a number, or not a day: said', () => {
 		expect(parseInsurance(form({ assistancePhone: 'la grúa' }))).toHaveProperty('problem');
 		expect(parseInsurance(form({ insuredUntil: 'marzo' }))).toHaveProperty('problem');
+		expect(parseInsurance(form({ itvUntil: '2027-02-30' }))).toHaveProperty('problem');
 	});
 
 	test('only those with someone to call, theirs first', () => {

@@ -145,6 +145,7 @@ import { messages } from '#lib/server/messages.ts';
 import { callButtons } from '#lib/server/call-buttons.ts';
 import { familyLinks } from '#lib/server/family-links.ts';
 import { deleteCar, listCars, myCarId, saveCar, setMyCar } from '#lib/server/trips/cars.ts';
+import { renewInsurance, setItv } from '#lib/server/trips/car-dues.ts';
 import { MAX_CAR_NAME, parseInsurance } from '#lib/cars.ts';
 import { setSummaryChoice, summaryChoice } from '#lib/server/summary.ts';
 import {
@@ -807,6 +808,17 @@ export const actions: Actions = {
 		const id = Number((await request.formData()).get('id'));
 		if (!Number.isInteger(id)) return fail(400, { carProblem: 'Coche no válido' });
 		await deleteCar(await kitchenOf(locals.user!.id), id);
+	},
+	/** Its next date (#798): the insurance's, a year after `until`; the ITV's, as written. */
+	renewCar: async ({ request, locals }) => {
+		const form = await request.formData();
+		const id = Number(form.get('id'));
+		const until = String(form.get('until') ?? '');
+		if (!Number.isInteger(id)) return fail(400, { carProblem: 'Coche no válido' });
+		if (!isDay(until)) return fail(400, { carProblem: 'Fecha no válida' });
+		const k = await kitchenOf(locals.user!.id);
+		if (form.get('kind') === 'itv') await setItv(k, id, until);
+		else await renewInsurance(k, id, until);
 	},
 	/** «El tuyo»: the car their trips go in, and the one on their home page. */
 	myCar: async ({ request, locals }) => {

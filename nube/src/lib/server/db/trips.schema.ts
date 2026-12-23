@@ -21,6 +21,7 @@ import {
 import type { LngLat } from 'comun/road.ts';
 import type { RouteStop } from 'comun/saved-places.ts';
 import { user } from './auth.schema.ts';
+import type { DueKind, DueTold } from '#lib/due.ts';
 import { family, familyRows, onlyTheirs } from './family.schema.ts';
 import { calendarEvent, familyPerson } from './agenda.schema.ts';
 
@@ -96,7 +97,11 @@ export const car = pgTable(
 		insurer: text('insurer'),
 		assistancePhone: text('assistance_phone'),
 		policyNumber: text('policy_number'),
-		insuredUntil: date('insured_until')
+		insuredUntil: date('insured_until'),
+		/** The ITV's last day (#798). */
+		itvUntil: date('itv_until'),
+		/** What was told last of each date, not to tell it twice (car-dues.ts). */
+		dueTold: jsonb('due_told').$type<Partial<Record<DueKind, DueTold>>>().notNull().default({})
 	},
 	(t) => [familyRows('car_own', t.familyId)]
 ).enableRLS();
