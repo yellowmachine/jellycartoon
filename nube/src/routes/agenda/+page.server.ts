@@ -14,6 +14,7 @@ import {
 	updateEvent
 } from '#lib/server/agenda/agenda.ts';
 import { answerExpense, waitingExpenses, withdrawExpenses } from '#lib/server/expense-proposals.ts';
+import { duesBetween } from '#lib/server/trips/car-dues.ts';
 import { ruleEvent } from '#lib/server/rule-events.ts';
 import { forgetDone } from '#lib/server/rules.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
@@ -39,11 +40,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	// A child (#303): its own, only to look at (hooks.server.ts lets it write nothing here).
 	const kid = await isKidAccount(locals.user!.id);
 	const kidPerson = kid ? Number(await personOf(k, locals.user!.id)) || -1 : null;
-	const [{ events, occurrences }, people, token, expenses] = await Promise.all([
+	const [{ events, occurrences }, people, token, expenses, dues] = await Promise.all([
 		agendaBetween(k, from, to, kidPerson),
 		agendaPeople(k),
 		kid ? null : icsToken(k),
-		kid ? [] : waitingExpenses(k, locals.user!.id)
+		kid ? [] : waitingExpenses(k, locals.user!.id),
+		kid ? [] : duesBetween(k, from, to)
 	]);
 	// Its papers (#399), only for the grown-ups, who can open Papeles: a child, not even their names.
 	const withPapers = !kid && papersReady();
@@ -65,6 +67,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 					events.map((e) => e.id)
 				)
 			: {},
+		/** The cars' insurance and ITV that run out these days (#798), from their dates. */
+		dues,
 		readonly: kid,
 		kid,
 		ics: token ? `${ORIGIN}/api/calendario/${token}.ics` : null

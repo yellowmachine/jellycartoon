@@ -129,7 +129,8 @@ describe('cars', () => {
 			insurer: 'Seguros Sol',
 			assistancePhone: '900 123 456',
 			policyNumber: 'P-1',
-			insuredUntil: '2027-03-14'
+			insuredUntil: '2027-03-14',
+			itvUntil: '2027-05-02'
 		};
 		await saveCar(alberto, rojo.id, 'El rojo', insurance);
 		await saveCar(ana, rojo.id, 'El rojo');

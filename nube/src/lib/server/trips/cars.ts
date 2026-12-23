@@ -28,7 +28,8 @@ export async function listCars(k: Kitchen): Promise<CarView[]> {
 					insurer: car.insurer,
 					assistancePhone: car.assistancePhone,
 					policyNumber: car.policyNumber,
-					insuredUntil: car.insuredUntil
+					insuredUntil: car.insuredUntil,
+					itvUntil: car.itvUntil
 				}
 			})
 			.from(car)

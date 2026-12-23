@@ -32,6 +32,8 @@ export type CarInsurance = {
 	policyNumber: string | null;
 	/** Its last day, `2027-03-14`. */
 	insuredUntil: string | null;
+	/** The ITV's last day (#798). */
+	itvUntil: string | null;
 };
 
 export type CarView = {
@@ -59,12 +61,15 @@ export function parseInsurance(form: FormData): CarInsurance | { problem: string
 		return { problem: 'Ese teléfono de asistencia no parece un número' };
 	const insuredUntil = text('insuredUntil');
 	if (insuredUntil && !isDay(insuredUntil)) return { problem: 'Fecha del seguro no válida' };
+	const itvUntil = text('itvUntil');
+	if (itvUntil && !isDay(itvUntil)) return { problem: 'Fecha de la ITV no válida' };
 	return {
 		plate: text('plate', MAX_PLATE)?.toUpperCase() ?? null,
 		insurer: text('insurer'),
 		assistancePhone,
 		policyNumber: text('policyNumber'),
-		insuredUntil
+		insuredUntil,
+		itvUntil
 	};
 }
 

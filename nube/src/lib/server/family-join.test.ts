@@ -22,6 +22,7 @@ import {
 	memory,
 	note,
 	oauthClient,
+	healthCard,
 	paper,
 	paperPerson,
 	podcast,
@@ -259,6 +260,14 @@ describe('joining (#315)', () => {
 		});
 		expect((await db.select().from(alarmPerson))[0]).toMatchObject({ alarmId: 1, personId: 2 });
 		expect((await db.select().from(alarm))[0].place).toBe('movil');
+	});
+
+	test('their «Ficha de salud», sealed again and not shared with the new family', async () => {
+		await db.insert(healthCard).values({ familyId: 'L', personId: 2, card: 'L:x', shared: true });
+		await joins.join('t', luis);
+		expect(await db.select().from(healthCard)).toMatchObject([
+			{ familyId: 'A', personId: 2, card: 'A:x', shared: false }
+		]);
 	});
 
 	test('a paper is sealed again with the new family’s key, its file too', async () => {

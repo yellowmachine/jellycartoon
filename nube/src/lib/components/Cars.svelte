@@ -5,6 +5,7 @@
 	import Assistance from '#lib/components/Assistance.svelte';
 	import PlacesMap from '#lib/components/PlacesMap.svelte';
 	import { agoText, isMoving, MAX_CAR_NOTE, walkTo, whereAmI, type CarView } from '#lib/cars.ts';
+	import { carDues, dueLine, DUE_LINK, isNear } from '#lib/due.ts';
 	import { field, primary, section } from '#lib/styles.ts';
 	import type { LngLat } from 'comun/road.ts';
 
@@ -30,6 +31,7 @@
 	const marks = $derived(
 		sorted.flatMap((c) => (c.place ? [{ at: c.place.at, label: c.name }] : []))
 	);
+	const today = new Date().toLocaleDateString('sv');
 	/** The car whose «Asistencia» is open. */
 	let assisting = $state<number | null>(null);
 	let focus = $state<LngLat | null>(null);
@@ -102,6 +104,12 @@
 				{:else}
 					<p class="text-sm text-zinc-400">Aún no se sabe dónde está.</p>
 				{/if}
+				{#each carDues([c]).filter((d) => isNear(d, today)) as d (d.kind)}
+					<p class="mt-1 text-sm text-amber-300">
+						{dueLine(d, today)}.
+						<a href={DUE_LINK} class="underline">Poner la siguiente</a>
+					</p>
+				{/each}
 				{#if c.insurance.assistancePhone}
 					<button
 						class="mt-1 text-sm text-amber-400 hover:underline"

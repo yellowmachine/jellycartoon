@@ -7,7 +7,8 @@ const insurance = {
 	insurer: null,
 	assistancePhone: null,
 	policyNumber: null,
-	insuredUntil: null
+	insuredUntil: null,
+	itvUntil: null
 };
 
 const parked = (lon: number, trip = false, when = new Date(0)): CarView => ({

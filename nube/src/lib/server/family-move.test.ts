@@ -16,6 +16,7 @@ import {
 	familyMember,
 	familyPerson,
 	fridgeNote,
+	healthCard,
 	heard,
 	inbox,
 	kidGuardian,
@@ -397,6 +398,23 @@ describe('what goes (#315)', () => {
 			place: 'movil',
 			ringingSince: null
 		});
+	});
+
+	test('their «Ficha de salud» goes, sealed again and no longer shared; the rest stay', async () => {
+		await db.insert(healthCard).values([
+			{ familyId: 'A', personId: 2, card: 'A:alergias', shared: true, consentBy: 'luis' },
+			{ familyId: 'A', personId: 1, card: 'A:de ana', shared: true },
+			{ familyId: 'A', personId: 3, card: 'A:del peque' }
+		]);
+		const { familyId } = await leftOk('ana', 'luis');
+		const cards = await db.select().from(healthCard);
+		expect(cards).toHaveLength(3);
+		expect(cards.find((c) => c.familyId === familyId)).toMatchObject({
+			card: `${familyId}:alergias`,
+			shared: false,
+			consentBy: 'luis'
+		});
+		expect(cards.filter((c) => c.familyId === 'A').map((c) => c.personId)).toEqual([1, 3]);
 	});
 
 	test('a paper is sealed again with the new family’s key, its file too', async () => {

@@ -89,6 +89,20 @@ export const variables = defineEnvVars({
 		description: 'Who the emails come from, e.g. `Seilide <no-reply@seilide.app>`.',
 		schema: (value) => value || 'Seilide <no-reply@seilide.app>'
 	},
+	LEGAL_NAME: {
+		description:
+			'Who answers for this Seilide and its data, for /privacidad (GDPR, art. 13): a name. Public.',
+		schema: (value) => value?.trim() || undefined
+	},
+	LEGAL_EMAIL: {
+		description: 'Where to write to them about their data, for /privacidad. Public.',
+		schema: (value) => value?.trim() || undefined
+	},
+	LEGAL_HOSTING: {
+		description:
+			'Whose servers it is on and in which country, for /privacidad, e.g. `Ejemplo GmbH, en Alemania`. Public.',
+		schema: (value) => value?.trim() || undefined
+	},
 	TURN_HOST: {
 		description:
 			"The calls' coturn (#330, compose.prod.yaml), by its name: `turn.seilide.app`. It passes the sound when the two devices cannot reach each other (a tablet on mobile data). Without it, calls only connect when the two see each other (the same network).",

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import {
 	familyMember,
 	familyPerson,
@@ -122,23 +122,80 @@ async function isPerson(tx: AnyDb, id: number) {
 	return Boolean(row);
 }
 
-/** New (no `id`) or changed. Its id; null if its person or itself is not of the family. */
-export function saveMedication(k: Kitchen, id: number | null, input: MedicationInput) {
+/**
+ * Whose medication there is consent to keep. It is on what is kept, so with the last of a person's
+ * deleted it is gone, and asked again. Without it, the doses are told all the same: nobody should miss
+ * one for it.
+ */
+export function consentedPeople(k: Kitchen) {
 	return k.run(async (tx) => {
-		if (!(await isPerson(tx, Number(input.personId)))) return null;
+		const rows = await tx
+			.selectDistinct({ id: medication.personId })
+			.from(medication)
+			.where(isNotNull(medication.consentAt));
+		return rows.map((r) => String(r.id));
+	});
+}
+
+/** For what is already kept of this person. False if there is nothing of theirs. */
+export function giveConsent(k: Kitchen, personId: number) {
+	return k.run(async (tx) => {
+		await stamp(tx, k, personId);
+		return Boolean(await consentOf(tx, personId));
+	});
+}
+
+const stamp = (tx: AnyDb, k: Kitchen, personId: number) =>
+	tx
+		.update(medication)
+		.set({ consentBy: k.userId, consentAt: new Date() })
+		.where(and(eq(medication.personId, personId), isNull(medication.consentAt)));
+
+async function consentOf(tx: AnyDb, personId: number) {
+	const [row] = await tx
+		.select({ consentBy: medication.consentBy, consentAt: medication.consentAt })
+		.from(medication)
+		.where(and(eq(medication.personId, personId), isNotNull(medication.consentAt)))
+		.limit(1);
+	return row ?? null;
+}
+
+/**
+ * New (no `id`) or changed. Its id; null if its person or itself is not of the family; `consent`,
+ * not saved: that person's is not given yet, neither before nor now (`consent`).
+ */
+export function saveMedication(
+	k: Kitchen,
+	id: number | null,
+	input: MedicationInput,
+	consent: boolean
+): Promise<number | null | 'consent'> {
+	return k.run(async (tx) => {
+		const personId = Number(input.personId);
+		if (!(await isPerson(tx, personId))) return null;
+		const given =
+			(await consentOf(tx, personId)) ??
+			(consent ? { consentBy: k.userId, consentAt: new Date() } : null);
+		if (!given) return 'consent';
+		const set = { ...values(input), ...given };
+		let saved: number | null;
 		if (id) {
 			const rows = await tx
 				.update(medication)
-				.set(values(input))
+				.set(set)
 				.where(eq(medication.id, id))
 				.returning({ id: medication.id });
-			return rows[0]?.id ?? null;
+			saved = rows[0]?.id ?? null;
+		} else {
+			const [row] = await tx
+				.insert(medication)
+				.values({ ...set, familyId: k.familyId, userId: k.userId })
+				.returning({ id: medication.id });
+			saved = row!.id;
 		}
-		const [row] = await tx
-			.insert(medication)
-			.values({ ...values(input), familyId: k.familyId, userId: k.userId })
-			.returning({ id: medication.id });
-		return row!.id;
+		// The person's others, from before it was asked.
+		if (consent && saved) await stamp(tx, k, personId);
+		return saved;
 	});
 }
 
@@ -280,7 +337,7 @@ export async function sendDueDoses(k: Kitchen) {
 				}
 			]
 		});
-		console.info(`[medicación] Aviso de las ${time}: ${these.map((m) => m.name).join(', ')}`, {
+		console.info(`[medicación] Aviso de las ${time}: ${these.length}`, {
 			personId
 		});
 	}

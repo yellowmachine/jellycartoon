@@ -231,6 +231,8 @@ const KID_LOOK = [
 	'/emergencias',
 	'/api/emergencias',
 	'/carretera/donde',
+	// What is kept of them too.
+	'/privacidad',
 	// With no network, the way to it.
 	'/sin-conexion'
 ];

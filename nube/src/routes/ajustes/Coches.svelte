@@ -4,6 +4,7 @@
 	import { enhance } from '$app/forms';
 	import Guardado from 'comun/components/Guardado.svelte';
 	import { MAX_CAR_NAME, MAX_INSURANCE_TEXT } from '#lib/cars.ts';
+	import { addMonths, carDues, dueDay, dueLine, isNear } from '#lib/due.ts';
 	import { numberText } from '#lib/sim-number.ts';
 	import { field, primary, secondary, section, select } from '#lib/styles.ts';
 	import type { ActionData, PageData } from './$types';
@@ -13,6 +14,8 @@
 	 * portada, y con el teléfono del seguro, «Asistencia» (#794). Cada uno elige el suyo: sus viajes van en él.
 	 */
 	let { data, form, tab }: { data: PageData; form: ActionData; tab: string } = $props();
+
+	const today = new Date().toLocaleDateString('sv');
 
 	/** The one being changed. */
 	let editing = $state<number | null>(null);
@@ -36,7 +39,9 @@
 	<p class="mb-4 text-sm text-zinc-400">
 		Para saber dónde está cada uno, en Viajes y en la portada: donde acabó su último viaje, o donde
 		alguien diga «Aquí y ahora» al aparcarlo. Cada uno elige el suyo, y sus viajes van en él. Con el
-		teléfono del seguro, <strong>Asistencia</strong> sale en Viajes y en el modo carretera.
+		teléfono del seguro, <strong>Asistencia</strong> sale en Viajes y en el modo carretera. Con las fechas
+		del seguro y de la ITV, salen en la Agenda y se avisa a los adultos antes de que venzan: 45 y 7 días
+		antes el seguro, 30 y 7 la ITV.
 	</p>
 
 	{#if data.cars.length}
@@ -110,6 +115,15 @@
 										class="{field} mt-1"
 									/>
 								</label>
+								<label class="text-sm">
+									La ITV vence el
+									<input
+										name="itvUntil"
+										type="date"
+										value={c.insurance.itvUntil ?? ''}
+										class="{field} mt-1"
+									/>
+								</label>
 							</div>
 							<div class="flex gap-2">
 								<button class={primary}>Guardar</button>
@@ -141,6 +155,30 @@
 								class="text-sm text-zinc-500 hover:text-red-400"
 							/>
 						</div>
+						{#each carDues([c]).filter((d) => isNear(d, today)) as d (d.kind)}
+							<form
+								method="post"
+								action="?seccion={tab}&/renewCar"
+								use:enhance
+								class="mt-2 flex flex-wrap items-center gap-2 text-sm"
+							>
+								<span class="text-amber-300">{dueLine(d, today)}.</span>
+								<input type="hidden" name="id" value={c.id} />
+								<input type="hidden" name="kind" value={d.kind} />
+								{#if d.kind === 'insurance'}
+									<input type="hidden" name="until" value={d.until} />
+									<button class={secondary}
+										>Renovado hasta el {dueDay(addMonths(d.until, 12))}</button
+									>
+								{:else}
+									<label class="flex items-center gap-2">
+										Pasada, hasta el
+										<input name="until" type="date" required min={today} class={select} />
+									</label>
+									<button class={secondary}>Guardar</button>
+								{/if}
+							</form>
+						{/each}
 					{/if}
 				</li>
 			{/each}

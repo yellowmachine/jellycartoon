@@ -6,6 +6,7 @@ import { db } from '#lib/server/db/index.ts';
 import { houseKitchen, wholeFamilyKitchen } from '#lib/server/fridge.ts';
 import { newDay, sendDue } from '#lib/server/agenda/agenda.ts';
 import { ringDue } from '#lib/server/alarms/alarms.ts';
+import { sendCarDues } from '#lib/server/trips/car-dues.ts';
 import { sendDueDoses } from '#lib/server/medication.ts';
 import { companionTick } from '#lib/server/companion.ts';
 import { forgetOver } from '#lib/server/memory.ts';
@@ -101,6 +102,8 @@ export function startScheduler() {
 					await eachFamily('Caducidad de la clave de IA', warnKeyExpiring);
 					// Butane or pellet about to run out with the cold to come (#513).
 					await eachFamily('Butano y pellet', fuelAlerts);
+					// A car's insurance or its ITV about to run out (#798); each one told once.
+					await eachFamily('Vencimientos de los coches', (id) => sendCarDues(houseKitchen(id)));
 				}
 				// «Ya está el resumen…» (#624), once a day; after a restart, not twice (its tag).
 				if (localTime() >= SUMMARY_NOTICE_AT && summaryNoticed !== localDay()) {

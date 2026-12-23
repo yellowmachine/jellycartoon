@@ -24,6 +24,7 @@
 	import { goto } from '$app/navigation';
 	import AgendaTabs from '#lib/components/AgendaTabs.svelte';
 	import GastoPropuesto from '#lib/components/GastoPropuesto.svelte';
+	import { DUE_LINK, dueTitle } from '#lib/due.ts';
 	import EventPapers from '#lib/components/EventPapers.svelte';
 
 	let { data }: PageProps = $props();
@@ -283,6 +284,7 @@
 
 {#snippet dayList(day: string)}
 	{@const list = dayEvents(data.occurrences, day)}
+	{@const dues = data.dues.filter((d) => d.until === day)}
 	<li class="py-2">
 		<div class="mb-1 flex items-center gap-2">
 			<h3
@@ -301,10 +303,13 @@
 				>
 			{/if}
 		</div>
+		{#each dues as d (`${d.kind}-${d.carId}`)}
+			<a href={DUE_LINK} class="block rounded-md px-2 py-1.5 hover:bg-zinc-800">🚗 {dueTitle(d)}</a>
+		{/each}
 		{#each list as o (`${o.eventId}-${o.day}`)}
 			{@render occurrence(o, day)}
 		{:else}
-			<p class="px-2 text-sm text-zinc-600">Nada.</p>
+			{#if !dues.length}<p class="px-2 text-sm text-zinc-600">Nada.</p>{/if}
 		{/each}
 	</li>
 {/snippet}
@@ -634,6 +639,11 @@
 						class={['text-xs', day === data.today ? 'font-bold text-amber-400' : 'text-zinc-400']}
 						>{Number(day.slice(8))}</span
 					>
+					{#each data.dues.filter((d) => d.until === day) as d (`${d.kind}-${d.carId}`)}
+						<span class="truncate rounded bg-amber-500 px-1 text-[11px] leading-4 text-black"
+							>🚗 {dueTitle(d)}</span
+						>
+					{/each}
 					{#each list.slice(0, 3) as o (`${o.eventId}-${o.day}`)}
 						{@const p = person(o.people[0] ?? '')}
 						<span

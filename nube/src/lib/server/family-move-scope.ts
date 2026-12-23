@@ -14,6 +14,7 @@ import {
 	family,
 	familyMember,
 	familyPerson,
+	healthCard,
 	heard,
 	inbox,
 	kidGuardian,
@@ -83,6 +84,7 @@ export const MOVED_IN_ORDER = [
 	'push_subscription',
 	'medication',
 	'medication_dose',
+	'health_card',
 	'podcast_subscription',
 	'podcast_progress',
 	'wish'
@@ -187,6 +189,12 @@ async function pick(tx: AnyDb, userId: string): Promise<Picked> {
 			? []
 			: ((await tx.select().from(medication).where(eq(medication.personId, personId))) as Row[]);
 	moved.set('medication', medications);
+	moved.set(
+		'health_card',
+		personId === null
+			? []
+			: ((await tx.select().from(healthCard).where(eq(healthCard.personId, personId))) as Row[])
+	);
 	moved.set(
 		'wish',
 		personId === null
@@ -411,8 +419,24 @@ export function familyMoveScope(
 					originals.push({ area: PAPERS_AREA_NAME, name: p.file });
 			}
 
+			const [card] = picked.moved.get('health_card') ?? [];
+			let sealedCard: string | null = null;
+			if (card) {
+				const open = await openFor(oldFamilyId, card.card as string);
+				if (open === null) throw new Error('No se pudo abrir la ficha de salud');
+				sealedCard = await sealFor(newFamilyId, open);
+			}
+
 			const done = await inTx(userId, (tx) =>
-				move(tx, { by, userId, oldFamilyId, newFamilyId, name: account.name, sealedPapers })
+				move(tx, {
+					by,
+					userId,
+					oldFamilyId,
+					newFamilyId,
+					name: account.name,
+					sealedPapers,
+					sealedCard
+				})
 			);
 			if ('problem' in done) throw new Stopped(done.problem);
 
@@ -473,6 +497,8 @@ async function move(
 		newFamilyId: string;
 		name: string;
 		sealedPapers: Map<number, SealedPaper>;
+		/** Their «Ficha de salud», sealed again. */
+		sealedCard: string | null;
 	}
 ) {
 	const { userId, oldFamilyId, newFamilyId } = m;
@@ -492,6 +518,9 @@ async function move(
 		return { problem: 'No se puede desvincular a quien administra' } as const;
 
 	const picked = await pick(tx, userId);
+	// Filled in since it was sealed again: said, and tried again, better than losing it.
+	if (picked.moved.get('health_card')?.length && !m.sealedCard)
+		return { problem: 'Algo ha cambiado mientras tanto. Prueba otra vez' } as const;
 	const [old] = await tx.select({ name: family.name }).from(family);
 	const { orphanKids, admins } = await orphansOf(tx, userId);
 	const of = (table: Moved) => picked.moved.get(table) ?? [];
@@ -533,6 +562,11 @@ async function move(
 		medication,
 		medication.id,
 		of('medication').map((r) => r.id as number)
+	);
+	await gone(
+		healthCard,
+		healthCard.personId,
+		of('health_card').map((r) => r.personId as number)
 	);
 	await gone(
 		wish,
@@ -635,10 +669,17 @@ async function move(
 	await write(pushSubscription, of('push_subscription'));
 	await write(medication, of('medication'), (r) => ({
 		personId,
-		userId: onlyMine(r.userId, userId)
+		userId: onlyMine(r.userId, userId),
+		consentBy: onlyMine(r.consentBy, userId)
 	}));
 	await write(medicationDose, of('medication_dose'), (r) => ({
 		takenBy: onlyMine(r.takenBy, userId)
+	}));
+	// Shared with the family they leave, not with who comes to the new one.
+	await write(healthCard, of('health_card'), () => ({
+		personId,
+		card: m.sealedCard,
+		shared: false
 	}));
 	// Who was to give it stays behind: in the new family no one is yet.
 	await write(wish, of('wish'), (r) => ({

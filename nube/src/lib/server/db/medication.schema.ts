@@ -51,6 +51,12 @@ export const medication = pgTable(
 		/** Its last day (an antibiotic's seven); null, no end. */
 		endDay: date('end_day'),
 		userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+		/**
+		 * Who agreed to keep what this person takes, and when: health data (GDPR, art. 9.2.a). The same
+		 * on all of the person's; null, not asked yet (it was here before it was asked).
+		 */
+		consentBy: text('consent_by').references(() => user.id, { onDelete: 'set null' }),
+		consentAt: timestamp('consent_at'),
 		createdAt: timestamp('created_at').notNull().defaultNow()
 	},
 	(t) => [

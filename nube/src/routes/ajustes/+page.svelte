@@ -940,6 +940,11 @@
 			<a href="/ajustes/mis-datos" download data-sveltekit-reload class={secondary}
 				>Descargar mis datos</a
 			>
+			<p class="mt-4 text-sm">
+				<a href="/privacidad" class="text-amber-400 hover:underline"
+					>Qué se guarda, quién lo ve y a dónde sale</a
+				>
+			</p>
 		</section>
 
 		<section class={section} id="contrasena">

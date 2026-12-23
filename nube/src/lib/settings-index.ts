@@ -214,7 +214,7 @@ export const SETTINGS_INDEX: SettingsEntry<SettingsTab, SettingsShown>[] = [
 		tab: 'familia',
 		title: 'Coches',
 		words:
-			'coche coches dónde está aparcado aparcar parking mi coche el tuyo furgo seguro asistencia grúa matrícula póliza'
+			'coche coches dónde está aparcado aparcar parking mi coche el tuyo furgo seguro asistencia grúa matrícula póliza itv vence vencimiento renovar'
 	},
 	{
 		id: 'avisos-paginas',
@@ -362,7 +362,7 @@ export const SETTINGS_INDEX: SettingsEntry<SettingsTab, SettingsShown>[] = [
 		id: 'mis-datos',
 		tab: 'cuenta',
 		title: 'Tus datos',
-		words: 'descargar datos zip exportar copia portabilidad rgpd mis llevarme'
+		words: 'privacidad descargar datos zip exportar copia portabilidad rgpd mis llevarme'
 	},
 	{
 		id: 'contrasena',

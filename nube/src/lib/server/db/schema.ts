@@ -39,3 +39,4 @@ export * from './wishes.schema.ts';
 export * from './owntracks.schema.ts';
 export * from './weight.schema.ts';
 export * from './emergency.schema.ts';
+export * from './health.schema.ts';
