@@ -31,6 +31,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		type GameKeys,
 		type KeyButton
 	} from 'comun/game-keys.ts';
+	import { firstGamepad } from 'comun/gamepad.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 
 	let { data, nav, saveId = 0, web = false }: GamePlayerProps = $props();
@@ -540,11 +541,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 	 */
 	$effect(() => {
 		if (!menu) return;
-		const buttons = () =>
-			navigator
-				.getGamepads()
-				.find((p) => p?.connected)
-				?.buttons.map((b) => b.pressed) ?? [];
+		const buttons = () => firstGamepad()?.buttons.map((b) => b.pressed) ?? [];
 		let pressed = buttons();
 		let frameId = requestAnimationFrame(function poll() {
 			const now = buttons();

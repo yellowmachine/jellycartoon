@@ -88,21 +88,12 @@
 				const bios = params.get('bios') ?? '';
 				if (bios.startsWith('/api/juegos/'))
 					window.EJS_externalFiles = { [`/${decodeURIComponent(bios.split('/').pop())}`]: bios };
-				// EmulatorJS gives a player only to a gamepad it sees arrive: one the browser showed it
-				// from the start (pressed just before, as when coming from a saved game) had none, and
-				// did nothing in the game. To the first free player, as it does with the others.
 				const ready = Promise.withResolvers();
 				/** Once the game has started with the person's cartridge (/jugar waits for it). */
 				window.cartridgeReady = ready.promise;
 				window.EJS_onGameStart = async () => {
 					const emulator = window.EJS_emulator;
-					for (const pad of emulator.gamepad.gamepads) {
-						const name = `${pad.id}_${pad.index}`;
-						const free = emulator.gamepadSelection.indexOf('');
-						if (!emulator.gamepadSelection.includes(name) && free >= 0)
-							emulator.gamepadSelection[free] = name;
-					}
-					emulator.updateGamepadLabels();
+					givePlayers(emulator);
 					// The person's buttons (/juegos/mando), over EmulatorJS' own and what its menu kept.
 					// The gamepad's buttons given here do nothing else.
 					const given = new Set(Object.values(controls));
@@ -114,7 +105,12 @@
 					const shader = params.get('shader');
 					if (shader) emulator.changeSettingOption?.('shader', shader);
 					if (web) showTouchButtons(emulator);
-					if (keys) pressKeys(emulator);
+					if (keys) {
+						// Over what its menu kept in this browser: turned off there, no key reaches the game.
+						emulator.changeSettingOption('keyboardInput', 'enabled');
+						pressKeys(emulator);
+					}
+					if (web && window.EJS_core === 'crocods') chooseWithKeys(emulator);
 					await loadCartridge(emulator).catch(() => {});
 					emulator.on('saveSaveFiles', sendCartridge);
 					ready.resolve();
@@ -124,15 +120,78 @@
 				document.body.append(loader);
 			}
 			/**
-			 * On a touch screen, the on-screen buttons only without a gamepad: they would cover the game.
+			 * The gamepads to play with: those the browser knows the buttons of (the «standard» mapping),
+			 * if there are any. A flight stick or a keyboard that says it is a gamepad may come first, and
+			 * its buttons are any others.
+			 */
+			function gamepads() {
+				const all = navigator.getGamepads().filter((p) => p?.connected);
+				const standard = all.filter((p) => p.mapping === 'standard');
+				return standard.length ? standard : all;
+			}
+
+			/**
+			 * Each gamepad's player: the standard ones first, then the rest. EmulatorJS gives them in the
+			 * order the browser has them, and only to one it sees arrive: one there from the start
+			 * (pressed just before, as when coming from a saved game) had none. Once the person chooses
+			 * in its menu, theirs stay, and a new one gets the first free player.
+			 */
+			function givePlayers(emulator) {
+				let chosen = false;
+				for (const select of emulator.gamepadLabels ?? [])
+					select.addEventListener('change', () => (chosen = true));
+				const give = () => {
+					const isStandard = (p) => navigator.getGamepads()[p.index]?.mapping === 'standard';
+					const known = emulator.gamepad.gamepads.filter(Boolean);
+					const names = [...known.filter(isStandard), ...known.filter((p) => !isStandard(p))].map(
+						(p) => `${p.id}_${p.index}`
+					);
+					const players = emulator.gamepadSelection;
+					if (!chosen) players.fill('');
+					for (const name of names) {
+						const free = players.indexOf('');
+						if (!players.includes(name) && free >= 0) players[free] = name;
+					}
+					emulator.updateGamepadLabels();
+				};
+				give();
+				// In place of its own, which gives the first free player.
+				emulator.gamepad.on('connected', give);
+			}
+
+			/**
+			 * On a touch screen, the on-screen buttons only without a gamepad, and not while playing with a
+			 * keyboard (from a key until the screen is touched): they would cover the game.
 			 * Its own setting, the one its menu changes (EmulatorJS has it only with a touch screen).
 			 */
 			function showTouchButtons(emulator) {
 				if (!emulator.hasTouchScreen && !emulator.touch) return;
+				let typing = false;
 				const update = () => {
 					const pad = navigator.getGamepads().some((p) => p?.connected);
-					emulator.changeSettingOption('virtual-gamepad', pad ? 'disabled' : 'enabled');
+					emulator.changeSettingOption('virtual-gamepad', pad || typing ? 'disabled' : 'enabled');
 				};
+				const typed = (now) => {
+					if (typing === now) return;
+					typing = now;
+					update();
+				};
+				// A keyboard's own keys: not the gamepad's (pressKeys), nor a tablet's volume.
+				const typable = /^(Key|Digit|Arrow|Numpad|Space|Enter|Shift|Control|Tab|Escape|Backspace)/;
+				addEventListener(
+					'keydown',
+					(e) => {
+						if (!fromPad.has(e) && typable.test(e.code)) typed(true);
+					},
+					true
+				);
+				addEventListener(
+					'pointerdown',
+					(e) => {
+						if (e.pointerType === 'touch') typed(false);
+					},
+					true
+				);
 				update();
 				addEventListener('gamepadconnected', update);
 				addEventListener('gamepaddisconnected', update);
@@ -195,7 +254,7 @@
 					return false;
 				};
 				requestAnimationFrame(function poll() {
-					const pads = emulator.paused ? [] : navigator.getGamepads().filter((p) => p?.connected);
+					const pads = emulator.paused ? [] : gamepads();
 					const now = new Set();
 					for (const [button, code] of Object.entries(keys))
 						if (pads.some((p) => p.buttons[KEY_PADS[button]]?.pressed || stick(p, button)))
@@ -206,6 +265,49 @@
 					for (const code of now) held.add(code);
 					requestAnimationFrame(poll);
 				});
+			}
+
+			/**
+			 * CrocoDS' list of a disk's files, with the keyboard too: it only hears the joypad, and with
+			 * the keyboard given to the core EmulatorJS makes no key a button. The arrows and Enter are
+			 * its cross and A until one is chosen, with whatever it is; again when the game restarts,
+			 * as the list comes back. The core does not tell whether there is a list: a disk that runs
+			 * by itself gets them as its joystick too, until the first Enter.
+			 */
+			function chooseWithKeys(emulator) {
+				const A = 8;
+				const BUTTONS = { ArrowUp: 4, ArrowDown: 5, Enter: A, NumpadEnter: A };
+				const manager = emulator.gameManager;
+				const simulate = manager.simulateInput.bind(manager);
+				const restart = manager.restart.bind(manager);
+				let choosing = true;
+				const held = new Set();
+				manager.simulateInput = (player, button, value) => {
+					if (button === A && value) choosing = false;
+					return simulate(player, button, value);
+				};
+				manager.restart = () => {
+					choosing = true;
+					return restart();
+				};
+				addEventListener(
+					'keydown',
+					(e) => {
+						const button = BUTTONS[e.code];
+						if (!choosing || button === undefined || e.repeat) return;
+						if (fromPad.has(e) || emulator.paused) return;
+						held.add(e.code);
+						manager.simulateInput(0, button, 1);
+					},
+					true
+				);
+				addEventListener(
+					'keyup',
+					(e) => {
+						if (!fromPad.has(e) && held.delete(e.code)) simulate(0, BUTTONS[e.code], 0);
+					},
+					true
+				);
 			}
 
 			/**
@@ -414,7 +516,7 @@
 			// who plays without the remote at hand.
 			let both = false;
 			requestAnimationFrame(function poll() {
-				const pad = navigator.getGamepads().find((p) => p?.connected);
+				const [pad] = gamepads();
 				const now = Boolean(pad?.buttons[8]?.pressed && pad.buttons[9]?.pressed);
 				if (now && !both) openMenu();
 				both = now;

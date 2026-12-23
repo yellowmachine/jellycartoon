@@ -1,3 +1,5 @@
+import { firstGamepad } from 'comun/gamepad.ts';
+
 /**
  * The gamepad as the remote in the TV view (#176): its cross or left stick move between what can
  * be chosen, A is OK, B is Back, Start is Home and Select the microphone. Chromium's spatial
@@ -104,7 +106,7 @@ export function watchGamepad(press: (what: Press) => void) {
 			frame = requestAnimationFrame(poll);
 			return;
 		}
-		const pad = navigator.getGamepads().find((p) => p?.connected);
+		const pad = firstGamepad();
 		const down = new Set<Press>();
 		if (pad) {
 			for (const [i, what] of BUTTONS) if (pad.buttons[i]?.pressed) down.add(what);
