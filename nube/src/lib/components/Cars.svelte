@@ -2,6 +2,7 @@
 	import GuideLink from '#lib/components/GuideLink.svelte';
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
+	import Assistance from '#lib/components/Assistance.svelte';
 	import PlacesMap from '#lib/components/PlacesMap.svelte';
 	import { agoText, isMoving, MAX_CAR_NOTE, walkTo, whereAmI, type CarView } from '#lib/cars.ts';
 	import { field, primary, section } from '#lib/styles.ts';
@@ -29,6 +30,8 @@
 	const marks = $derived(
 		sorted.flatMap((c) => (c.place ? [{ at: c.place.at, label: c.name }] : []))
 	);
+	/** The car whose «Asistencia» is open. */
+	let assisting = $state<number | null>(null);
 	let focus = $state<LngLat | null>(null);
 
 	let now = $state(new Date());
@@ -98,6 +101,16 @@
 					</p>
 				{:else}
 					<p class="text-sm text-zinc-400">Aún no se sabe dónde está.</p>
+				{/if}
+				{#if c.insurance.assistancePhone}
+					<button
+						class="mt-1 text-sm text-amber-400 hover:underline"
+						aria-expanded={assisting === c.id}
+						onclick={() => (assisting = assisting === c.id ? null : c.id)}>Asistencia</button
+					>
+					{#if assisting === c.id}
+						<div class="mt-2"><Assistance cars={[c]} /></div>
+					{/if}
 				{/if}
 
 				<form method="post" action="?/park" use:enhance class="mt-2 flex flex-wrap gap-2">

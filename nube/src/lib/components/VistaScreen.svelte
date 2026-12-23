@@ -6,6 +6,7 @@
 	import ConIa from '#lib/components/ConIa.svelte';
 	import { music } from 'comun/music-player.svelte.ts';
 	import AlarmBanner from 'comun/components/AlarmBanner.svelte';
+	import EarthquakeBanner from '#lib/components/EarthquakeBanner.svelte';
 	import WeatherWarningBanner from '#lib/components/WeatherWarningBanner.svelte';
 	import MusicBar from 'comun/components/MusicBar.svelte';
 	import TimerBar from '#lib/components/TimerBar.svelte';
@@ -109,6 +110,7 @@
 	>
 		<div class="flex flex-col gap-2 px-4 has-[>*]:pt-3">
 			<WeatherWarningBanner />
+			<EarthquakeBanner />
 			<AlarmBanner upcoming />
 			<TimerBar />
 			<HouseTimers />

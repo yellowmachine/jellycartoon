@@ -167,6 +167,15 @@ const SECTIONS: {
 		prayer: true,
 		about:
 			'Para pegar oraciones y letanías, darles voz con la IA y rezarlas en listas. Los peques solo las escuchan. Apagada, tampoco se abre.'
+	},
+	// The 112, the family's numbers and a few public ones (#794), with no network too.
+	{
+		path: '/emergencias',
+		label: 'Emergencias',
+		icon: 'emergencias',
+		where: 'nube',
+		about:
+			'El 112, los teléfonos importantes de la familia y los públicos, también sin conexión. Los ven también los peques.'
 	}
 ];
 
@@ -277,7 +286,8 @@ const KID_SECTIONS = [
 	'/agenda',
 	'/nevera',
 	'/llamadas',
-	'/oracion'
+	'/oracion',
+	'/emergencias'
 ];
 
 /**

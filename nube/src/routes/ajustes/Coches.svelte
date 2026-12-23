@@ -3,23 +3,31 @@
 	import ConfirmForm from 'comun/components/ConfirmForm.svelte';
 	import { enhance } from '$app/forms';
 	import Guardado from 'comun/components/Guardado.svelte';
-	import { MAX_CAR_NAME } from '#lib/cars.ts';
+	import { MAX_CAR_NAME, MAX_INSURANCE_TEXT } from '#lib/cars.ts';
+	import { numberText } from '#lib/sim-number.ts';
 	import { field, primary, secondary, section, select } from '#lib/styles.ts';
 	import type { ActionData, PageData } from './$types';
 
 	/**
 	 * Los coches de la familia (#317): con alguno, «¿Dónde está el coche?» en Viajes y en la
-	 * portada. Cada uno elige el suyo: sus viajes van en él.
+	 * portada, y con el teléfono del seguro, «Asistencia» (#794). Cada uno elige el suyo: sus viajes van en él.
 	 */
 	let { data, form, tab }: { data: PageData; form: ActionData; tab: string } = $props();
 
-	/** The one being renamed. */
+	/** The one being changed. */
 	let editing = $state<number | null>(null);
 	const keep =
 		() =>
-		async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => {
-			editing = null;
-			await update();
+		async ({
+			result,
+			update
+		}: {
+			result: { type: string };
+			update: (o?: { reset?: boolean }) => Promise<void>;
+		}) => {
+			// What was written stays there if something is wrong with it.
+			if (result.type === 'success') editing = null;
+			await update({ reset: result.type === 'success' });
 		};
 </script>
 
@@ -27,7 +35,8 @@
 	<h2 class="mb-1 font-semibold">Coches</h2>
 	<p class="mb-4 text-sm text-zinc-400">
 		Para saber dónde está cada uno, en Viajes y en la portada: donde acabó su último viaje, o donde
-		alguien diga «Aquí y ahora» al aparcarlo. Cada uno elige el suyo, y sus viajes van en él.
+		alguien diga «Aquí y ahora» al aparcarlo. Cada uno elige el suyo, y sus viajes van en él. Con el
+		teléfono del seguro, <strong>Asistencia</strong> sale en Viajes y en el modo carretera.
 	</p>
 
 	{#if data.cars.length}
@@ -40,24 +49,85 @@
 							method="post"
 							action="?seccion={tab}&/saveCar"
 							use:enhance={keep}
-							class="flex gap-2"
+							class="flex flex-col gap-3"
 						>
 							<input type="hidden" name="id" value={c.id} />
-							<input
-								name="name"
-								value={c.name}
-								required
-								maxlength={MAX_CAR_NAME}
-								class="{field} min-w-0 flex-1"
-							/>
-							<button class={primary}>Guardar</button>
-							<button type="button" class={secondary} onclick={() => (editing = null)}
-								>Cancelar</button
-							>
+							<label class="text-sm">
+								Nombre
+								<input
+									name="name"
+									value={c.name}
+									required
+									maxlength={MAX_CAR_NAME}
+									class="{field} mt-1"
+								/>
+							</label>
+							<div class="grid gap-3 sm:grid-cols-2">
+								<label class="text-sm">
+									Teléfono de asistencia
+									<input
+										name="assistancePhone"
+										type="tel"
+										value={c.insurance.assistancePhone ?? ''}
+										maxlength={MAX_INSURANCE_TEXT}
+										class="{field} mt-1"
+									/>
+								</label>
+								<label class="text-sm">
+									Compañía de seguros
+									<input
+										name="insurer"
+										value={c.insurance.insurer ?? ''}
+										maxlength={MAX_INSURANCE_TEXT}
+										class="{field} mt-1"
+									/>
+								</label>
+								<label class="text-sm">
+									Matrícula
+									<input
+										name="plate"
+										value={c.insurance.plate ?? ''}
+										maxlength="15"
+										autocapitalize="characters"
+										class="{field} mt-1"
+									/>
+								</label>
+								<label class="text-sm">
+									Nº de póliza
+									<input
+										name="policyNumber"
+										value={c.insurance.policyNumber ?? ''}
+										maxlength={MAX_INSURANCE_TEXT}
+										class="{field} mt-1"
+									/>
+								</label>
+								<label class="text-sm">
+									El seguro vence el
+									<input
+										name="insuredUntil"
+										type="date"
+										value={c.insurance.insuredUntil ?? ''}
+										class="{field} mt-1"
+									/>
+								</label>
+							</div>
+							<div class="flex gap-2">
+								<button class={primary}>Guardar</button>
+								<button type="button" class={secondary} onclick={() => (editing = null)}
+									>Cancelar</button
+								>
+							</div>
 						</form>
 					{:else}
 						<div class="flex items-center gap-3">
-							<span class="min-w-0 flex-1 truncate">🚗 {c.name}</span>
+							<span class="min-w-0 flex-1">
+								<span class="block truncate">🚗 {c.name}</span>
+								<span class="block truncate text-sm text-zinc-400">
+									{c.insurance.assistancePhone
+										? `Asistencia: ${numberText(c.insurance.assistancePhone)}`
+										: 'Sin teléfono de asistencia'}
+								</span>
+							</span>
 							<button
 								class="text-sm text-zinc-400 hover:text-white"
 								onclick={() => (editing = c.id)}>Cambiar</button
@@ -66,7 +136,7 @@
 								action="?seccion={tab}&/deleteCar"
 								fields={{ id: c.id }}
 								label="Quitar"
-								question="¿Quitar este coche? Se pierden dónde está aparcado y su relación con los viajes."
+								question="¿Quitar este coche? Se pierden dónde está aparcado, los datos de su seguro y su relación con los viajes."
 								yes="Sí, quitar"
 								class="text-sm text-zinc-500 hover:text-red-400"
 							/>

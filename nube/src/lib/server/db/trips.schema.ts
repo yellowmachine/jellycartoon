@@ -90,7 +90,13 @@ export const car = pgTable(
 		parkedAt: timestamp('parked_at'),
 		/** Who said it; gone, the place stays. */
 		parkedBy: text('parked_by').references(() => user.id, { onDelete: 'set null' }),
-		note: text('note')
+		note: text('note'),
+		/** «Asistencia» (#794): whom to call from the road, and what they ask for. All optional. */
+		plate: text('plate'),
+		insurer: text('insurer'),
+		assistancePhone: text('assistance_phone'),
+		policyNumber: text('policy_number'),
+		insuredUntil: date('insured_until')
 	},
 	(t) => [familyRows('car_own', t.familyId)]
 ).enableRLS();

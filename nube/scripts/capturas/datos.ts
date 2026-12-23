@@ -535,10 +535,21 @@ try {
 
 	// Coches: the family's, Ana's, parked an hour ago near home with a note.
 	const [car] = await sql`
-		insert into car (family_id, name, lon, lat, accuracy, parked_at, parked_by, note)
+		insert into car (family_id, name, lon, lat, accuracy, parked_at, parked_by, note,
+			plate, insurer, assistance_phone, policy_number, insured_until)
 		values (${family}, 'El Seat', -3.7012, 40.4189, 8, now() - interval '1 hour', ${userId},
-			'Planta -2, plaza 47') returning id`;
+			'Planta -2, plaza 47', '1234 BCD', 'Seguros Sol', '900 000 000', 'P-000123', '2027-09-30')
+		returning id`;
 	await sql`insert into car_driver (family_id, user_id, car_id) values (${family}, ${userId}, ${car!.id})`;
+
+	// Emergencias: the family's numbers, invented (000 000 is nobody's).
+	for (const [name, phone, note] of [
+		['Centro de salud', '910 000 000', 'De 8 a 21 h'],
+		['Seguro del hogar', '900 000 001', null],
+		['Abuela Carmen', '600 000 000', null]
+	])
+		await sql`insert into emergency_contact (family_id, name, phone, note)
+			values (${family}, ${name}, ${phone}, ${note})`;
 
 	// Notas: Ana's, two said (one to the voice, one recorded on the page) and one written for the
 	// whole house, with their tags.

@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { agoText, isMoving, latestPlace, walkTo, type CarPlace } from './cars.ts';
+import {
+	agoText,
+	coordsText,
+	isMoving,
+	latestPlace,
+	parseInsurance,
+	walkTo,
+	withAssistance,
+	type CarPlace,
+	type CarView
+} from './cars.ts';
 
 const place = (when: string, trip: boolean): CarPlace => ({
 	at: [-3.7, 40.4],
@@ -48,4 +58,53 @@ test('walkTo: latitude first, on foot', () => {
 	expect(walkTo([-3.7, 40.4])).toBe(
 		'https://www.google.com/maps/dir/?api=1&destination=40.4,-3.7&travelmode=walking'
 	);
+});
+
+describe('the insurance (#794)', () => {
+	const form = (fields: Record<string, string>) => {
+		const f = new FormData();
+		for (const [k, v] of Object.entries(fields)) f.set(k, v);
+		return f;
+	};
+	const empty = {
+		plate: null,
+		insurer: null,
+		assistancePhone: null,
+		policyNumber: null,
+		insuredUntil: null
+	};
+
+	test('all optional, and trimmed', () => {
+		expect(parseInsurance(form({ assistancePhone: ' ', plate: '' }))).toEqual(empty);
+		expect(
+			parseInsurance(
+				form({ plate: ' 1234  bcd ', assistancePhone: '900 123 456', insuredUntil: '2027-03-14' })
+			)
+		).toEqual({
+			...empty,
+			plate: '1234 BCD',
+			assistancePhone: '900 123 456',
+			insuredUntil: '2027-03-14'
+		});
+	});
+
+	test('not a number, or not a day: said', () => {
+		expect(parseInsurance(form({ assistancePhone: 'la grúa' }))).toHaveProperty('problem');
+		expect(parseInsurance(form({ insuredUntil: 'marzo' }))).toHaveProperty('problem');
+	});
+
+	test('only those with someone to call, theirs first', () => {
+		const car = (id: number, assistancePhone: string | null): CarView => ({
+			id,
+			name: `Coche ${id}`,
+			place: null,
+			insurance: { ...empty, assistancePhone }
+		});
+		const cars = [car(1, '900111111'), car(2, null), car(3, '900333333')];
+		expect(withAssistance(cars, 3).map((c) => c.id)).toEqual([3, 1]);
+	});
+
+	test('the coordinates, latitude first', () => {
+		expect(coordsText([-3.7038, 40.4168])).toBe('40.41680, -3.70380');
+	});
 });

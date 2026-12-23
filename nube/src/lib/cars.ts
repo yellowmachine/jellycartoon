@@ -1,4 +1,6 @@
 import type { LngLat } from 'comun/road.ts';
+import { isDay } from 'comun/expenses.ts';
+import { isCallable } from '#lib/sim-number.ts';
 
 /**
  * «¿Dónde está el coche?» (#317), for the server and the pages: where a car is, from the end of
@@ -22,7 +24,59 @@ export type CarPlace = {
 	street?: string | null;
 };
 
-export type CarView = { id: number; name: string; place: CarPlace | null };
+/** The car's insurance (#794), as written in Ajustes: whom to call, and what they ask for. */
+export type CarInsurance = {
+	plate: string | null;
+	insurer: string | null;
+	assistancePhone: string | null;
+	policyNumber: string | null;
+	/** Its last day, `2027-03-14`. */
+	insuredUntil: string | null;
+};
+
+export type CarView = {
+	id: number;
+	name: string;
+	place: CarPlace | null;
+	insurance: CarInsurance;
+};
+
+/** One with someone to call. */
+export type AssistedCar = { id: number; name: string; insurance: CarInsurance };
+
+const MAX_PLATE = 15;
+export const MAX_INSURANCE_TEXT = 60;
+
+/** The form's insurance, or what is wrong with it. */
+export function parseInsurance(form: FormData): CarInsurance | { problem: string } {
+	const text = (name: string, max = MAX_INSURANCE_TEXT) =>
+		String(form.get(name) ?? '')
+			.trim()
+			.replace(/\s+/g, ' ')
+			.slice(0, max) || null;
+	const assistancePhone = text('assistancePhone');
+	if (assistancePhone && !isCallable(assistancePhone))
+		return { problem: 'Ese teléfono de asistencia no parece un número' };
+	const insuredUntil = text('insuredUntil');
+	if (insuredUntil && !isDay(insuredUntil)) return { problem: 'Fecha del seguro no válida' };
+	return {
+		plate: text('plate', MAX_PLATE)?.toUpperCase() ?? null,
+		insurer: text('insurer'),
+		assistancePhone,
+		policyNumber: text('policyNumber'),
+		insuredUntil
+	};
+}
+
+/** Those with someone to call, theirs first. */
+export const withAssistance = (cars: CarView[], mine: number | null): AssistedCar[] =>
+	cars
+		.filter((c) => c.insurance.assistancePhone)
+		.sort((a, b) => Number(b.id === mine) - Number(a.id === mine))
+		.map(({ id, name, insurance }) => ({ id, name, insurance }));
+
+/** «40.41680, -3.70380»: latitude first, as maps and the tow truck take it; about a metre. */
+export const coordsText = ([lon, lat]: LngLat) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 
 /** The later of the two: a trip after «Aquí y ahora» moved it, and the other way round. */
 export function latestPlace(marked: CarPlace | null, trip: CarPlace | null) {

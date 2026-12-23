@@ -1191,6 +1191,20 @@
       "when": 1797958786248,
       "tag": "0169_simple_master_chief",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798041718448,
+      "tag": "0170_slim_the_leader",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798043398087,
+      "tag": "0171_overjoyed_baron_zemo",
+      "breakpoints": true
     }
   ]
 }

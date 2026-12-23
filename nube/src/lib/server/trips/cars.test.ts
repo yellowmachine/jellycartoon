@@ -23,6 +23,7 @@ mock.module('#lib/server/family.ts', () => ({
 
 const { deleteCar, listCars, myCar, myCarId, parkCar, saveCar, setMyCar, setTripCar } =
 	await import('./cars.ts');
+const { deleteContact, familyNumbers, saveContact } = await import('../emergency.ts');
 const { addTripPoints, listTrips } = await import('./trips.ts');
 
 const kitchen = (userId: string, familyId = 'A'): Kitchen => ({
@@ -118,6 +119,46 @@ describe('cars', () => {
 		// Not someone else’s trip.
 		await setTripCar(alberto, trip!.id, null);
 		expect((await listTrips(ana))[0]!.carId).toBe(furgo.id);
+	});
+
+	test('its insurance, kept when only its name changes', async () => {
+		const rojo = (await listCars(ana)).find((c) => c.name === 'El rojo')!;
+		expect(rojo.insurance.assistancePhone).toBeNull();
+		const insurance = {
+			plate: '1234 BCD',
+			insurer: 'Seguros Sol',
+			assistancePhone: '900 123 456',
+			policyNumber: 'P-1',
+			insuredUntil: '2027-03-14'
+		};
+		await saveCar(alberto, rojo.id, 'El rojo', insurance);
+		await saveCar(ana, rojo.id, 'El rojo');
+		const seen = (await listCars(ana)).find((c) => c.id === rojo.id)!;
+		expect(seen.insurance).toEqual(insurance);
+		// Not another family’s to change.
+		await saveCar(otra, rojo.id, 'Mío', { ...insurance, assistancePhone: '666' });
+		expect((await listCars(ana)).find((c) => c.id === rojo.id)).toMatchObject({
+			name: 'El rojo',
+			insurance
+		});
+	});
+
+	test('in Emergencias (#794): the family’s numbers and its cars’, without plate nor policy', async () => {
+		const pediatra = { name: 'Pediatra', phone: '968 000 000', note: null };
+		expect(await saveContact(ana, null, pediatra)).toBeNull();
+		const seen = await familyNumbers(alberto);
+		expect(seen.contacts).toMatchObject([pediatra]);
+		expect(seen.cars).toEqual([{ name: 'El rojo', insurer: 'Seguros Sol', phone: '900 123 456' }]);
+		const { id } = seen.contacts[0]!;
+		// Not another family’s, to see, change or remove.
+		expect(await familyNumbers(otra)).toEqual({ contacts: [], cars: [] });
+		expect(await saveContact(otra, id, { ...pediatra, phone: '666' })).not.toBeNull();
+		await deleteContact(otra, id);
+		expect((await familyNumbers(ana)).contacts).toMatchObject([pediatra]);
+		expect(await saveContact(alberto, id, { ...pediatra, note: 'De 8 a 15 h' })).toBeNull();
+		expect((await familyNumbers(ana)).contacts[0]!.note).toBe('De 8 a 15 h');
+		await deleteContact(ana, id);
+		expect((await familyNumbers(ana)).contacts).toEqual([]);
 	});
 
 	test('not another family’s car', async () => {
