@@ -227,6 +227,28 @@
 	</section>
 {/if}
 
+{#if data.versions?.length}
+	<section class="mb-12">
+		<h2 class="mb-2 text-3xl font-semibold">Otras versiones</h2>
+		<p class="mb-4 text-xl text-zinc-400">
+			Esta es: {data.version}. Si no arranca o no va bien, prueba otra. Cada una tiene sus partidas.
+		</p>
+		<div class="grid grid-cols-2 gap-4">
+			{#each data.versions as v (v.file)}
+				<a
+					href="/tv/juegos/{encodeURIComponent(page.params.system!)}/{encodeURIComponent(v.file)}"
+					class="rounded-xl border-2 border-white/10 bg-zinc-900/90 px-5 py-3 transition duration-200 focus-visible:scale-[1.02] focus-visible:border-lime-300 focus-visible:bg-zinc-800"
+				>
+					<span class="block font-semibold"
+						>{v.label}{#if v.saves}{' '}<span class="text-lime-300">· con partidas</span>{/if}</span
+					>
+					<span class="block truncate text-lg text-zinc-400">{v.name}</span>
+				</a>
+			{/each}
+		</div>
+	</section>
+{/if}
+
 <style>
 	.pixelated {
 		image-rendering: pixelated;

@@ -1,10 +1,11 @@
 import { error } from '@sveltejs/kit';
 import { coversAnswer } from 'comun/game-list.ts';
+import { onceEach, versionsOf } from 'comun/game-versions.ts';
 import type { PlayerData } from 'comun/games.ts';
 import { secondsToWait } from 'comun/libretro-pictures.ts';
 import { controlsOf } from '#lib/server/game-controls.ts';
 import { shaderFor } from '#lib/server/game-shaders.ts';
-import { savesOf } from '#lib/server/game-saves.ts';
+import { savedFiles, savesOf } from '#lib/server/game-saves.ts';
 import { gameTotals } from '#lib/server/game-sessions.ts';
 import {
 	allGames,
@@ -38,18 +39,18 @@ export const consoleCards = async () =>
 		(gamesRoot ? await allGames() : []).map(async (s) => ({
 			id: s.id,
 			name: s.name,
-			count: s.games.length,
+			count: onceEach(s.id, s.games).length,
 			images: await firstCovers(s.id, s.games, MOSAIC)
 		}))
 	);
 
-/** A console's games; their boxes, as they are shown (coversOf). */
+/** A console's games, each once whatever its versions; their boxes, as they are shown (coversOf). */
 export async function consolePage(id: string) {
 	const system = (await allGames()).find((s) => s.id === id);
 	if (!system) error(404, 'No hay juegos de esa consola');
 	return {
 		name: SYSTEMS[system.id].name,
-		games: system.games.map(({ file, title }) => ({ file, title }))
+		games: onceEach(system.id, system.games)
 	};
 }
 
@@ -93,7 +94,13 @@ export async function gameSummary(params: { system: string; file: string }, user
 		/** The person's saved games of it, to go on from one. */
 		saves: await savesOf(userId, row.id),
 		/** How long the person has played it, and the last time. */
-		played: await gameTotals(userId, row.id)
+		played: await gameTotals(userId, row.id),
+		...versionsOf(
+			game.system,
+			await gamesOf(game.system),
+			game.file,
+			await savedFiles(userId, game.system)
+		)
 	};
 }
 

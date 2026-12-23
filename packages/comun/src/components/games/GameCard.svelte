@@ -122,6 +122,31 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 	</section>
 {/if}
 
+{#if game.versions?.length}
+	<section class="mt-8 max-w-3xl">
+		<h2 class="mb-1 font-semibold">Otras versiones</h2>
+		<p class="mb-3 text-sm text-zinc-400">
+			Esta es: {game.version}. Si no arranca o no va bien, prueba otra. Cada una tiene sus partidas.
+		</p>
+		<ul class="flex flex-col gap-2">
+			{#each game.versions as v (v.file)}
+				<li>
+					<a
+						href="/juegos/{encodeURIComponent(system)}/{encodeURIComponent(v.file)}"
+						class="block rounded-lg bg-zinc-900/90 px-4 py-2 hover:bg-zinc-800"
+					>
+						<span class="text-sm font-medium"
+							>{v.label}{#if v.saves}{' '}<span class="text-lime-300">· con partidas guardadas</span
+								>{/if}</span
+						>
+						<span class="block text-xs break-words text-zinc-400">{v.name}</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
+
 {#await info then found}
 	{#if found?.status === 'found'}
 		{@const facts = [

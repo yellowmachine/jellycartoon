@@ -146,6 +146,7 @@ letters, and a page more as the end is near.
 				{/if}
 			</div>
 			<p class="mt-1 truncate text-sm group-hover:text-lime-300">{g.title}</p>
+			{#if g.detail}<p class="truncate text-xs text-zinc-400">{g.detail}</p>{/if}
 		</a>
 	{/each}
 </div>
