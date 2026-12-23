@@ -43,7 +43,12 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   un teclado, cuyas teclas van tal cual al ordenador emulado.
 - En Amstrad, cuando el disco tiene varios archivos, CrocoDS enseña una lista que solo atiende al
   mando. En el navegador, las flechas e Intro hacen de su cruceta y su A hasta que se elige uno (y
-  otra vez al reiniciar). En la Vista TV no: allí, OK abre el menú del juego.
+  otra vez al reiniciar). En la Vista TV no: allí, OK abre el menú del juego. Al cargar una partida
+  con la lista delante, se cierra sola.
+- CrocoDS emula un Amstrad con teclado francés, sin opción para cambiarlo. Los números de la fila de
+  arriba se mandan con Shift, que es como los escribe ese teclado. Además suelta 2, 3, 6, 7 e Intro en
+  cada fotograma si no están pulsados X, Y, L2, R2 y Start, así que se pulsan a la vez. Las letras siguen a la francesa
+  en los juegos que leen la letra y no la posición (A por Q, Z por W).
 - Con varios mandos, el jugador 1 es el primero que el navegador reconoce como mando normal (el
   mapeo «standard» de la Gamepad API), aunque antes haya un joystick de vuelo o un teclado que se
   anuncia como mando. Se cambia en el menú de mandos del emulador.
