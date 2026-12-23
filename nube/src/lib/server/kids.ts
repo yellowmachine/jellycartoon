@@ -204,6 +204,8 @@ const KID_APIS = [
 	'/api/avisos',
 	// AEMET's orange and red warnings in the banner (#780): for a child too.
 	'/api/tiempo/avisos',
+	// And the earthquakes' (#795).
+	'/api/terremotos',
 	'/api/push',
 	'/api/health',
 	'/api/series',

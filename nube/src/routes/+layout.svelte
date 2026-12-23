@@ -12,6 +12,7 @@
 	import AlarmBanner from 'comun/components/AlarmBanner.svelte';
 	import KidRequests from '#lib/components/KidRequests.svelte';
 	import AiStoppedBanner from '#lib/components/AiStoppedBanner.svelte';
+	import EarthquakeBanner from '#lib/components/EarthquakeBanner.svelte';
 	import WeatherWarningBanner from '#lib/components/WeatherWarningBanner.svelte';
 	import SiteNav, { type UserLink } from 'comun/components/SiteNav.svelte';
 	import MusicBar from 'comun/components/MusicBar.svelte';
@@ -633,6 +634,8 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 			<!-- AEMET's orange and red warnings where the family lives (#780). -->
 			{#if data.family}
 				<WeatherWarningBanner />
+				<!-- An earthquake near it, in the last hours (#795). -->
+				<EarthquakeBanner />
 			{/if}
 			<!-- An alarm ringing in the house (#241), with «Parar»: wherever it sounds. -->
 			{#if data.family}
