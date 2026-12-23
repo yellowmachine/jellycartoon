@@ -1,6 +1,19 @@
 import { GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { error } from '@sveltejs/kit';
-import { and, asc, desc, eq, isNull, lt, max, notInArray, or, sql, sum } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	inArray,
+	isNull,
+	lt,
+	max,
+	notInArray,
+	or,
+	sql,
+	sum
+} from 'drizzle-orm';
 import type {
 	ConsoleCard,
 	ConsoleGame,
@@ -10,7 +23,8 @@ import type {
 	PlayerData
 } from 'comun/games.ts';
 import { lookUpGameInfo, type GameLookup } from 'comun/wikidata/game-lookup.ts';
-import { libretroPicture, SYSTEMS, type LibretroPicture } from 'comun/game-systems.ts';
+import { SYSTEMS, type LibretroPicture } from 'comun/game-systems.ts';
+import { libretroPng, pictureName } from 'comun/libretro-pictures.ts';
 import { isGameKeys, type GameKeys } from 'comun/game-keys.ts';
 import { asFamily, withFamily } from './family.ts';
 import { openFor, sealFor } from './family-secret.ts';
@@ -52,9 +66,6 @@ const fileOf = (key: string) => key.slice(key.lastIndexOf('/') + 1);
 
 /** Tiles in each console's mosaic: 3 × 2, as the house's. */
 const MOSAIC = 6;
-/** How many boxes are asked libretro for at a time, and at most each time a console is opened. */
-const AT_ONCE = 4;
-const MOST_ASKED = 120;
 
 const sourceOf = (familyId: string) =>
 	asFamily(familyId, async (tx) => (await tx.select().from(gameSource))[0] ?? null);
@@ -221,16 +232,24 @@ const pictureUrl = (id: number, kind: LibretroPicture) => `${OWN_API}/imagen/${i
 
 type Row = typeof ownGame.$inferSelect;
 
-const presentGames = (familyId: string, system?: string) =>
+const presentGames = (familyId: string, system?: string, files?: string[]) =>
 	asFamily(familyId, (tx) =>
 		tx
 			.select()
 			.from(ownGame)
-			.where(and(eq(ownGame.present, true), system ? eq(ownGame.system, system) : undefined))
+			.where(
+				and(
+					eq(ownGame.present, true),
+					system ? eq(ownGame.system, system) : undefined,
+					files ? inArray(ownGame.file, files) : undefined
+				)
+			)
 			.orderBy(asc(ownGame.title))
 	);
 
-const byTitle = (a: Row, b: Row) => a.title.localeCompare(b.title, 'es');
+/** One for all: with thousands of games, localeCompare makes its own each time. */
+const titles = new Intl.Collator('es');
+const byTitle = (a: Row, b: Row) => titles.compare(a.title, b.title);
 
 /** One per console with games, as the house's, with the boxes already known. */
 export async function ownConsoles(familyId: string): Promise<ConsoleCard[]> {
@@ -255,36 +274,40 @@ export async function ownConsoleGames(familyId: string, system: string) {
 	return { name: SYSTEMS[system].name, games };
 }
 
-/** Whether libretro has that picture of the game: asked once, its answer kept. */
-async function libretroHas(row: Row, kind: 'caratula' | 'titulo') {
-	const res = await fetch(libretroPicture(row.system, row.fullName, kind), {
-		method: 'HEAD',
-		signal: AbortSignal.timeout(20_000)
-	});
-	if (res.status === 404) return 'no' as const;
-	// Anything else, asked again next time.
-	if (!res.ok) throw new Error(`thumbnails.libretro.com: ${res.status}`);
-	return 'si' as const;
+/**
+ * Whether libretro has that picture of the game, kept with it: by its names, read once a day, so
+ * what it had not before is found when it has it. Null, it could not be asked.
+ */
+async function libretroHas(familyId: string, row: Row, kind: 'caratula' | 'titulo') {
+	const column = kind === 'caratula' ? 'cover' : 'titleScreen';
+	const has = await pictureName(row.system, row.fullName, kind).then(
+		(name) => (name ? ('si' as const) : ('no' as const)),
+		(problem) => {
+			console.warn('[tus juegos] No se pudo preguntar a libretro', String(problem));
+			return null;
+		}
+	);
+	if (has && has !== row[column])
+		await asFamily(familyId, (tx) =>
+			tx
+				.update(ownGame)
+				.set({ [column]: has })
+				.where(eq(ownGame.id, row.id))
+		);
+	return has ?? row[column];
 }
 
-/** The boxes of a console's games, by file name: those not asked yet, asked libretro first. */
-export async function ownCovers(familyId: string, system: string) {
-	const rows = await presentGames(familyId, system);
-	const unknown = rows.filter((r) => r.cover === null).slice(0, MOST_ASKED);
-	for (let i = 0; i < unknown.length; i += AT_ONCE)
-		await Promise.all(
-			unknown.slice(i, i + AT_ONCE).map(async (r) => {
-				const cover = await libretroHas(r, 'caratula').catch(() => null);
-				if (!cover) return;
-				r.cover = cover;
-				await asFamily(familyId, (tx) =>
-					tx.update(ownGame).set({ cover }).where(eq(ownGame.id, r.id))
-				);
-			})
-		);
-	return Object.fromEntries(
-		rows.filter((r) => r.cover === 'si').map((r) => [r.file, pictureUrl(r.id, 'caratula')])
-	);
+/**
+ * The boxes of some of a console's games, by file. Null, libretro has none; not there, it could not
+ * be asked.
+ */
+export async function ownCovers(familyId: string, system: string, files: string[]) {
+	const covers: Record<string, string | null> = {};
+	for (const row of await presentGames(familyId, system, files)) {
+		const has = await libretroHas(familyId, row, 'caratula');
+		if (has) covers[row.file] = has === 'si' ? pictureUrl(row.id, 'caratula') : null;
+	}
+	return covers;
 }
 
 /** A game of the family's bucket by its folder and file, as the URL has them. */
@@ -327,14 +350,7 @@ export async function ownGameSummary(
 /** Its title screen behind the top of its page, if libretro has it; no card yet (phase 2). */
 export async function ownGameDetails(familyId: string, system: string, file: string) {
 	const row = await findGame(familyId, system, file);
-	let has = row.titleScreen;
-	if (!has) {
-		has = await libretroHas(row, 'titulo').catch(() => null);
-		if (has)
-			await asFamily(familyId, (tx) =>
-				tx.update(ownGame).set({ titleScreen: has }).where(eq(ownGame.id, row.id))
-			);
-	}
+	const has = await libretroHas(familyId, row, 'titulo');
 	return { backdrop: has === 'si' ? pictureUrl(row.id, 'titulo') : null };
 }
 
@@ -462,11 +478,14 @@ export async function setOwnKeys(familyId: string, id: number, keys: unknown) {
 /** One of libretro's pictures of a game, as it gives it. */
 export async function libretroImage(familyId: string, id: number, kind: LibretroPicture) {
 	const row = await gameById(familyId, id);
-	const res = await fetch(libretroPicture(row.system, row.fullName, kind), {
-		signal: AbortSignal.timeout(20_000)
-	});
-	if (!res.ok) error(res.status === 404 ? 404 : 502, 'Sin imagen');
-	return new Response(res.body, {
+	const png = await pictureName(row.system, row.fullName, kind)
+		.then((name) => (name ? libretroPng(row.system, kind, name) : null))
+		.catch((problem) => {
+			console.warn('[tus juegos] No se pudo bajar una imagen de libretro', String(problem));
+			error(502, 'Sin imagen');
+		});
+	if (!png) error(404, 'Sin imagen');
+	return new Response(png, {
 		headers: {
 			'content-type': 'image/png',
 			// It does not change: kept by the browser a month.

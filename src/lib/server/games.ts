@@ -1,21 +1,15 @@
 import { copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { game } from '#lib/server/db/schema.ts';
 import { dataRoot, gamesRoot } from '#lib/server/library/paths.ts';
 import { log } from '#lib/server/log.ts';
 import { lookUpGameInfo } from 'comun/wikidata/game-lookup.ts';
 import { gameDetails } from 'comun/wikidata/wikidata.ts';
+import { libretroPng, pictureName } from 'comun/libretro-pictures.ts';
 import { arcadeGames, biosOf, type ArcadeGame } from '#lib/server/fbneo.ts';
-import {
-	libretroPicture,
-	mayBeGame,
-	nameOf,
-	SYSTEMS,
-	titleOf,
-	type LibretroPicture
-} from 'comun/game-systems.ts';
+import { mayBeGame, nameOf, SYSTEMS, titleOf, type LibretroPicture } from 'comun/game-systems.ts';
 
 /**
  * The folders of GAMES_DIR that are played (#176): one per console of SYSTEMS (comun, shared with
@@ -39,6 +33,9 @@ const arcadeList = () =>
 		log.warn('juegos', 'No se pudo leer la lista de recreativas de FBNeo', { error: problem });
 		return {};
 	});
+
+/** One for all: with thousands of games, localeCompare makes its own each time. */
+const byTitle = new Intl.Collator('es');
 
 /** The games of a system's folder, by title; none if there is no folder. Read each time. */
 async function gamesIn(system: string): Promise<Game[]> {
@@ -65,8 +62,12 @@ async function gamesIn(system: string): Promise<Game[]> {
 				}
 			];
 		})
-		.sort((a, b) => a.title.localeCompare(b.title, 'es'));
+		.sort((a, b) => byTitle.compare(a.title, b.title));
 }
+
+/** The games of one system; none if it is not one. */
+export const gamesOf = async (system: string) =>
+	gamesRoot && Object.hasOwn(SYSTEMS, system) ? gamesIn(system) : [];
 
 /** Every system with games, in SYSTEMS' order. */
 export async function allGames() {
@@ -177,10 +178,6 @@ export type Picture = (typeof PICTURES)[number];
 const gameDir = (gameId: number) => path.join(dataRoot, 'juegos', String(gameId));
 export const pictureFile = (gameId: number, kind: Picture) =>
 	path.join(gameDir(gameId), `${kind}.png`);
-/** Asked libretro for and it has none: not asked again. */
-const missingMark = (gameId: number, kind: LibretroPicture) =>
-	path.join(gameDir(gameId), `.sin-${kind}`);
-
 const exists = (file: string) =>
 	stat(file).then(
 		() => true,
@@ -197,33 +194,30 @@ async function writeWhole(file: string, write: (part: string) => Promise<void>) 
 /** A game with its row, to fetch its pictures. */
 type Target = { id: number; system: string; fullName: string; title: string };
 
-/** One of libretro's pictures of the game, unless it is here already or libretro has none. */
+/**
+ * One of libretro's pictures of the game, unless it is here already; whether it is here now, or
+ * libretro has none. Its names are read once a day (libretro-pictures.ts): asked again each time.
+ */
 async function fetchPicture(row: Target, kind: LibretroPicture) {
 	const file = pictureFile(row.id, kind);
-	if ((await exists(file)) || (await exists(missingMark(row.id, kind)))) return;
-	const res = await fetch(libretroPicture(row.system, row.fullName, kind), {
-		signal: AbortSignal.timeout(20_000)
-	});
-	if (res.status === 404) {
-		await mkdir(gameDir(row.id), { recursive: true });
-		await writeFile(missingMark(row.id, kind), '');
-		return;
-	}
-	// Anything else, asked again next time.
-	if (!res.ok) throw new Error(`thumbnails.libretro.com: ${res.status} ${res.statusText}`);
-	const png = new Uint8Array(await res.arrayBuffer());
+	if (await exists(file)) return true;
+	const name = await pictureName(row.system, row.fullName, kind);
+	if (!name) return false;
+	const png = await libretroPng(row.system, kind, name);
 	await writeWhole(file, (part) => writeFile(part, png));
+	return true;
 }
 
-/** Without stopping at a failure: logged, and asked again next time. */
+/** Without stopping at a failure (null): logged, and asked again next time. */
 const tryFetch = (row: Target, kind: LibretroPicture) =>
-	fetchPicture(row, kind).catch((problem) =>
+	fetchPicture(row, kind).catch((problem) => {
 		log.warn('juegos', `No se pudo bajar de libretro una imagen de «${row.title}»`, {
 			gameId: row.id,
 			kind,
 			error: problem
-		})
-	);
+		});
+		return null;
+	});
 
 /**
  * The game's page: libretro's pictures the first time, and one as its background while it has
@@ -290,13 +284,39 @@ export async function saveGameBackdrop(gameId: number, png: Uint8Array) {
 /** How many games' boxes are asked libretro for at a time. */
 const AT_ONCE = 4;
 
+/** A picture's address, changed with the picture; null if it is not here. */
+const coverUrl = (gameId: number) =>
+	stat(pictureFile(gameId, 'caratula')).then(
+		(info) => `/api/juegos/imagen/${gameId}/caratula?v=${Math.round(info.mtimeMs)}`,
+		() => null
+	);
+
+/** The first boxes there are of a console's games, up to `most`, without asking libretro. */
+export async function firstCovers(system: string, games: Game[], most: number) {
+	const rows = await db
+		.select({ id: game.id, file: game.file })
+		.from(game)
+		.where(eq(game.system, system));
+	const ids = new Map(rows.map((r) => [r.file, r.id]));
+	const found: string[] = [];
+	for (const g of games) {
+		const id = ids.get(g.file);
+		const url = id === undefined ? null : await coverUrl(id);
+		if (url) found.push(url);
+		if (found.length === most) break;
+	}
+	return found;
+}
+
 /**
- * The boxes of a console's games, by file name, for their tiles: those missing are fetched from
- * libretro first, unless `fetch` is false.
+ * The boxes of some of a console's games (those of a page, not thousands), by file name, for their
+ * tiles: those missing are fetched from libretro first, unless `fetch` is false. Null, libretro has
+ * none; not there, it could not be asked.
  */
 export async function systemCovers(system: string, games: Game[], fetch = true) {
 	const files = games.map((g) => g.file);
-	if (fetch && files.length)
+	if (!files.length) return {};
+	if (fetch)
 		await db
 			.insert(game)
 			.values(files.map((file) => ({ system, file })))
@@ -304,21 +324,24 @@ export async function systemCovers(system: string, games: Game[], fetch = true) 
 	const rows = await db
 		.select({ id: game.id, file: game.file })
 		.from(game)
-		.where(eq(game.system, system));
+		.where(and(eq(game.system, system), inArray(game.file, files)));
 	const byFile = new Map(games.map((g) => [g.file, g]));
 	const wanted = rows.flatMap((r) => {
 		const found = byFile.get(r.file);
 		return found ? [{ ...found, id: r.id }] : [];
 	});
+	const covers: Record<string, string | null> = {};
 	if (fetch)
 		for (let i = 0; i < wanted.length; i += AT_ONCE)
-			await Promise.all(wanted.slice(i, i + AT_ONCE).map((r) => tryFetch(r, 'caratula')));
-	const covers: Record<string, string> = {};
+			await Promise.all(
+				wanted.slice(i, i + AT_ONCE).map(async (r) => {
+					if ((await tryFetch(r, 'caratula')) === false) covers[r.file] = null;
+				})
+			);
 	await Promise.all(
 		wanted.map(async (r) => {
-			const info = await stat(pictureFile(r.id, 'caratula')).catch(() => null);
-			if (info)
-				covers[r.file] = `/api/juegos/imagen/${r.id}/caratula?v=${Math.round(info.mtimeMs)}`;
+			const url = await coverUrl(r.id);
+			if (url) covers[r.file] = url;
 		})
 	);
 	return covers;

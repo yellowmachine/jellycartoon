@@ -186,12 +186,20 @@ export async function syncOfflineGames(
 	const consoles = rows.some((r) => r.source === 'casa')
 		? new Map((await gameConsoles(who)).map((c) => [c.id, c.name]))
 		: new Map<string, string>();
-	const covers = new Map<string, Promise<Record<string, string>>>();
+	const ofHouse = Object.groupBy(
+		rows.filter((r) => r.source === 'casa'),
+		(r) => r.system
+	);
+	const covers = new Map<string, Promise<Record<string, string | null>>>();
 	const coversOf = (system: string) => {
 		if (!covers.has(system))
 			covers.set(
 				system,
-				consoleCovers(who, system).catch((): Record<string, string> => ({}))
+				consoleCovers(
+					who,
+					system,
+					(ofHouse[system] ?? []).map((r) => r.file)
+				).catch((): Record<string, string | null> => ({}))
 			);
 		return covers.get(system)!;
 	};
@@ -228,7 +236,7 @@ async function houseOrder(
 	who: Who,
 	{ system, file }: CarriedGame,
 	consoles: Map<string, string>,
-	coversOf: (system: string) => Promise<Record<string, string>>
+	coversOf: (system: string) => Promise<Record<string, string | null>>
 ): Promise<OfflineGameOrder> {
 	const player = await gamePlayer(who, system, file);
 	return {

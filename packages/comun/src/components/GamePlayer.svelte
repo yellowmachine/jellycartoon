@@ -662,6 +662,10 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 				<p class="mb-6 text-xl text-zinc-400">
 					Para este juego, para toda la familia · Atrás para volver al menú
 				</p>
+				<p class="mb-6 text-xl text-zinc-400">
+					Con un teclado no hay que elegir nada: cada tecla es la suya, también con el mando
+					conectado.
+				</p>
 				{#if message}
 					<p class="mb-4 text-2xl text-zinc-300">{message}</p>
 				{/if}
