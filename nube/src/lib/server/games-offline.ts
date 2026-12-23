@@ -199,7 +199,10 @@ export async function syncOfflineGames(
 					who,
 					system,
 					(ofHouse[system] ?? []).map((r) => r.file)
-				).catch((): Record<string, string | null> => ({}))
+				).then(
+					(answer) => answer.covers,
+					(): Record<string, string | null> => ({})
+				)
 			);
 		return covers.get(system)!;
 	};

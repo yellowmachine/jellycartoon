@@ -7,7 +7,7 @@ import { dataRoot, gamesRoot } from '#lib/server/library/paths.ts';
 import { log } from '#lib/server/log.ts';
 import { lookUpGameInfo } from 'comun/wikidata/game-lookup.ts';
 import { gameDetails } from 'comun/wikidata/wikidata.ts';
-import { libretroPng, pictureName } from 'comun/libretro-pictures.ts';
+import { GitHubWait, libretroPng, pictureName } from 'comun/libretro-pictures.ts';
 import { arcadeGames, biosOf, type ArcadeGame } from '#lib/server/fbneo.ts';
 import { mayBeGame, nameOf, SYSTEMS, titleOf, type LibretroPicture } from 'comun/game-systems.ts';
 
@@ -211,6 +211,8 @@ async function fetchPicture(row: Target, kind: LibretroPicture) {
 /** Without stopping at a failure (null): logged, and asked again next time. */
 const tryFetch = (row: Target, kind: LibretroPicture) =>
 	fetchPicture(row, kind).catch((problem) => {
+		// Once, when GitHub says it; not for every game until then.
+		if (problem instanceof GitHubWait && !problem.told) return null;
 		log.warn('juegos', `No se pudo bajar de libretro una imagen de «${row.title}»`, {
 			gameId: row.id,
 			kind,

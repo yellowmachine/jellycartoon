@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { bestName, libretroPng, namesOf, titleKey } from 'comun/libretro-pictures.ts';
+import {
+	bestName,
+	GitHubWait,
+	libretroPng,
+	namesOf,
+	pictureName,
+	secondsToWait,
+	titleKey,
+	waitOf
+} from 'comun/libretro-pictures.ts';
 
 const names = namesOf([
 	'007 - A View to a Kill (1985)(Domark)',
@@ -67,5 +76,53 @@ describe('libretroPng', () => {
 		spy = answer({ 'A.png': 'A.png', 'C.png': '../../otro/x.png', 'D.png': '<html>' });
 		for (const name of ['A', 'C', 'D', 'E'])
 			expect(libretroPng('nes', 'caratula', name)).rejects.toThrow();
+	});
+});
+
+describe('GitHub asks to wait', () => {
+	const now = Date.UTC(2026, 11, 23, 9);
+	const wait = (status: number, headers: Record<string, string> = {}) => {
+		const until = waitOf(new Response('', { status, headers }), now);
+		return until && (until - now) / 1000;
+	};
+	test('as long as it says, in seconds, as a date or when the hour’s are back', () => {
+		expect(wait(429, { 'retry-after': '90' })).toBe(90);
+		expect(wait(429, { 'retry-after': new Date(now + 60_000).toUTCString() })).toBe(60);
+		const reset = String(now / 1000 + 720);
+		expect(wait(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset })).toBe(720);
+	});
+	test('some minutes if it does not say, and never for days', () => {
+		expect(wait(429)).toBe(300);
+		expect(wait(429, { 'retry-after': '999999' })).toBe(7200);
+	});
+	test('not for any other answer', () => {
+		expect([wait(200), wait(404), wait(403), wait(500)]).toEqual([null, null, null, null]);
+	});
+	test('meanwhile nothing is asked, and it is told once; the other server goes on', async () => {
+		let asked = 0;
+		const spy = spyOn(globalThis, 'fetch').mockImplementation((async () => {
+			asked++;
+			return new Response('', { status: 429, headers: { 'retry-after': '1' } });
+		}) as unknown as typeof fetch);
+		try {
+			const problems = await Promise.all(
+				['A', 'B'].map((n) => libretroPng('nes', 'caratula', n).catch((p) => p))
+			);
+			expect(problems.map((p) => p instanceof GitHubWait && p.told)).toEqual([true, false]);
+			expect(asked).toBe(2);
+			expect(secondsToWait()).toBe(1);
+			expect(libretroPng('nes', 'caratula', 'C')).rejects.toBeInstanceOf(GitHubWait);
+			expect(asked).toBe(2);
+			await pictureName('gb', 'A', 'caratula').catch(() => {});
+			expect(asked).toBe(3);
+			await Bun.sleep(1100);
+			expect(secondsToWait()).toBeNull();
+			await libretroPng('nes', 'caratula', 'C').catch(() => {});
+			expect(asked).toBe(4);
+		} finally {
+			spy.mockRestore();
+			// The last answer's wait, over.
+			await Bun.sleep(1100);
+		}
 	});
 });

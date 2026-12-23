@@ -1,4 +1,5 @@
 import type { ConsoleCard, ConsoleGame, GameInfo, GameSummary, PlayerData } from 'comun/games.ts';
+import { isCoversAnswer, type CoversAnswer } from 'comun/game-list.ts';
 import { askHouse } from './house.ts';
 
 /** The games (#405) are the house's: Seilide only shows them, and passes on what the game asks. */
@@ -21,15 +22,23 @@ export const consoleGames = (who: Who, system: string) =>
 		`/juegos/paginas/${encodeURIComponent(system)}`
 	);
 
-/** The boxes of some of a console's games, by file; null, libretro has none. */
-export const consoleCovers = (who: Who, system: string, files: string[]) =>
-	askHouse<Record<string, string | null>>(
+/**
+ * The boxes of some of a console's games. A house of 2.254.0 answers them alone, without the wait.
+ */
+export async function consoleCovers(
+	who: Who,
+	system: string,
+	files: string[]
+): Promise<CoversAnswer> {
+	const answer = await askHouse<CoversAnswer | CoversAnswer['covers']>(
 		who.id,
 		who.email,
 		`/juegos/paginas/${encodeURIComponent(system)}/caratulas`,
 		{ method: 'POST', body: JSON.stringify({ files }) },
 		SLOW_MS
 	);
+	return isCoversAnswer(answer) ? answer : { covers: answer, retryAfter: null };
+}
 
 export const gameSummary = (who: Who, system: string, file: string) =>
 	askHouse<GameSummary>(who.id, who.email, game(system, file));

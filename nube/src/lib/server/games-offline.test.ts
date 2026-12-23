@@ -50,7 +50,7 @@ mock.module('#lib/server/games.ts', () => ({
 	gameSummary: async () => ({ title: 'Zelda (casa)' }),
 	gamePlayer: async () => player('Zelda (casa)', '/api/juegos/snes/Zelda.sfc'),
 	gameConsoles: async () => [{ id: 'snes', name: 'Super Nintendo' }],
-	consoleCovers: async () => ({})
+	consoleCovers: async () => ({ covers: {}, retryAfter: null })
 }));
 mock.module('#lib/server/house.ts', () => {
 	class HouseProblem extends Error {

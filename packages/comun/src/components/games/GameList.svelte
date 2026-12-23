@@ -102,7 +102,13 @@ letters, and a page more as the end is near.
 
 <!-- The boxes of the games shown (those further down, when they are): being looked for, or found. -->
 <p class="mb-4 min-h-5 text-sm text-zinc-400">
-	{#if list.progress.done < list.progress.of && !list.failed}
+	{#if list.progress.done < list.progress.of && list.resumesAt}
+		Carátulas: {list.progress.found} de {list.progress.of}. GitHub pide esperar: las demás se
+		buscarán a las {list.resumesAt.toLocaleTimeString('es', {
+			hour: '2-digit',
+			minute: '2-digit'
+		})}.
+	{:else if list.progress.done < list.progress.of && !list.failed}
 		Buscando carátulas: {list.progress.done} de {list.progress.of}
 	{:else if list.failed}
 		No se pudieron buscar todas las carátulas: se intentará al volver a abrir la página.
@@ -124,13 +130,17 @@ letters, and a page more as the end is near.
 						src={list.covers[g.file]}
 						alt=""
 						loading="lazy"
+						onerror={() => list.noPicture(g.file)}
 						class="h-full w-full object-contain"
 					/>
 				{:else}
 					<span
 						class={[
 							'flex h-full items-center justify-center text-zinc-600',
-							list.covers[g.file] === undefined && !list.failed && 'motion-safe:animate-pulse'
+							list.covers[g.file] === undefined &&
+								!list.failed &&
+								!list.resumesAt &&
+								'motion-safe:animate-pulse'
 						]}><SectionIcon name="juegos" class="h-1/3 w-1/3" /></span
 					>
 				{/if}

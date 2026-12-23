@@ -11,7 +11,7 @@ import { ownCovers } from '#lib/server/own-games.ts';
 export const POST: RequestHandler = async ({ params, request, locals }) => {
 	const who = locals.user!;
 	const files = askedFiles(await request.json().catch(() => null));
-	if (!files.length) return json({});
+	if (!files.length) return json({ covers: {}, retryAfter: null });
 	if (await playsOwnGames(who.id)) {
 		const { familyId } = await kitchenOf(who.id);
 		return json(await ownCovers(familyId, params.system, files));

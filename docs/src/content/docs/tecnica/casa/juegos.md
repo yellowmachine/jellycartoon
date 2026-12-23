@@ -43,7 +43,8 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   `thumbnails.libretro.com` contestaba 404 a todo (diciembre de 2026). La lista de nombres de cada
   consola se lee una vez al día: vale el nombre exacto del fichero, como `Tetris (World).zip`, o el
   de otra versión con el mismo título. Se buscan solo las de los juegos que se ven, y la página
-  dice cuántas lleva. Se guardan en `HOST_DATA_DIR/juegos`.
+  dice cuántas lleva. Si GitHub pide esperar (su límite de consultas), no se le pide nada más hasta
+  entonces, la página dice a qué hora sigue y, abierta, sigue sola. Se guardan en `HOST_DATA_DIR/juegos`.
 - Cada juego tiene su página, con «Jugar» y lo que se sabe de él: la primera vez que se abre se
   busca en Wikidata entre los juegos de su consola (año, desarrolladora, género, modos, música) y
   se trae el resumen de la Wikipedia. Si hay dudas, la página pregunta cuál es.
