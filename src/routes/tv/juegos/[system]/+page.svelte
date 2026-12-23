@@ -67,7 +67,7 @@
 				src={list.covers[g.file] ?? null}
 				shape="square"
 				fit="contain"
-				heading={g.title}
+				heading={g.detail ? `${g.title} · ${g.detail}` : g.title}
 				accent="group-focus-visible:text-lime-300"
 			>
 				{#snippet fallback()}<SectionIcon name="juegos" class="h-1/3 w-1/3" />{/snippet}

@@ -2,7 +2,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { gameSave } from '#lib/server/db/schema.ts';
+import { game, gameSave } from '#lib/server/db/schema.ts';
 import { dataRoot } from '#lib/server/library/paths.ts';
 
 /** The saved games of #176: their emulator states (gzipped by the browser) and pictures, by id. */
@@ -26,6 +26,16 @@ export async function savesOf(userId: string, gameId: number) {
 				: null
 		}))
 	);
+}
+
+/** The files of a console the person has saved games of. */
+export async function savedFiles(userId: string, system: string) {
+	const rows = await db
+		.selectDistinct({ file: game.file })
+		.from(gameSave)
+		.innerJoin(game, eq(game.id, gameSave.gameId))
+		.where(and(eq(gameSave.userId, userId), eq(game.system, system)));
+	return new Set(rows.map((r) => r.file));
 }
 
 /** One of the person's saved games; null if it is not theirs. */

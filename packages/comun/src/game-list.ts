@@ -41,7 +41,7 @@ export function gamesFor(games: ConsoleGame[], { letter, search }: GameQuery) {
 	const words = fold(search).split(/\s+/).filter(Boolean);
 	if (words.length)
 		return games.filter((g) => {
-			const title = fold(g.title);
+			const title = fold(`${g.title} ${g.detail ?? ''}`);
 			return words.every((w) => title.includes(w));
 		});
 	return letter ? games.filter((g) => letterOf(g.title) === letter) : games;

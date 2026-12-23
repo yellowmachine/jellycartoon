@@ -14,15 +14,9 @@ import {
 	sql,
 	sum
 } from 'drizzle-orm';
-import type {
-	ConsoleCard,
-	ConsoleGame,
-	GameInfo,
-	GameSave,
-	GameSummary,
-	PlayerData
-} from 'comun/games.ts';
+import type { ConsoleCard, GameInfo, GameSave, GameSummary, PlayerData } from 'comun/games.ts';
 import { lookUpGameInfo, type GameLookup } from 'comun/wikidata/game-lookup.ts';
+import { onceEach, versionsOf } from 'comun/game-versions.ts';
 import { coversAnswer, type CoversAnswer } from 'comun/game-list.ts';
 import { SYSTEMS, type LibretroPicture } from 'comun/game-systems.ts';
 import { GitHubWait, libretroPng, pictureName, secondsToWait } from 'comun/libretro-pictures.ts';
@@ -262,16 +256,16 @@ export async function ownConsoles(familyId: string): Promise<ConsoleCard[]> {
 			.filter((g) => g.cover === 'si')
 			.slice(0, MOSAIC)
 			.map((g) => pictureUrl(g.id, 'caratula'));
-		return [{ id, name, count: games.length, images }];
+		return [{ id, name, count: onceEach(id, games).length, images }];
 	});
 }
 
-/** A console's games. */
+/** A console's games, each once whatever its versions. */
 export async function ownConsoleGames(familyId: string, system: string) {
 	if (!Object.hasOwn(SYSTEMS, system)) error(404, 'No hay juegos de esa consola');
 	const rows = (await presentGames(familyId, system)).sort(byTitle);
 	if (!rows.length) error(404, 'No hay juegos de esa consola');
-	const games: ConsoleGame[] = rows.map(({ file, title }) => ({ file, title }));
+	const games = onceEach(system, rows);
 	return { name: SYSTEMS[system].name, games };
 }
 
@@ -339,6 +333,27 @@ export async function gameById(familyId: string, id: number) {
 	return row;
 }
 
+/** The files and titles of a console's games. */
+const namesIn = (familyId: string, system: string) =>
+	asFamily(familyId, (tx) =>
+		tx
+			.select({ file: ownGame.file, title: ownGame.title })
+			.from(ownGame)
+			.where(and(eq(ownGame.present, true), eq(ownGame.system, system)))
+	);
+
+/** The files of a console the person has saved games of. */
+async function savedFiles(userId: string, system: string) {
+	const rows = await withFamily(userId, (tx) =>
+		tx
+			.selectDistinct({ file: ownGame.file })
+			.from(ownGameSave)
+			.innerJoin(ownGame, eq(ownGame.id, ownGameSave.gameId))
+			.where(and(eq(ownGameSave.userId, userId), eq(ownGame.system, system)))
+	);
+	return new Set(rows.map((r) => r.file));
+}
+
 /** What the page says at once: which game, and the person's with it. */
 export async function ownGameSummary(
 	familyId: string,
@@ -351,7 +366,8 @@ export async function ownGameSummary(
 		title: row.title,
 		system: SYSTEMS[row.system].name,
 		saves: await savesOf(familyId, userId, row.id),
-		played: await gameTotals(familyId, userId, row.id)
+		played: await gameTotals(familyId, userId, row.id),
+		...versionsOf(system, await namesIn(familyId, system), file, await savedFiles(userId, system))
 	};
 }
 

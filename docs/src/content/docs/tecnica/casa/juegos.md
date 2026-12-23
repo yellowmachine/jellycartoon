@@ -34,6 +34,11 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   juegos van apareciendo al bajar. En `/juegos`, en la casa y en Seilide, también un buscador por
   cualquier parte del título; la letra o lo buscado queda en la dirección (`?letra=M`,
   `?buscar=manic`).
+- Las versiones de un juego (otra copia, sin protección, con trucos, otro idioma, un archivo por
+  disco) salen en la lista una sola vez, con la más normal, en español si la hay; las demás, en la
+  página del juego, en «Otras versiones». Se distinguen por las marcas del nombre, de
+  [TOSEC](https://www.tosecdev.org/tosec-naming-convention) o No-Intro. En Amstrad y Spectrum, dos
+  juegos con el mismo título y distinta editora son distintos. Cambiar de disco jugando no se puede.
 - En los juegos de Amstrad y Spectrum funcionan a la vez el mando, con las teclas de cada juego, y
   un teclado, cuyas teclas van tal cual al ordenador emulado.
 - Las imágenes vienen de las miniaturas de

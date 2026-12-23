@@ -11,8 +11,22 @@ export interface ConsoleCard {
 }
 
 export interface ConsoleGame {
+	/** Of its versions, the one it opens (game-versions.ts). */
 	file: string;
 	title: string;
+	/** Its publisher, when another game has the same title. */
+	detail?: string;
+}
+
+/** Another version of a game: another copy, language, disk… */
+export interface GameVersion {
+	file: string;
+	/** What it is, in plain words. */
+	label: string;
+	/** Its file's name, which tells apart those with the same words. */
+	name: string;
+	/** The person has saved games of it. */
+	saves: boolean;
 }
 
 export interface GameSave {
@@ -36,6 +50,9 @@ export interface GameSummary {
 	system: string;
 	saves: GameSave[];
 	played: { seconds: number; last: string | null };
+	/** What this version is, if there are others; not there from a house before 2.255.0. */
+	version?: string | null;
+	versions?: GameVersion[];
 }
 
 /** What the player needs (GamePlayer.svelte). */
