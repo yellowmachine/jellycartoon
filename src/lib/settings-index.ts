@@ -27,6 +27,7 @@ export interface SettingsShown {
 	houseVoice: unknown;
 	kids: unknown;
 	twoFactor: unknown;
+	canRestart: boolean;
 }
 
 export type SettingsEntry = Entry<SettingsTab, SettingsShown>;
@@ -236,6 +237,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
 		tab: 'casa',
 		title: 'Versión',
 		words: 'actualizar actualización novedades wud versión nueva'
+	},
+	{
+		id: 'reiniciar',
+		tab: 'casa',
+		title: 'Reiniciar',
+		words: 'reiniciar apagar encender atascado colgado no funciona servidor reinicio',
+		shown: (d) => d.canRestart
 	},
 	{
 		id: 'cuenta',

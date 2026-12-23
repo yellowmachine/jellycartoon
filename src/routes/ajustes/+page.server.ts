@@ -88,6 +88,7 @@ import { hasIntro } from '#lib/server/library/paths.ts';
 import { KNOWN_LANGUAGES, normalizeLang } from 'comun/languages.ts';
 import { isDarkTheme } from 'comun/themes.ts';
 import { log } from '#lib/server/log.ts';
+import { canRestart, restartFromSettings } from '#lib/server/restart.ts';
 import { startUpdateOnce, versionInfo } from '#lib/server/updates.ts';
 import {
 	appPasswordCreated,
@@ -332,6 +333,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url, request }) =>
 					since: appPassword
 				}
 			: null,
+		canRestart: admin && canRestart,
 		/** The new version and its button, only for who manages the app (#20). */
 		version: admin ? version : { ...version, update: null, canUpdate: false }
 	};
@@ -486,6 +488,13 @@ export const actions: Actions = {
 			});
 		}
 		return { updating: true };
+	},
+	/** This app only, brought up again by Docker; the page waits for it. */
+	restart: async ({ locals }) => {
+		await requireAdmin(locals.user!.id);
+		if (!restartFromSettings(locals.user!.name))
+			return fail(409, { message: 'En desarrollo no hay quien vuelva a arrancarla' });
+		return { restarting: true };
 	},
 	/**
 	 * An adult of the house (#157), without a password: the page shows the link and QR with which

@@ -13,6 +13,9 @@ WUD_PASSWORD="..."                # contraseña del usuario admin de WUD; sin «
 
 - **El aviso:** la app compara su versión con el último release de GitHub. Al administrador le sale
   un aviso arriba y, en Ajustes → Versión, las novedades y el botón «Actualizar ahora».
+- **Reiniciar la app**, si algo se queda atascado: Ajustes → Casa → Reiniciar, solo el administrador.
+  Antes dice qué hay en marcha. Reinicia la app, no los demás contenedores, y no aplica un
+  `compose.prod.yaml` ni un `.env` nuevos: para eso, `up -d`.
 - **Antes de actualizar**, WUD hace una copia de la base de datos en `update-backups/`, junto al
   compose, con la hora en UTC en el nombre, y guarda las cuatro últimas. Si la copia falla, no
   actualiza.

@@ -29,6 +29,7 @@
 	import VozCasa from './VozCasa.svelte';
 	import Personas from './Personas.svelte';
 	import Version from './Version.svelte';
+	import Reiniciar from './Reiniciar.svelte';
 	import Cuenta from './Cuenta.svelte';
 	import DosPasos from './DosPasos.svelte';
 	import type { PageProps } from './$types';
@@ -64,7 +65,8 @@
 		screensaver: data.screensaver,
 		houseVoice: data.houseVoice,
 		kids: data.kids,
-		twoFactor: data.twoFactor
+		twoFactor: data.twoFactor,
+		canRestart: data.canRestart
 	});
 	/** A group's title only with some of its sections to show. */
 	const any = (...ids: string[]) =>
@@ -186,6 +188,8 @@
 		<Nube {data} {form} {tab} />
 
 		<Version {data} {form} {tab} />
+
+		{#if data.canRestart}<Reiniciar {tab} />{/if}
 	{/if}
 
 	{#if tab === 'cuenta'}
