@@ -25,6 +25,9 @@
 	import { roadPhotos } from '#lib/road-photos.svelte.ts';
 	import { tripRecorder } from '#lib/trip-recorder.svelte.ts';
 	import { tripShare } from '#lib/trip-share.svelte.ts';
+	import Assistance from '#lib/components/Assistance.svelte';
+	import { keepAssisted, keptAssisted } from '#lib/assistance-kept.ts';
+	import type { AssistedCar } from '#lib/cars.ts';
 	import SendLocation from '#lib/components/SendLocation.svelte';
 	import MensajePendiente from '#lib/components/MensajePendiente.svelte';
 	import { messagesVoice } from '#lib/mensajes/voice-messages.svelte.ts';
@@ -78,7 +81,16 @@
 	const ai = $derived(aiReady(page.data.ai));
 
 	type Tab =
-		'radio' | 'musica' | 'listas' | 'podcasts' | 'ruta' | 'mas' | 'llamar' | 'dj' | 'mensajes';
+		| 'radio'
+		| 'musica'
+		| 'listas'
+		| 'podcasts'
+		| 'ruta'
+		| 'mas'
+		| 'llamar'
+		| 'dj'
+		| 'mensajes'
+		| 'asistencia';
 	/**
 	 * The right-hand side (or the whole screen, without the map beside): Inicio (`null`), with what
 	 * plays, the microphone and a big button for each section; or a section, its list filling it, with
@@ -371,7 +383,8 @@
 		mas: 'Más',
 		llamar: 'Llamar',
 		dj: 'DJ',
-		mensajes: 'Mensajes'
+		mensajes: 'Mensajes',
+		asistencia: 'Asistencia'
 	};
 	/**
 	 * Each section, its own colour: told at a glance from the seat, without reading. Shades the day
@@ -386,7 +399,8 @@
 		mas: 'bg-zinc-800 text-zinc-100',
 		llamar: 'bg-green-700 text-white',
 		dj: 'bg-orange-600 text-white',
-		mensajes: 'bg-emerald-600 text-white'
+		mensajes: 'bg-emerald-600 text-white',
+		asistencia: 'bg-red-700 text-white'
 	};
 	/**
 	 * Inicio's tiles: always these six, always in the same place, so the hand learns them. One with
@@ -407,7 +421,7 @@
 	]);
 	/** «←»: back to «Más» from what is inside it; to Inicio from the rest. */
 	const backTo = (t: Tab): Tab | null =>
-		t === 'dj' || t === 'llamar' || t === 'mensajes' ? 'mas' : null;
+		t === 'dj' || t === 'llamar' || t === 'mensajes' || t === 'asistencia' ? 'mas' : null;
 	/** What plays, as a section: its colour and drawing on the bar when it has no cover. */
 	const playingTab: Tab = $derived(music.radio ? 'radio' : music.podcast ? 'podcasts' : 'musica');
 
@@ -1059,6 +1073,16 @@
 
 	/** A number typed in «Llamar → Teléfono» (#330). */
 	let dialed = $state('');
+	/**
+	 * «Asistencia» (#794): with network, the server's, kept on this device; opened without it, the
+	 * last kept.
+	 */
+	let assisted = $state<AssistedCar[]>([]);
+	$effect(() => {
+		const who = page.data.user?.id ?? '';
+		if (data.assisted) keepAssisted(who, data.assisted);
+		assisted = data.assisted ?? keptAssisted(who);
+	});
 	/** This device calls by phone (Ajustes): only known in the browser, after the page is drawn. */
 	let mounted = $state(false);
 	onMount(() => (mounted = true));
@@ -1279,6 +1303,10 @@ home. -->
 				<circle cx="5" cy="12" r="2" fill="currentColor" />
 				<circle cx="12" cy="12" r="2" fill="currentColor" />
 				<circle cx="19" cy="12" r="2" fill="currentColor" />
+			{:else if id === 'asistencia'}
+				<!-- A warning triangle. -->
+				<path d="M12 4 2.8 20h18.4z" />
+				<path d="M12 10v5M12 17.4v.1" />
 			{:else if id === 'dj'}
 				<!-- A record, and the DJ's hand on it. -->
 				<circle cx="12" cy="12" r="9" />
@@ -1441,7 +1469,12 @@ home. -->
 						class={['flex h-16 min-w-0 flex-1 items-center gap-3 rounded-2xl px-4', COLOURS[tab]]}
 					>
 						{@render tabIcon(tab, 'h-9 w-9 shrink-0')}
-						<span class="truncate text-2xl font-bold">{LABELS[tab]}</span>
+						<span
+							class={[
+								'truncate font-bold',
+								tab === 'asistencia' ? 'text-xl sm:text-2xl' : 'text-2xl'
+							]}>{LABELS[tab]}</span
+						>
 					</div>
 				</div>
 			{/if}
@@ -2077,7 +2110,26 @@ home. -->
 									</p>
 								{/if}
 							{/if}
+						{:else if tab === 'asistencia'}
+							<div class="col-span-full"><Assistance cars={assisted} at={here} big /></div>
 						{:else if tab === 'mas'}
+							{#if assisted.length}
+								<button
+									class={[tile, 'border-zinc-50/10 bg-zinc-900']}
+									onclick={() => (tab = 'asistencia')}
+								>
+									<span
+										class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {COLOURS.asistencia}"
+										>{@render tabIcon('asistencia', 'h-8 w-8')}</span
+									>
+									<span class="min-w-0">
+										<span class="block text-xl font-semibold">Asistencia</span>
+										<span class="block text-base text-zinc-400"
+											>Llamar al seguro, y dónde estás</span
+										>
+									</span>
+								</button>
+							{/if}
 							<!-- What is used less while driving, or stopped: one touch from Inicio, out of its way. -->
 							{#if data.callable.length || simOn}
 								<button

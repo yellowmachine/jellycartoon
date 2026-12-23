@@ -2,10 +2,19 @@ import { describe, expect, test } from 'bun:test';
 import type { CarView } from '#lib/cars.ts';
 import { carWithStreet } from './car-street.ts';
 
+const insurance = {
+	plate: null,
+	insurer: null,
+	assistancePhone: null,
+	policyNumber: null,
+	insuredUntil: null
+};
+
 const parked = (lon: number, trip = false, when = new Date(0)): CarView => ({
 	id: 1,
 	name: 'Kia',
-	place: { at: [lon, 37], when, by: null, note: null, trip }
+	place: { at: [lon, 37], when, by: null, note: null, trip },
+	insurance
 });
 
 describe('the street a car is in', () => {
@@ -57,7 +66,7 @@ describe('the street a car is in', () => {
 	test('no car, or no place: as it is', async () => {
 		const never = async () => 'Calle';
 		expect(await carWithStreet(null, never)).toBeNull();
-		const unknown: CarView = { id: 1, name: 'Kia', place: null };
+		const unknown: CarView = { id: 1, name: 'Kia', place: null, insurance };
 		expect(await carWithStreet(unknown, never)).toEqual(unknown);
 	});
 });

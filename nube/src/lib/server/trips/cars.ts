@@ -2,7 +2,7 @@ import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { car, carDriver, trip, user } from '#lib/server/db/schema.ts';
 import { asWholeFamily } from '#lib/server/family.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
-import { latestPlace, type CarPlace, type CarView } from '#lib/cars.ts';
+import { latestPlace, type CarInsurance, type CarPlace, type CarView } from '#lib/cars.ts';
 import type { LngLat } from 'comun/road.ts';
 import { who } from './trips.ts';
 
@@ -22,7 +22,14 @@ export async function listCars(k: Kitchen): Promise<CarView[]> {
 				lat: car.lat,
 				parkedAt: car.parkedAt,
 				by: user.name,
-				note: car.note
+				note: car.note,
+				insurance: {
+					plate: car.plate,
+					insurer: car.insurer,
+					assistancePhone: car.assistancePhone,
+					policyNumber: car.policyNumber,
+					insuredUntil: car.insuredUntil
+				}
 			})
 			.from(car)
 			.leftJoin(user, eq(user.id, car.parkedBy))
@@ -39,7 +46,12 @@ export async function listCars(k: Kitchen): Promise<CarView[]> {
 		const ended: CarPlace | null = t?.last
 			? { at: [t.last[0], t.last[1]], when: t.endedAt, by: t.by, note: null, trip: true }
 			: null;
-		return { id: c.id, name: c.name, place: latestPlace(marked, ended) };
+		return {
+			id: c.id,
+			name: c.name,
+			place: latestPlace(marked, ended),
+			insurance: c.insurance
+		};
 	});
 }
 
@@ -87,13 +99,25 @@ export async function setMyCar(k: Kitchen, carId: number | null) {
 	});
 }
 
-/** A new one (no `id`), or its new name. The first one, of whoever adds it if they had none. */
-export async function saveCar(k: Kitchen, id: number | null, name: string) {
+/**
+ * A new one (no `id`), or its new name and insurance (without it, as it was). The first one, of
+ * whoever adds it if they had none.
+ */
+export async function saveCar(
+	k: Kitchen,
+	id: number | null,
+	name: string,
+	insurance?: CarInsurance
+) {
 	await k.run(async (tx) => {
-		if (id !== null) return void (await tx.update(car).set({ name }).where(eq(car.id, id)));
+		if (id !== null)
+			return void (await tx
+				.update(car)
+				.set({ name, ...insurance })
+				.where(eq(car.id, id)));
 		const [added] = await tx
 			.insert(car)
-			.values({ familyId: k.familyId, name })
+			.values({ familyId: k.familyId, name, ...insurance })
 			.returning({ id: car.id });
 		if (k.userId)
 			await tx

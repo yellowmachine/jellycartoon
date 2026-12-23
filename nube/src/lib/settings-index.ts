@@ -213,7 +213,8 @@ export const SETTINGS_INDEX: SettingsEntry<SettingsTab, SettingsShown>[] = [
 		id: 'coches',
 		tab: 'familia',
 		title: 'Coches',
-		words: 'coche coches dónde está aparcado aparcar parking mi coche el tuyo furgo'
+		words:
+			'coche coches dónde está aparcado aparcar parking mi coche el tuyo furgo seguro asistencia grúa matrícula póliza'
 	},
 	{
 		id: 'avisos-paginas',

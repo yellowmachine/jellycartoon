@@ -120,6 +120,28 @@ describe('cars', () => {
 		expect((await listTrips(ana))[0]!.carId).toBe(furgo.id);
 	});
 
+	test('its insurance, kept when only its name changes', async () => {
+		const rojo = (await listCars(ana)).find((c) => c.name === 'El rojo')!;
+		expect(rojo.insurance.assistancePhone).toBeNull();
+		const insurance = {
+			plate: '1234 BCD',
+			insurer: 'Seguros Sol',
+			assistancePhone: '900 123 456',
+			policyNumber: 'P-1',
+			insuredUntil: '2027-03-14'
+		};
+		await saveCar(alberto, rojo.id, 'El rojo', insurance);
+		await saveCar(ana, rojo.id, 'El rojo');
+		const seen = (await listCars(ana)).find((c) => c.id === rojo.id)!;
+		expect(seen.insurance).toEqual(insurance);
+		// Not another family’s to change.
+		await saveCar(otra, rojo.id, 'Mío', { ...insurance, assistancePhone: '666' });
+		expect((await listCars(ana)).find((c) => c.id === rojo.id)).toMatchObject({
+			name: 'El rojo',
+			insurance
+		});
+	});
+
 	test('not another family’s car', async () => {
 		const [rojo] = await listCars(ana);
 		expect(await parkCar(otra, rojo!.id, [0, 0], null, null)).toBe(false);

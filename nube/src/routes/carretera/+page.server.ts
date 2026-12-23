@@ -14,6 +14,8 @@ import { stationsInfo } from '#lib/server/radio.ts';
 import { kitchenOf } from '#lib/server/fridge.ts';
 import { podcastLists } from '#lib/server/podcasts/podcasts.ts';
 import { listSavedPlaces, listSavedRoutes } from '#lib/server/trips/places.ts';
+import { listCars, myCarId } from '#lib/server/trips/cars.ts';
+import { withAssistance } from '#lib/cars.ts';
 import { recordsTrips } from '#lib/server/trips/trips.ts';
 import { KEPT_SOURCE } from '#lib/offline-pages.ts';
 import { calls } from '#lib/server/calls.ts';
@@ -88,20 +90,25 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			recordTrips,
 			podcasts: [],
 			inProgress: [],
-			callable: []
+			callable: [],
+			// The device's own copy (assistance-kept.ts): this HTML is as old as the version.
+			assisted: null
 		};
 	}
-	const [info, map, lists, places, routes, recordTrips, callable, sources] = await Promise.all([
-		stationsInfo(),
-		hasMap(),
-		podcastLists(k),
-		listSavedPlaces(k),
-		listSavedRoutes(k),
-		recordsTrips(k),
-		// Who of the family to call from the car (#330).
-		calls.callable(locals.user!.id),
-		musicSources(locals.user!.id)
-	]);
+	const [info, map, lists, places, routes, recordTrips, callable, sources, cars, myCar] =
+		await Promise.all([
+			stationsInfo(),
+			hasMap(),
+			podcastLists(k),
+			listSavedPlaces(k),
+			listSavedRoutes(k),
+			recordsTrips(k),
+			// Who of the family to call from the car (#330).
+			calls.callable(locals.user!.id),
+			musicSources(locals.user!.id),
+			listCars(k),
+			myCarId(k)
+		]);
 	const own = sources.current === 'propia';
 	const kept = {
 		own,
@@ -111,6 +118,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		routes,
 		recordTrips,
 		callable,
+		/** «Asistencia» (#794): the cars with a number to call, theirs first. */
+		assisted: withAssistance(cars, myCar),
 		podcasts: lists.podcasts.flatMap((p) => (p.latest ? [{ ...p, latest: p.latest }] : [])),
 		inProgress: lists.inProgress
 	};

@@ -145,7 +145,7 @@ import { messages } from '#lib/server/messages.ts';
 import { callButtons } from '#lib/server/call-buttons.ts';
 import { familyLinks } from '#lib/server/family-links.ts';
 import { deleteCar, listCars, myCarId, saveCar, setMyCar } from '#lib/server/trips/cars.ts';
-import { MAX_CAR_NAME } from '#lib/cars.ts';
+import { MAX_CAR_NAME, parseInsurance } from '#lib/cars.ts';
 import { setSummaryChoice, summaryChoice } from '#lib/server/summary.ts';
 import {
 	isNoticeView,
@@ -357,7 +357,7 @@ export const load: PageServerLoad = async ({ locals, request, cookies, url }) =>
 		/** What they weigh, by day, the last first: for the kcal of their walks. */
 		weights: (await weight.list(locals.user!.id)).reverse(),
 		/** The family's cars (#317), and theirs. */
-		cars: (await listCars(k)).map(({ id, name }) => ({ id, name })),
+		cars: (await listCars(k)).map(({ id, name, insurance }) => ({ id, name, insurance })),
 		myCar: await myCarId(k),
 		/** «Mi barra»: what the family has, and which of it they keep in their own bar. */
 		mySections: mySectionList(
@@ -798,7 +798,10 @@ export const actions: Actions = {
 		if (!name) return fail(400, { carProblem: 'Falta el nombre del coche' });
 		if ((await listCars(k)).some((c) => c.id !== id && fold(c.name) === fold(name)))
 			return fail(400, { carProblem: `Ya hay uno que se llama «${name}»` });
-		await saveCar(k, id, name);
+		// Only the whole form has it: adding one asks just its name.
+		const insurance = form.has('assistancePhone') ? parseInsurance(form) : undefined;
+		if (insurance && 'problem' in insurance) return fail(400, { carProblem: insurance.problem });
+		await saveCar(k, id, name, insurance);
 	},
 	deleteCar: async ({ request, locals }) => {
 		const id = Number((await request.formData()).get('id'));
