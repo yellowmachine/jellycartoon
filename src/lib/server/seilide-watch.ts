@@ -1,6 +1,7 @@
 import { auth } from '#lib/server/auth.ts';
 import { usableDiscovery } from '#lib/seilide-account.ts';
 import { log } from '#lib/server/log.ts';
+import { restartHouse } from '#lib/server/restart-house.ts';
 import { nube, NUBE_PROVIDER, nubeDiscoveryUrl } from '#lib/server/nube-login.ts';
 
 /**
@@ -12,7 +13,6 @@ import { nube, NUBE_PROVIDER, nubeDiscoveryUrl } from '#lib/server/nube-login.ts
 const EVERY = 60_000;
 
 let back = false;
-let restarting = false;
 
 /** Seilide answers again, and the house needs a restart to enter with it. */
 export const seilideIsBack = () => back;
@@ -41,17 +41,9 @@ export async function startWatchingSeilide() {
 	timer.unref();
 }
 
-/**
- * The house, down and up again by Docker's `restart: unless-stopped`: its own SIGTERM, as when
- * Docker stops it (hooks.server.ts). Only once Seilide answers, so nobody can restart it otherwise,
- * and after a moment, for the answer to get to the browser.
- */
+/** Only once Seilide answers: anyone at the door may ask, and cannot restart it otherwise. */
 export function restartForSeilide() {
 	if (!back) return false;
-	if (!restarting) {
-		restarting = true;
-		log.info('nube', 'Reinicio pedido desde /login para entrar con Seilide');
-		setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500);
-	}
+	restartHouse('Reinicio pedido desde /login para entrar con Seilide');
 	return true;
 }

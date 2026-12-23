@@ -37,6 +37,13 @@ export interface UploadPlace {
 	stored: (relative: string, size: number) => void | Promise<void>;
 }
 
+/** Between one piece and the next, less than this. */
+const PIECE_MS = 30_000;
+let lastPieceAt = 0;
+
+/** Something is being uploaded now, anywhere in the house (for restart.ts). */
+export const uploadingNow = () => Date.now() - lastPieceAt < PIECE_MS;
+
 const exists = (file: string) =>
 	stat(file).then(
 		() => true,
@@ -84,6 +91,9 @@ export function makeUploadServer(place: UploadPlace) {
 			expirationPeriodInMilliseconds: EXPIRE_MS
 		}),
 		maxSize: place.maxFile,
+		async onIncomingRequest(req) {
+			if (req.method === 'POST' || req.method === 'PATCH') lastPieceAt = Date.now();
+		},
 		async onUploadCreate(_req, upload) {
 			if (Date.now() - lastClean > CLEAN_EVERY_MS) {
 				lastClean = Date.now();
@@ -110,6 +120,7 @@ export function makeUploadServer(place: UploadPlace) {
 			// The store's notes about it, beside where its pieces were.
 			await rm(`${upload.storage!.path}.json`, { force: true });
 			await place.stored(path.relative(place.root, file), upload.size ?? 0);
+			lastPieceAt = 0;
 			return {};
 		}
 	});

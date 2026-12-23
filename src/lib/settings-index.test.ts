@@ -32,7 +32,8 @@ const admin: SettingsShown = {
 	screensaver: {},
 	houseVoice: {},
 	kids: {},
-	twoFactor: {}
+	twoFactor: {},
+	canRestart: true
 };
 /** A child: none of the house's, nor their history. */
 const kid: SettingsShown = {
@@ -47,7 +48,8 @@ const kid: SettingsShown = {
 	cloudKeys: null,
 	shortcuts: null,
 	houseVoice: null,
-	kids: null
+	kids: null,
+	canRestart: false
 };
 
 test('every section of the index is on the page, once', () => {
