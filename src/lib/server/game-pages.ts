@@ -7,10 +7,12 @@ import { gameTotals } from '#lib/server/game-sessions.ts';
 import {
 	allGames,
 	fetchPictures,
+	firstCovers,
 	findGame,
 	gameBackdropUrl,
 	gamePictures,
 	gameRow,
+	gamesOf,
 	lookUpGame,
 	SYSTEMS,
 	systemCovers,
@@ -35,26 +37,25 @@ export const consoleCards = async () =>
 			id: s.id,
 			name: s.name,
 			count: s.games.length,
-			images: Object.values(await systemCovers(s.id, s.games, false)).slice(0, MOSAIC)
+			images: await firstCovers(s.id, s.games, MOSAIC)
 		}))
 	);
 
-/** A console's games, each with its box. */
+/** A console's games; their boxes, as they are shown (coversOf). */
 export async function consolePage(id: string) {
 	const system = (await allGames()).find((s) => s.id === id);
 	if (!system) error(404, 'No hay juegos de esa consola');
 	return {
 		name: SYSTEMS[system.id].name,
-		games: system.games.map(({ file, title }) => ({ file, title })),
-		// Those missing are fetched from libretro, while the page is already shown.
-		covers: systemCovers(system.id, system.games).catch((problem): Record<string, string> => {
-			log.warn('juegos', 'No se pudieron bajar las carátulas', {
-				system: system.id,
-				error: problem
-			});
-			return {};
-		})
+		games: system.games.map(({ file, title }) => ({ file, title }))
 	};
+}
+
+/** The boxes of some of a console's games, by file: those missing, fetched from libretro first. */
+export async function coversOf(id: string, files: string[]) {
+	const asked = new Set(files);
+	const games = (await gamesOf(id)).filter((g) => asked.has(g.file));
+	return systemCovers(id, games);
 }
 
 /** Only what the page shows. */

@@ -24,6 +24,7 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import SaveDeleteButton from 'comun/components/games/SaveDeleteButton.svelte';
 	import { formatPlayed } from 'comun/format.ts';
+	import { SYSTEMS } from 'comun/game-systems.ts';
 
 	let { system, file, game, backdrop, info }: GameCardProps = $props();
 
@@ -61,6 +62,12 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 	class="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-6 py-3 font-semibold text-zinc-950 hover:bg-lime-300"
 	><SectionIcon name="juegos" class="h-6 w-6" />Jugar</a
 >
+{#if SYSTEMS[system]?.keyboard}
+	<p class="mt-3 text-sm text-zinc-300">
+		Con mando o con teclado, sin elegir: funcionan los dos a la vez. Qué tecla es cada botón del
+		mando se cambia jugando, en Menú → Teclas del mando.
+	</p>
+{/if}
 {#if game.played.seconds >= 60 && game.played.last}
 	<p class="mt-3 text-sm text-zinc-300">
 		Has jugado {formatPlayed(game.played.seconds)} · la última vez, {when(game.played.last)}

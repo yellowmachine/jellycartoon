@@ -21,12 +21,13 @@ export const consoleGames = (who: Who, system: string) =>
 		`/juegos/paginas/${encodeURIComponent(system)}`
 	);
 
-export const consoleCovers = (who: Who, system: string) =>
-	askHouse<Record<string, string>>(
+/** The boxes of some of a console's games, by file; null, libretro has none. */
+export const consoleCovers = (who: Who, system: string, files: string[]) =>
+	askHouse<Record<string, string | null>>(
 		who.id,
 		who.email,
 		`/juegos/paginas/${encodeURIComponent(system)}/caratulas`,
-		{},
+		{ method: 'POST', body: JSON.stringify({ files }) },
 		SLOW_MS
 	);
 

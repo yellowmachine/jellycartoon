@@ -165,7 +165,7 @@ Bun.serve({
 				name: 'Super Nintendo',
 				games: [{ file: 'tula.sfc', title: 'Tula y la bellota' }]
 			});
-		if (pathname === '/api/v1/juegos/paginas/snes/caratulas') return json({});
+		if (pathname === '/api/v1/juegos/paginas/snes/caratulas') return json({ 'tula.sfc': null });
 		if (pathname === '/api/v1/juegos/paginas/snes/tula.sfc')
 			return json({
 				title: 'Tula y la bellota',

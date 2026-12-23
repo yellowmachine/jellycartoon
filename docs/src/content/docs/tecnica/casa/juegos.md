@@ -30,12 +30,20 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   tener el mismo email en las dos), y las partidas son las de la tele. Sin RetroDECK, Steam ni
   cambiar shaders; los botones del mando y las estadísticas se cambian y se ven en la casa.
 - En `/tv/juegos`, una tarjeta por consola; dentro, sus juegos en cuadrícula, cada uno con su
-  carátula.
+  carátula. Con más de 60 juegos salen además sus primeras letras (`#`, números y signos), y los
+  juegos van apareciendo al bajar. En `/juegos`, en la casa y en Seilide, también un buscador por
+  cualquier parte del título; la letra o lo buscado queda en la dirección (`?letra=M`,
+  `?buscar=manic`).
+- En los juegos de Amstrad y Spectrum funcionan a la vez el mando, con las teclas de cada juego, y
+  un teclado, cuyas teclas van tal cual al ordenador emulado.
 - Las imágenes vienen de las miniaturas de
   [libretro](https://docs.libretro.com/guides/roms-playlists-thumbnails/) (las de RetroArch), sin
-  cuenta: la carátula al abrir la consola, y la pantalla de título y una captura al abrir el juego.
-  Se buscan por el nombre No-Intro del fichero, como `Tetris (World).zip`: con otro nombre no las
-  encuentra. Se guardan en `HOST_DATA_DIR/juegos`.
+  cuenta: la carátula al salir el juego en la lista de su consola, y la pantalla de título y una captura al abrir el juego.
+  Se bajan de sus repositorios de [GitHub](https://github.com/libretro-thumbnails), porque
+  `thumbnails.libretro.com` contestaba 404 a todo (diciembre de 2026). La lista de nombres de cada
+  consola se lee una vez al día: vale el nombre exacto del fichero, como `Tetris (World).zip`, o el
+  de otra versión con el mismo título. Se buscan solo las de los juegos que se ven, y la página
+  dice cuántas lleva. Se guardan en `HOST_DATA_DIR/juegos`.
 - Cada juego tiene su página, con «Jugar» y lo que se sabe de él: la primera vez que se abre se
   busca en Wikidata entre los juegos de su consola (año, desarrolladora, género, modos, música) y
   se trae el resumen de la Wikipedia. Si hay dudas, la página pregunta cuál es.

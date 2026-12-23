@@ -133,22 +133,10 @@ export function nameOf(file: string) {
 /** «Super Mario World (Europe)» → «Super Mario World»: no region or version. */
 export const titleOf = (name: string) => name.replace(/(\s*[([][^)\]]*[)\]])+$/, '').trim() || name;
 
-/** libretro's pictures (https://docs.libretro.com/guides/roms-playlists-thumbnails/). */
+/** libretro's pictures (libretro-pictures.ts), by our name for them, to its folders. */
 export const LIBRETRO_PICTURES = {
 	titulo: 'Named_Titles',
 	captura: 'Named_Snaps',
 	caratula: 'Named_Boxarts'
 } as const;
 export type LibretroPicture = keyof typeof LIBRETRO_PICTURES;
-
-/** libretro's name for a game: its full name, with these characters as `_`. */
-const libretroName = (fullName: string) => fullName.replace(/[&*/:`<>?\\|"]/g, '_');
-
-/** Where libretro has that picture of the game, if it has it. */
-export const libretroPicture = (system: string, fullName: string, kind: LibretroPicture) =>
-	[
-		'https://thumbnails.libretro.com',
-		encodeURIComponent(SYSTEMS[system].libretro),
-		LIBRETRO_PICTURES[kind],
-		`${encodeURIComponent(libretroName(fullName))}.png`
-	].join('/');
