@@ -110,10 +110,14 @@
 						emulator.changeSettingOption('keyboardInput', 'enabled');
 						pressKeys(emulator);
 					}
-					if (web && window.EJS_core === 'crocods') chooseWithKeys(emulator);
+					if (window.EJS_core === 'crocods') {
+						diskList(emulator);
+						typeKeys(emulator);
+					}
 					await loadCartridge(emulator).catch(() => {});
 					emulator.on('saveSaveFiles', sendCartridge);
 					ready.resolve();
+					window.listUp?.();
 				};
 				const loader = document.createElement('script');
 				loader.src = window.EJS_pathtodata + 'loader.js';
@@ -268,28 +272,78 @@
 			}
 
 			/**
-			 * CrocoDS' list of a disk's files, with the keyboard too: it only hears the joypad, and with
-			 * the keyboard given to the core EmulatorJS makes no key a button. The arrows and Enter are
-			 * its cross and A until one is chosen, with whatever it is; again when the game restarts,
+			 * CrocoDS' list of a disk's files, with a browser's keyboard too: it only hears the joypad, and
+			 * with the keyboard given to the core EmulatorJS makes no key a button. The arrows and Enter
+			 * are its cross and A until one is chosen or it is closed (B); again when the game restarts,
 			 * as the list comes back. The core does not tell whether there is a list: a disk that runs
 			 * by itself gets them as its joystick too, until the first Enter.
+			 *
+			 * A saved game loaded while the list is up leaves it over the game, and choosing in it would
+			 * start the disk again: its B closes it, once the game goes on (it is loaded from the menu).
 			 */
-			function chooseWithKeys(emulator) {
+			function diskList(emulator) {
 				const A = 8;
+				const B = 0;
 				const BUTTONS = { ArrowUp: 4, ArrowDown: 5, Enter: A, NumpadEnter: A };
 				const manager = emulator.gameManager;
 				const simulate = manager.simulateInput.bind(manager);
 				const restart = manager.restart.bind(manager);
 				let choosing = true;
+				/** Which time the list is up. */
+				let turn = 0;
 				const held = new Set();
 				manager.simulateInput = (player, button, value) => {
-					if (button === A && value) choosing = false;
+					if ((button === A || button === B) && value) choosing = false;
 					return simulate(player, button, value);
 				};
 				manager.restart = () => {
 					choosing = true;
-					return restart();
+					const restarted = restart();
+					window.listUp();
+					return restarted;
 				};
+				/** The page around may choose for the person (GamePlayer): each time the list comes up. */
+				window.listUp = () => {
+					turn++;
+					parent.dispatchEvent(new Event('juegos:lista'));
+				};
+				/** The disk, to look for what to run in it. */
+				window.disk = () => manager.FS.readFile(`/${emulator.fileName}`);
+				/**
+				 * The file in that place of the list, as with the gamepad: down to it, and A. Not if the
+				 * person has chosen meanwhile, or has loaded a saved game; waits while in the menu.
+				 */
+				window.runFile = async (place) => {
+					const mine = turn;
+					const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+					const press = async (button) => {
+						while (emulator.paused) await wait(100);
+						if (!choosing || turn !== mine) return;
+						manager.simulateInput(0, button, 1);
+						await wait(80);
+						simulate(0, button, 0);
+						await wait(80);
+					};
+					// The list takes nothing until it is drawn.
+					await wait(400);
+					for (let i = 0; i < place; i++) await press(5);
+					await press(A);
+				};
+				const loadState = manager.loadState.bind(manager);
+				manager.loadState = (state) => {
+					const loaded = loadState(state);
+					if (choosing) {
+						choosing = false;
+						const close = () => {
+							if (emulator.paused) return void setTimeout(close, 50);
+							simulate(0, B, 1);
+							setTimeout(() => simulate(0, B, 0), 150);
+						};
+						close();
+					}
+					return loaded;
+				};
+				if (!web) return;
 				addEventListener(
 					'keydown',
 					(e) => {
@@ -308,6 +362,72 @@
 					},
 					true
 				);
+			}
+
+			/**
+			 * What CrocoDS needs for some keys to reach the game, the keyboard's or the gamepad's:
+			 *
+			 * - It lets go of 2, 3, 6, 7 and Enter in every frame, as they are its X, Y, L2, R2 and Start
+			 *   and those are not pressed. So their buttons go down with them.
+			 * - It is a French CPC, with no option for another: the row of numbers types symbols, and the
+			 *   numbers with Shift. So Shift goes down with each: a game that reads letters gets the
+			 *   number, and one that reads places, its key.
+			 */
+			function typeKeys(emulator) {
+				const BUTTONS = { Digit2: 9, Digit3: 1, Digit6: 12, Digit7: 13, Enter: 3 };
+				const target = document.querySelector(window.EJS_player);
+				const isDigit = (code) => /^Digit\d$/.test(code);
+				/** What is down now, of the keys above and the numbers. */
+				const down = new Set();
+				/** The Shifts really held, which stay down after the number. */
+				const shifts = new Set();
+				const own = new WeakSet();
+				const shift = (type) => {
+					const event = new KeyboardEvent(type, {
+						code: 'ShiftLeft',
+						bubbles: true,
+						cancelable: true
+					});
+					own.add(event);
+					fromPad.add(event);
+					target.dispatchEvent(event);
+				};
+				const digits = () => [...down].some(isDigit);
+				const button = (code, value) => {
+					if (code in BUTTONS) emulator.gameManager.simulateInput(0, BUTTONS[code], value);
+				};
+				const release = (code) => {
+					if (!down.delete(code)) return;
+					button(code, 0);
+					if (isDigit(code) && !digits() && !shifts.size) shift('keyup');
+				};
+				addEventListener(
+					'keydown',
+					(e) => {
+						if (own.has(e) || e.repeat) return;
+						if (e.code.startsWith('Shift')) shifts.add(e.code);
+						if (emulator.paused || down.has(e.code)) return;
+						if (!isDigit(e.code) && !(e.code in BUTTONS)) return;
+						if (isDigit(e.code) && !digits() && !shifts.size) shift('keydown');
+						down.add(e.code);
+						button(e.code, 1);
+					},
+					true
+				);
+				addEventListener(
+					'keyup',
+					(e) => {
+						if (own.has(e)) return;
+						shifts.delete(e.code);
+						release(e.code);
+					},
+					true
+				);
+				// The menu takes the focus: its keyup would go to the page around.
+				addEventListener('blur', () => {
+					shifts.clear();
+					for (const code of [...down]) release(code);
+				});
 			}
 
 			/**

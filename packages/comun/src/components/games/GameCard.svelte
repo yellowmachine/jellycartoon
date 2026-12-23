@@ -70,7 +70,8 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 	{#if SYSTEMS[system]?.keyboard === 'amstrad'}
 		<p class="mt-2 text-sm text-zinc-300">
 			Si sale una lista de archivos, elige con las flechas e Intro, o con la cruceta y A del mando.
-			Suele ser el que ya está marcado, o el que acaba en BAS.
+			Suele ser el que ya está marcado, o el que acaba en BAS. Si arranca el que no es, en Menú →
+			Elegir archivo sale la lista.
 		</p>
 	{/if}
 {/if}
