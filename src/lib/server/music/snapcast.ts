@@ -290,6 +290,8 @@ async function loadEntry(
 		playlist_entry_id: number;
 	};
 	entries.set(result.playlist_entry_id, entry);
+	// mpv stays paused from one file to another: something new put on after a pause would be silent.
+	if (how.flags === 'replace') await mpv.command(['set_property', 'pause', false]);
 	// start-file may have arrived before the entry was known.
 	if (current === result.playlist_entry_id) {
 		show(entry);
@@ -325,8 +327,10 @@ export async function queueOnSnapcast(
 	if (options.replace) owner = options.who ?? null;
 	else owner ??= options.who ?? null;
 	if (!options.replace) {
-		// append-play: it starts if nothing was on.
+		// append-play: it starts if nothing was on, though mpv was left paused.
+		const idle = !state.active;
 		for (const t of tracks) await load(t.track, t.path, { flags: 'append-play' });
+		if (idle) await mpv.command(['set_property', 'pause', false]);
 	} else {
 		const start = Math.min(Math.max(options.start ?? 0, 0), tracks.length - 1);
 		entries.clear();

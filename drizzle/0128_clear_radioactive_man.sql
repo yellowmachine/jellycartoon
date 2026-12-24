@@ -1,0 +1,1 @@
+ALTER TABLE "music_queue" ADD COLUMN "playing" boolean;

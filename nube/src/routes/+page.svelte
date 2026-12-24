@@ -3,6 +3,7 @@
 	import Home from '#lib/components/Home.svelte';
 	import ShortcutRow from '#lib/components/ShortcutRow.svelte';
 	import SummaryCard from '#lib/components/SummaryCard.svelte';
+	import SeguirAqui from '#lib/components/SeguirAqui.svelte';
 	import ChargesNotice from '#lib/components/ChargesNotice.svelte';
 	import CardIcon from '#lib/components/CardIcon.svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
@@ -65,6 +66,7 @@
 		{/if}
 	</div>
 {:else if data.home}
+	{#if shows('/musica')}<SeguirAqui />{/if}
 	{#if shows('/gastos')}<ChargesNotice charges={data.charges ?? []} />{/if}
 	{#each data.companions ?? [] as c (c.familyId)}
 		<!-- «Compañía» (#469): someone who lives alone in a linked family. -->

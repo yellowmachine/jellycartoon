@@ -75,3 +75,17 @@ export function moveIndexes(
 	if (to === from + 1 || (to === playlist.length && from === playlist.length - 1)) return null;
 	return [from, to];
 }
+
+/**
+ * The house's own songs in the queue, by id, for whoever goes on with it elsewhere (#801): not the
+ * DJ's words nor what is not the library's; `index`, the one on, or the next one if it is not one.
+ */
+export function queuedSongs(queue: SnapcastQueue) {
+	const isSong = ({ track: t }: SnapcastQueue['items'][number]) => !t.clip && !t.src;
+	const songs = queue.items.filter(isSong);
+	const before = queue.items.slice(0, Math.max(queue.index, 0)).filter(isSong).length;
+	return {
+		ids: songs.map((i) => i.track.id),
+		index: Math.min(before, Math.max(songs.length - 1, 0))
+	};
+}

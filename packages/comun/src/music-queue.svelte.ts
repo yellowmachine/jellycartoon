@@ -172,6 +172,8 @@ export function keepQueue() {
 		// the player would then not clear the queue, and it would come back (#45).
 		const answer = res?.ok ? await res.json().catch(() => ({})) : null;
 		if (answer && mine === sent) savedAt = answer.savedAt;
+		// It goes on in Seilide, on the phone (#801): the house's answer, only.
+		if (answer?.pause === true) music.pause();
 	}
 
 	/**
