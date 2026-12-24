@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import MusicBackground from 'comun/components/MusicBackground.svelte';
 	import { vista } from '#lib/vista.svelte.ts';
+	import SeguirAqui from '#lib/components/SeguirAqui.svelte';
 	import TabIcon from '#lib/components/TabIcon.svelte';
 	import type { LayoutProps } from './$types';
 
@@ -61,6 +62,8 @@
 		>
 	{/if}
 </nav>
+
+{#if !data.family?.kid && !vista.kiosk}<SeguirAqui />{/if}
 
 {#if !own && (data.houseProblem || data.passProblem)}
 	<p class="mb-6 rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm">

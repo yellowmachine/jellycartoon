@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { MusicTrack } from 'comun/music.ts';
-import { moveIndexes, queueOf, type KnownEntry } from './snapcast-queue.ts';
+import { moveIndexes, queuedSongs, queueOf, type KnownEntry } from './snapcast-queue.ts';
 
 const song = (id: number, title: string): MusicTrack => ({
 	id,
@@ -62,5 +62,26 @@ describe('dragged in mpv’s playlist', () => {
 		expect(moveIndexes(playlist, 13, null)).toBeNull();
 		expect(moveIndexes(playlist, 12, 12)).toBeNull();
 		expect(moveIndexes(playlist, 99, 10)).toBeNull();
+	});
+});
+
+describe('the songs to go on with elsewhere (#801)', () => {
+	const item = (id: number, extra: Partial<MusicTrack> = {}) => ({
+		itemId: id,
+		track: { ...song(id, `Canción ${id}`), ...extra }
+	});
+	const clip = { clip: { id: 'x', text: 'Y ahora…' } };
+
+	test('without the DJ’s words nor what is not the library’s, and the one on among them', () => {
+		const items = [item(1), item(2, clip), item(3), item(0, { src: 'snapcast' }), item(4)];
+		expect(queuedSongs({ items, index: 4, radio: false })).toEqual({ ids: [1, 3, 4], index: 2 });
+		// The DJ speaking: the song after.
+		expect(queuedSongs({ items, index: 1, radio: false }).index).toBe(1);
+	});
+
+	test('speaking at the end, the last one; nothing on, the first', () => {
+		expect(queuedSongs({ items: [item(1), item(2, clip)], index: 1, radio: false }).index).toBe(0);
+		expect(queuedSongs({ items: [item(1)], index: -1, radio: false }).index).toBe(0);
+		expect(queuedSongs({ items: [], index: -1, radio: false })).toEqual({ ids: [], index: 0 });
 	});
 });

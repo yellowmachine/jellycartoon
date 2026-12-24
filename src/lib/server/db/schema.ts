@@ -945,6 +945,8 @@ export const musicQueue = pgTable('music_queue', {
 	changedBy: text('changed_by').notNull(),
 	/** The queue is Modo DJ's, as it was started: brought back so (#700). */
 	dj: jsonb('dj').$type<DjOptions>(),
+	/** Sounding when saved (#801); null, not said (Subsonic's apps, or from before). */
+	playing: boolean('playing'),
 	/** Set by the app, to the millisecond: closing the player only clears its own save. */
 	updatedAt: timestamp('updated_at', { precision: 3 }).notNull()
 });

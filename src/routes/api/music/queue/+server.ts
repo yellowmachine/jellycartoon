@@ -1,6 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { tracksById } from '#lib/server/music/albums.ts';
+import { askedToPause } from '#lib/server/music/queue-out.ts';
 import { clearQueue, getQueue, saveQueue } from '#lib/server/music/queue.ts';
 import { parseQueueSave, type SavedQueue } from 'comun/music.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -46,7 +47,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		// Never in the way of saving the queue.
 		log.warn('música', 'No se pudo apuntar el tiempo escuchado', { userId, error: problem });
 	}
-	return json({ savedAt: savedAt.toISOString() });
+	// Gone on with in Seilide (#801): this browser is told to stop here, at its next save.
+	const pause = queue.playing === true && askedToPause(userId);
+	return json({ savedAt: savedAt.toISOString(), ...(pause ? { pause } : {}) });
 };
 
 /** The player was closed: its own save goes, not one from another device after it. */

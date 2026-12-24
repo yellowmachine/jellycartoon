@@ -692,16 +692,9 @@ export interface OwnFolderTrack extends OwnTrackRow {
 	album: TrackAlbum;
 }
 
-/**
- * A folder of the bucket (#534, phase 3), as the house's Carpetas: its folders and its own tracks,
- * from what was read of it (not listed again). `path` relative to the music's folder; null, none
- * such, or no bucket.
- */
-export async function ownFolder(familyId: string, path: string) {
-	const clean = anyFolderOf(path);
-	const b = clean === null ? null : await bucketOf(familyId);
-	if (clean === null || !b) return null;
-	const rows = await asFamily(familyId, (tx) =>
+/** Every track of the family's bucket, with what is needed of its album. */
+const trackRows = (familyId: string) =>
+	asFamily(familyId, (tx) =>
 		tx
 			.select({
 				id: ownTrack.id,
@@ -715,6 +708,8 @@ export async function ownFolder(familyId: string, path: string) {
 				key: ownTrack.key,
 				albumTitle: ownAlbum.title,
 				customTitle: ownAlbum.customTitle,
+				albumArtist: ownAlbum.artist,
+				customArtist: ownAlbum.customArtist,
 				loose: ownAlbum.loose,
 				coverKey: ownAlbum.coverKey,
 				coverFile: ownAlbum.coverFile
@@ -722,32 +717,47 @@ export async function ownFolder(familyId: string, path: string) {
 			.from(ownTrack)
 			.innerJoin(ownAlbum, eq(ownAlbum.id, ownTrack.albumId))
 	);
-	const view = folderView(rows, b.prefix, clean.replace(/\/$/, ''));
-	if (!view) return null;
-	return {
-		...view,
-		tracks: view.tracks.map(
-			({
-				key: _key,
-				albumTitle,
-				customTitle,
-				loose,
-				coverKey,
-				coverFile,
-				...t
-			}): OwnFolderTrack => ({
-				...t,
-				album: {
-					id: t.albumId,
-					title: customTitle ?? albumTitle,
-					hasCover: Boolean(coverKey || coverFile),
-					coverVersion: coverKey ?? coverFile,
-					folder: loose ? albumTitle : undefined
-				}
-			})
-		)
-	};
+
+const withAlbum = ({
+	key: _key,
+	albumTitle,
+	customTitle,
+	albumArtist: _albumArtist,
+	customArtist: _customArtist,
+	loose,
+	coverKey,
+	coverFile,
+	...t
+}: Awaited<ReturnType<typeof trackRows>>[number]): OwnFolderTrack => ({
+	...t,
+	album: {
+		id: t.albumId,
+		title: customTitle ?? albumTitle,
+		hasCover: Boolean(coverKey || coverFile),
+		coverVersion: coverKey ?? coverFile,
+		folder: loose ? albumTitle : undefined
+	}
+});
+
+/**
+ * A folder of the bucket (#534, phase 3), as the house's Carpetas: its folders and its own tracks,
+ * from what was read of it (not listed again). `path` relative to the music's folder; null, none
+ * such, or no bucket.
+ */
+export async function ownFolder(familyId: string, path: string) {
+	const clean = anyFolderOf(path);
+	const b = clean === null ? null : await bucketOf(familyId);
+	if (clean === null || !b) return null;
+	const view = folderView(await trackRows(familyId), b.prefix, clean.replace(/\/$/, ''));
+	return view && { ...view, tracks: view.tracks.map(withAlbum) };
 }
+
+/** Every track, for the player, with the artists it goes by: to find it by its name (#801). */
+export const ownTracks = async (familyId: string) =>
+	(await trackRows(familyId)).map((row) => ({
+		track: withAlbum(row),
+		artists: [row.artist, row.customArtist, row.albumArtist]
+	}));
 
 /**
  * A client only to sign addresses, one per bucket and keys: without the checksum the SDK now asks
