@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { PUBLIC_TURNSTILE_SITE_KEY } from '$app/env/public';
 	import { installApp } from '#lib/install-app.svelte.ts';
 	import InstallApp from '#lib/components/InstallApp.svelte';
 	import Dibujo from 'comun/components/Dibujo.svelte';
 	import Caracol from '#lib/components/Caracol.svelte';
+	import Turnstile from '#lib/components/Turnstile.svelte';
 	import SectionIcon, { type Section } from 'comun/components/SectionIcon.svelte';
 	import { field } from '#lib/styles.ts';
 
@@ -100,6 +102,9 @@
 		'curl -fsSL https://raw.githubusercontent.com/yellowmachine/jellycartoon/main/install.sh | sh';
 
 	let sending = $state(false);
+	/** The robots' check, and whether it has let this one through; without its key, nothing to check. */
+	let robots = $state<Turnstile>();
+	let checked = $state(!PUBLIC_TURNSTILE_SITE_KEY);
 	let copied = $state(false);
 
 	async function copy() {
@@ -237,8 +242,7 @@
 		<h2 class="text-center text-2xl font-bold">Pedir acceso</h2>
 		{#if form?.asked}
 			<p class="mt-6 rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
-				¡Apuntado! Te hemos mandado un correo, y cuando tengas acceso te llegará otro con el enlace
-				para crear tu familia.
+				¡Apuntado! Cuando tengas acceso te llegará un correo con el enlace para crear tu familia.
 			</p>
 		{:else}
 			<p class="mt-2 mb-6 text-center text-sm text-zinc-400">
@@ -250,8 +254,9 @@
 				class="space-y-4"
 				use:enhance={() => {
 					sending = true;
-					return async ({ update }) => {
+					return async ({ result, update }) => {
 						await update();
+						if (result.type !== 'success') robots?.reset();
 						sending = false;
 					};
 				}}
@@ -287,11 +292,18 @@
 				</label>
 				<!-- Only robots see it, and fill it in (+page.server.ts). -->
 				<input name="web" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden" />
+				{#if PUBLIC_TURNSTILE_SITE_KEY}
+					<Turnstile
+						siteKey={PUBLIC_TURNSTILE_SITE_KEY}
+						bind:this={robots}
+						onready={(ready) => (checked = ready)}
+					/>
+				{/if}
 				{#if form?.error}
 					<p class="text-sm text-red-400">{form.error}</p>
 				{/if}
 				<button
-					disabled={sending}
+					disabled={sending || !checked}
 					class="w-full rounded-md bg-amber-500 py-2 font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
 				>
 					{sending ? 'Enviando…' : 'Pedir acceso'}

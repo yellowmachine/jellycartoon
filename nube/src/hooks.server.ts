@@ -10,6 +10,7 @@ import { noteCosts } from '#lib/server/ai-spend.ts';
 import { keepBlocks } from '#lib/server/ai-stopped.ts';
 import { migrateToKms } from '#lib/server/kms-migrate.ts';
 import { isKidAccount, kidMayOpen } from '#lib/server/kids.ts';
+import { robots } from '#lib/server/robots.ts';
 import { rejectMalformedPath } from 'comun/server/malformed-path.ts';
 // The smart plugs' hub (#396), left on globalThis for server.js and the Vite plugin.
 import '#lib/server/plugs/plugs.ts';
@@ -26,6 +27,10 @@ import '#lib/server/plugs/notices.ts';
  */
 export const init: ServerInit = () => {
 	if (building) return;
+	if (!dev && !robots.on)
+		console.warn(
+			'[turnstile] Faltan PUBLIC_TURNSTILE_SITE_KEY o TURNSTILE_SECRET_KEY: «Pedir acceso» no comprueba si es un robot'
+		);
 	startScheduler();
 	noteCosts();
 	keepBlocks();

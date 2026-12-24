@@ -89,6 +89,16 @@ export const variables = defineEnvVars({
 		description: 'Who the emails come from, e.g. `Seilide <no-reply@seilide.app>`.',
 		schema: (value) => value || 'Seilide <no-reply@seilide.app>'
 	},
+	PUBLIC_TURNSTILE_SITE_KEY: {
+		description:
+			"Cloudflare Turnstile's site key, against robots in the landing page's «Pedir acceso»: public, read when the app starts. Without it or the secret one, nothing is checked.",
+		public: true,
+		schema: (value) => value?.trim() || undefined
+	},
+	TURNSTILE_SECRET_KEY: {
+		description: "Turnstile's secret key, to ask Cloudflare whether a form's token is good.",
+		schema: (value) => value?.trim() || undefined
+	},
 	LEGAL_NAME: {
 		description:
 			'Who answers for this Seilide and its data, for /privacidad (GDPR, art. 13): a name. Public.',

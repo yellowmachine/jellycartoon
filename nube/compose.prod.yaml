@@ -65,6 +65,9 @@ services:
       LEGAL_NAME: ${LEGAL_NAME:-}
       LEGAL_EMAIL: ${LEGAL_EMAIL:-}
       LEGAL_HOSTING: ${LEGAL_HOSTING:-}
+      # Cloudflare Turnstile, against robots in «Pedir acceso»: without the two, nothing is checked.
+      PUBLIC_TURNSTILE_SITE_KEY: ${PUBLIC_TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       # The app's emails (the landing page's «Pedir acceso»): Proton's SMTP. Without SMTP_HOST, none.
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

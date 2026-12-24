@@ -9,7 +9,7 @@
 	 */
 	let { data }: PageProps = $props();
 
-	const REVIEWED = '23 de diciembre de 2026';
+	const REVIEWED = '24 de diciembre de 2026';
 
 	/** Each with what it is sent, and when. */
 	const SERVICES: { name: string; when: string; what: string }[] = [
@@ -42,6 +42,11 @@
 			name: 'Proton',
 			when: 'Los correos',
 			what: 'Tu dirección y el correo: invitaciones, contraseña, avisos de seguridad y, si lo eliges, lo que llega a tu buzón.'
+		},
+		{
+			name: 'Cloudflare Turnstile (empresa de Estados Unidos)',
+			when: 'Al llegar al formulario de pedir acceso, en la portada',
+			what: 'Comprueba que no eres un robot. Recibe tu dirección IP y datos técnicos de tu navegador y de la conexión, no lo que escribes. Cloudflare los usa también para detectar mejor a los robots.'
 		},
 		{
 			name: 'bunq',
