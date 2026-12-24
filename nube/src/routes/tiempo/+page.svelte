@@ -177,7 +177,11 @@
 					d.day === shown.day && 'bg-zinc-800 ring-1 ring-amber-500/60'
 				]}
 			>
-				<span class="text-xs text-zinc-400">{i === 0 ? 'Hoy' : weekdayShort(d.day)}</span>
+				<span class="text-center text-xs text-zinc-400"
+					>{i === 0 ? 'Hoy' : weekdayShort(d.day)}<br /><span
+						class="text-sm text-zinc-200 tabular-nums">{Number(d.day.slice(8))}</span
+					></span
+				>
 				<WeatherIcon code={d.code} class="h-6 w-6 {frozenColor(d.frozen)}" />
 				<span class="font-semibold tabular-nums">{d.max}°</span>
 				<span class={['tabular-nums', d.min <= 0 ? 'text-cyan-300' : 'text-zinc-500']}
