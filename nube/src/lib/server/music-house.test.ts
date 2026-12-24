@@ -61,12 +61,18 @@ mock.module('#lib/server/satellites.ts', () => ({
 	familySatellites: async () => [{ id: 'dormitorio', name: 'Dormitorio' }],
 	snapserverOf: async () => '192.168.1.50'
 }));
+mock.module('#lib/server/own-music.ts', () => ({
+	bucketOf: async () => null,
+	ownTracks: async () => []
+}));
+mock.module('#lib/server/radio.ts', () => ({ streamFor: async () => null }));
 mock.module('#lib/server/push.ts', () => ({ notify: async () => {} }));
 mock.module('#lib/server/inbox.ts', () => ({ tell: async () => {} }));
 mock.module('#lib/server/agenda/agenda.ts', () => ({ toldOf: async () => [] }));
 
 const { houseCallAnswered, houseCallsFor, musicHousePlace, tellMusicHouse } =
 	await import('./music-house.ts');
+const { houseOffers, pauseHouse } = await import('./house-queue.ts');
 const { ringDue, ringingFor, stopRingingAt } = await import('./alarms/alarms.ts');
 
 const k: Kitchen = { familyId: 'A', userId: null, run: (fn) => asFamily('A', (tx) => fn(tx)) };
@@ -190,6 +196,37 @@ describe('calls to the music house', () => {
 			(e: unknown) => e
 		)) as HouseProblem;
 		expect(problem.unreachable).toBe(true);
+	});
+});
+
+describe('«Seguir aquí» from the music house (#801)', () => {
+	const ana = { id: 'u1', email: 'ana@example.test' };
+
+	test('its speakers paused, and on again, in the person’s name', async () => {
+		for (const [action, value] of [
+			['pause', true],
+			['resume', false]
+		] as const) {
+			const told = pauseHouse(ana, 'A', { home: 'musica', where: 'altavoces' }, action);
+			const call = await satelliteAnswers('dormitorio', () => ({ status: 200, body: {} }));
+			expect(await told).toBeNull();
+			expect(call).toMatchObject({
+				method: 'POST',
+				path: '/api/v1/musica/snapcast',
+				body: { action: 'pause', value },
+				headers: { 'x-persona': ana.email }
+			});
+		}
+	});
+
+	test('from before this, without satellites, or without one: nothing', async () => {
+		const asked = houseOffers(ana, 'A', 'musica');
+		const call = await satelliteAnswers('dormitorio', () => ({ status: 404, body: {} }));
+		expect(call).toMatchObject({ method: 'GET', path: '/api/v1/musica/cola' });
+		expect(await asked).toEqual([]);
+		here = [];
+		expect(await houseOffers(ana, 'A', 'musica')).toEqual([]);
+		expect(await houseOffers(ana, 'B', 'musica')).toEqual([]);
 	});
 });
 

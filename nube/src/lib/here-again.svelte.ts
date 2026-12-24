@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { music } from 'comun/music-player.svelte.ts';
 import { asTrack, playable } from '#lib/own-music.ts';
-import { placeNow, type HouseOffer } from '#lib/house-queue.ts';
+import { HOMES, placeNow, type Home, type HouseOffer } from '#lib/house-queue.ts';
 
 /**
  * «Seguir aquí» (#801) in this browser: what sounds in the house, asked now and then while a page
@@ -14,8 +14,10 @@ const EVERY_MS = 30_000;
 /** Not sounding here by then (no coverage, refused by the browser): the house is left as it is. */
 const GIVE_UP_MS = 30_000;
 
-export interface Taken {
-	where: HouseOffer['where'];
+/** Which of those sounding. */
+type Source = Pick<HouseOffer, 'home' | 'where'>;
+
+export interface Taken extends Source {
 	missing: number;
 	/** `waiting`, not yet sounding here; `on`, both; `failed`, the house could not be paused. */
 	house: 'waiting' | 'paused' | 'on' | 'failed' | 'silent';
@@ -23,33 +25,46 @@ export interface Taken {
 }
 
 class HereAgain {
-	offers = $state.raw<HouseOffer[]>([]);
+	/** Each house's, as it answers. */
+	#found = $state.raw<Record<Home, HouseOffer[]>>({ casa: [], musica: [] });
+	readonly offers = $derived(HOMES.flatMap((home) => this.#found[home]));
 	/** What was brought, until its notice is closed. */
 	taken = $state<Taken | null>(null);
-	#askedAt = 0;
-	#asking = false;
+	#askedAt: Record<Home, number> = { casa: 0, musica: 0 };
+	#asking = new Set<Home>();
+	/** Forgotten meanwhile (something was brought): an answer on its way is not shown. */
+	#round = 0;
 	#waiting: ReturnType<typeof setInterval> | undefined;
 
-	async #look() {
+	#forget() {
+		this.#round++;
+		this.#found = { casa: [], musica: [] };
+	}
+
+	async #look(home: Home) {
 		// Something sounds here already: it is not asked, nor offered.
-		if (this.#asking || document.hidden || music.playing || this.taken?.house === 'waiting') return;
-		this.#asking = true;
+		if (document.hidden || music.playing || this.taken?.house === 'waiting') return;
+		if (this.#asking.has(home)) return;
+		this.#asking.add(home);
+		const round = this.#round;
+		let found: HouseOffer[] = [];
 		const at = Date.now();
 		try {
-			const res = await fetch('/api/music/en-casa');
-			this.offers = res.ok ? await res.json() : [];
+			const res = await fetch(`/api/music/en-casa?casa=${home}`);
+			if (res.ok) found = await res.json();
 			// Told somewhere in between: half the trip.
-			this.#askedAt = (at + Date.now()) / 2;
+			if (round === this.#round) this.#askedAt[home] = (at + Date.now()) / 2;
 		} catch {
-			this.offers = [];
+			// No connection: nothing to go on with.
 		} finally {
-			this.#asking = false;
+			this.#asking.delete(home);
 		}
+		if (round === this.#round) this.#found = { ...this.#found, [home]: found };
 	}
 
 	/** While a page shows it; returns how to stop. */
 	watch() {
-		const look = () => void this.#look();
+		const look = () => HOMES.forEach((home) => void this.#look(home));
 		look();
 		const timer = setInterval(look, EVERY_MS);
 		document.addEventListener('visibilitychange', look);
@@ -61,7 +76,7 @@ class HereAgain {
 
 	/** Where it would go on now; null, nothing of it can sound here. */
 	#place(o: HouseOffer) {
-		return placeNow(o, (Date.now() - this.#askedAt) / 1000, (t) => playable(t.mime));
+		return placeNow(o, (Date.now() - this.#askedAt[o.home]) / 1000, (t) => playable(t.mime));
 	}
 
 	canTake(o: HouseOffer) {
@@ -72,8 +87,8 @@ class HereAgain {
 	take(o: HouseOffer) {
 		const place = o.radio ? null : this.#place(o);
 		if (!o.radio && !place) {
-			this.offers = [];
-			void this.#look();
+			this.#forget();
+			void this.#look(o.home);
 			return;
 		}
 		const startSec = place?.startSec ?? 0;
@@ -97,12 +112,13 @@ class HereAgain {
 		// Loaded where it was (MusicBar), and played in this same tap.
 		flushSync();
 		music.resume();
-		this.offers = [];
-		this.taken = { where: o.where, missing: place?.missing ?? 0, house: 'waiting' };
-		this.#pauseWhenSounding(o.where, startSec);
+		this.#forget();
+		const source = { home: o.home, where: o.where };
+		this.taken = { ...source, missing: place?.missing ?? 0, house: 'waiting' };
+		this.#pauseWhenSounding(source, startSec);
 	}
 
-	#pauseWhenSounding(where: HouseOffer['where'], startSec: number) {
+	#pauseWhenSounding(source: Source, startSec: number) {
 		clearInterval(this.#waiting);
 		const since = Date.now();
 		// By what was put on: something else since is not it.
@@ -115,18 +131,18 @@ class HereAgain {
 			if (music.current !== track || music.radio?.uuid !== radio) return stop('silent');
 			if (music.playing && music.positionSec > startSec + 0.3) {
 				clearInterval(this.#waiting);
-				return void this.house('pause', where);
+				return void this.house('pause', source);
 			}
 			if (Date.now() - since > GIVE_UP_MS) stop('silent');
 		}, 250);
 	}
 
 	/** The house paused, or on again («Que siga también en casa»). */
-	async house(action: 'pause' | 'resume', where: HouseOffer['where']) {
+	async house(action: 'pause' | 'resume', { home, where }: Source) {
 		const res = await fetch('/api/music/en-casa', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ where, action })
+			body: JSON.stringify({ home, where, action })
 		}).catch(() => null);
 		if (!this.taken) return;
 		if (res?.ok) {

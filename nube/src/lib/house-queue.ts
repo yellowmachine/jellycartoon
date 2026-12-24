@@ -7,7 +7,15 @@ import type { OwnFolderTrack } from '#lib/server/own-music.ts';
  * family's bucket) alone. Its songs already found there, for the tap to sound at once: a browser
  * that waits for the house between the tap and the sound may not let it sound.
  */
+/**
+ * Which house: the family's, or its music house (#762), a second one that Seilide asks through a
+ * satellite. Each is asked on its own: one that is off does not keep the other waiting.
+ */
+export const HOMES = ['casa', 'musica'] as const;
+export type Home = (typeof HOMES)[number];
+
 export interface HouseOffer extends Pick<HouseQueue, 'where' | 'device' | 'repeat' | 'index'> {
+	home: Home;
 	/** The one on, as the house says it. */
 	title: string;
 	artist: string;
@@ -17,9 +25,15 @@ export interface HouseOffer extends Pick<HouseQueue, 'where' | 'device' | 'repea
 	songs: { track: OwnFolderTrack | null; durationSec: number | null }[];
 }
 
-/** «En casa», «En la TV». */
-export const placeOf = (o: Pick<HouseOffer, 'where' | 'device'>) =>
-	o.where === 'altavoces' || !o.device ? 'En casa' : `En ${o.device}`;
+/** «en casa», «en la casa de música». */
+export const homeName = (home: Home) => (home === 'musica' ? 'en la casa de música' : 'en casa');
+
+/** To begin a sentence. */
+export const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** «En casa», «En la casa de música», «En la TV». */
+export const placeOf = (o: Pick<HouseOffer, 'home' | 'where' | 'device'>) =>
+	o.where === 'altavoces' || !o.device ? upperFirst(homeName(o.home)) : `En ${o.device}`;
 
 /**
  * Where the house is in the queue `elapsedSec` after it was told, and those that can sound here from

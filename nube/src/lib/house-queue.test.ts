@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { placeNow, placeOf, type HouseOffer } from './house-queue.ts';
+import { homeName, placeNow, placeOf, type HouseOffer } from './house-queue.ts';
 
 type Songs = HouseOffer['songs'];
 const track = (id: number) => ({ id, mime: 'audio/flac' }) as NonNullable<Songs[number]['track']>;
@@ -62,6 +62,10 @@ describe('placeNow (#801)', () => {
 });
 
 test('where it sounds, in words', () => {
-	expect(placeOf({ where: 'altavoces', device: null })).toBe('En casa');
-	expect(placeOf({ where: 'navegador', device: 'la TV' })).toBe('En la TV');
+	expect(placeOf({ home: 'casa', where: 'altavoces', device: null })).toBe('En casa');
+	expect(placeOf({ home: 'casa', where: 'navegador', device: 'la TV' })).toBe('En la TV');
+	expect(placeOf({ home: 'musica', where: 'altavoces', device: null })).toBe(
+		'En la casa de música'
+	);
+	expect(homeName('musica')).toBe('en la casa de música');
 });

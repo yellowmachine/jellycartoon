@@ -36,7 +36,7 @@ export async function speakersNow(who: Who): Promise<SpeakersNow> {
 }
 
 /** The buttons: each as the house's API takes it. */
-const ORDERS = {
+export const ORDERS = {
 	pause: { action: 'pause', value: true },
 	resume: { action: 'pause', value: false },
 	next: { action: 'next' },
