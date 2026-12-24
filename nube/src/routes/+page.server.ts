@@ -9,6 +9,9 @@ import { comingCharges } from '#lib/server/expenses/charges.ts';
 import { homeOf, homeWeather, unreadInbox } from '#lib/server/home.ts';
 import { homeSummary } from '#lib/server/summary.ts';
 import { nextTrip } from '#lib/server/trips/planned.ts';
+import { clientIp } from '#lib/server/client-ip.ts';
+import { tally } from '#lib/server/tally.ts';
+import { robots } from '#lib/server/robots.ts';
 import { askForAccess } from '#lib/server/waitlist.ts';
 import { EMAIL } from '#lib/invitation.ts';
 import { news } from '#lib/server/news.ts';
@@ -70,9 +73,14 @@ export const load: PageServerLoad = async ({ locals }) => {
 	}
 };
 
+/** «Pedir acceso», for each address: those let through, not the ones sent back to be put right. */
+const ASKS_PER_HOUR = 5;
+const asks = tally(60 * 60_000);
+
 export const actions: Actions = {
 	/** «Pedir acceso», from the landing page. */
-	ask: async ({ request, cookies }) => {
+	ask: async (event) => {
+		const { request, cookies } = event;
 		const form = await request.formData();
 		const name = String(form.get('name') ?? '')
 			.trim()
@@ -85,10 +93,29 @@ export const actions: Actions = {
 			String(form.get('message') ?? '')
 				.trim()
 				.slice(0, 2000) || null;
+		const ip = clientIp(event);
+		const tooMany = () =>
+			fail(429, {
+				name,
+				email,
+				message,
+				error: 'Se ha pedido acceso varias veces desde tu conexión. Prueba dentro de una hora.'
+			});
+		if (asks.count(ip) >= ASKS_PER_HOUR) return tooMany();
 		// A field people do not see: only robots fill it in. They are told it went well.
 		if (form.get('web')) return { asked: true };
 		if (!name || !EMAIL.test(email))
 			return fail(400, { name, email, message, error: 'Escribe tu nombre y un email válido' });
+		if (!(await robots.passes(form)))
+			return fail(400, {
+				name,
+				email,
+				message,
+				error: 'No se ha podido comprobar que no eres un robot. Inténtalo otra vez.'
+			});
+		// Again, now that nothing is waited for: many at once would all have passed the first.
+		if (asks.count(ip) >= ASKS_PER_HOUR) return tooMany();
+		asks.add(ip);
 		// Come from a walk shared by link (#434): whose it was, also if taken back since.
 		const seen = cookies.get(SEEN_SHARE.name);
 		const referredBy = seen ? await sharedWalks.sharerOf(seen).catch(() => null) : null;

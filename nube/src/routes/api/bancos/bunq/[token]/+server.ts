@@ -1,4 +1,5 @@
 import { bank, fromBunq, userOfHook } from '#lib/server/banks/bank.ts';
+import { clientIp } from '#lib/server/client-ip.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -6,15 +7,13 @@ import type { RequestHandler } from './$types';
  * by the token, and their new payments are then asked for with their session (bunq.ts). Answered
  * at once, as bunq tries again if it waits; the looking goes on after.
  */
-export const POST: RequestHandler = async ({ params, request, getClientAddress }) => {
-	// Behind the VPS's proxy: the address it saw, the last one it added.
-	const forwarded = request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim();
-	const ip = forwarded || getClientAddress();
+export const POST: RequestHandler = async (event) => {
+	const ip = clientIp(event);
 	if (!fromBunq(ip)) {
 		console.warn('[banco] Una llamada que no viene de bunq', { ip });
 		return new Response(null, { status: 403 });
 	}
-	const userId = await userOfHook(params.token);
+	const userId = await userOfHook(event.params.token);
 	if (userId) void bank.sync(userId);
 	return new Response(null, { status: 200 });
 };

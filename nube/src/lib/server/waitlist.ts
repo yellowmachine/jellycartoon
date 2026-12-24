@@ -2,12 +2,13 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from './db/index.ts';
 import { invitation, user, waitlist } from './db/schema.ts';
-import { sendWaitlistNotice, sendWaitlistReceived } from './emails.ts';
+import { sendWaitlistNotice } from './emails.ts';
 
 /**
  * A family asking to come in (the landing page's «Pedir acceso»). Asking again changes nothing and
- * says nothing different, so the form does not tell who has asked or has an account. The emails go
- * after, without holding the answer: the request is kept even if they fail.
+ * says nothing different, so the form does not tell who has asked or has an account. The notice to
+ * the administrator goes after, without holding the answer: the request is kept even if it fails.
+ * Nothing is sent to whoever asks: anyone can write anyone's address there.
  */
 export async function askForAccess(request: {
 	email: string;
@@ -27,9 +28,6 @@ export async function askForAccess(request: {
 		.onConflictDoNothing()
 		.returning({ id: waitlist.id });
 	if (!added) return;
-	sendWaitlistReceived(request.email, request.name).catch((error) =>
-		console.error(`[waitlist] El correo a ${request.email} no salió:`, error)
-	);
 	sendWaitlistNotice(asked).catch((error) =>
 		console.error('[waitlist] El aviso al administrador no salió:', error)
 	);

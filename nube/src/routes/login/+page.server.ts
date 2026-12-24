@@ -1,6 +1,7 @@
 import { fail, redirect, type Cookies } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
 import type { Actions, PageServerLoad } from './$types';
+import { clientIp } from '#lib/server/client-ip.ts';
 import { auth } from '#lib/server/auth.ts';
 import { deviceOf } from '#lib/server/kid-login.ts';
 import { oauthReturn, signedOAuthQuery } from '#lib/server/oauth-return.ts';
@@ -61,9 +62,9 @@ function signedIn(
 	if (typeof user?.id !== 'string' || typeof user.email !== 'string') return;
 	let ip: string | null = null;
 	try {
-		ip = getClientAddress();
+		ip = clientIp({ request, getClientAddress });
 	} catch {
-		// Not known behind this proxy: the email says none.
+		// Not known: the email says none.
 	}
 	noteSignIn(
 		cookies,

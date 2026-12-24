@@ -28,6 +28,8 @@ cada arranque, después de las migraciones (`scripts/migrate.ts`): no hay SQL a 
    LEGAL_NAME="Nombre y apellidos"   # quién responde de los datos: público, en /privacidad
    LEGAL_EMAIL=privacidad@tu-dominio.com   # dónde escribirle: público también
    LEGAL_HOSTING="Ejemplo GmbH, en Alemania"   # de quién son los servidores y dónde
+   PUBLIC_TURNSTILE_SITE_KEY=…    # Cloudflare Turnstile, contra los robots en «Pedir acceso»
+   TURNSTILE_SECRET_KEY=…        # su clave secreta; sin las dos, no se comprueba nada
    SMTP_HOST=smtp.protonmail.ch  # los correos («Pedir acceso» de la portada); sin él, no se envían
    SMTP_USER=no-reply@seilide.app
    SMTP_PASS=…                   # el token SMTP de Proton
@@ -35,9 +37,22 @@ cada arranque, después de las migraciones (`scripts/migrate.ts`): no hay SQL a 
    # EMAIL_FROM="Seilide <no-reply@seilide.app>"   # quién manda los correos (por defecto, este)
    ```
 
-   Quien pide acceso desde la portada (`/`) queda apuntado en la tabla `waitlist`, recibe un correo,
-   y a `ADMIN_EMAIL` le llega un aviso (responderlo le escribe a esa persona). Sin `SMTP_HOST` no
-   se manda ningún correo: solo salen en el log.
+   Quien pide acceso desde la portada (`/`) queda apuntado en la tabla `waitlist`, y a `ADMIN_EMAIL` le
+   llega un aviso (responderlo le escribe a esa persona). A quien lo pide no se le manda nada hasta
+   que se le da acceso: cualquiera puede escribir ahí la dirección de otro. Sin `SMTP_HOST` no se
+   manda ningún correo: solo salen en el log.
+
+   Contra los robots, ese formulario tiene un campo trampa, 5 solicitudes por hora desde cada IP y
+   Turnstile. Sus claves salen de Cloudflare → Turnstile → Add widget, en modo Managed y con el
+   dominio de Seilide como hostname. Se leen al arrancar; si falta una, el log lo avisa y las
+   solicitudes entran sin comprobar. Para saber si funciona, un envío sin token tiene que dar un
+   fallo 400 y no apuntar a nadie:
+
+   ```sh
+   curl -s 'https://seilide.tu-dominio.com/?/ask' -H 'Origin: https://seilide.tu-dominio.com' \
+     -H 'Accept: application/json' -H 'x-sveltekit-action: true' \
+     -d name=Prueba -d email=prueba@example.com
+   ```
 
    Y las variables del KMS, en [Las claves de cada familia (KMS)](#las-claves-de-cada-familia-kms).
 

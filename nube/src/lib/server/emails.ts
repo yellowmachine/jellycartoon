@@ -28,20 +28,6 @@ function page(paragraphs: string[]) {
 </table></td></tr></table></body></html>`;
 }
 
-/** To whoever asked to come in: it is written down, and they will hear back. */
-export function sendWaitlistReceived(to: string, name: string) {
-	return sendMail({
-		to,
-		subject: `Hemos recibido tu petición para ${NAME}`,
-		html: page([
-			`Hola, ${escape(name)}:`,
-			`Gracias por querer probar ${NAME}. Tenemos apuntada tu petición y la miraremos pronto.`,
-			'Cuando tengas acceso te llegará otro correo con el enlace para crear tu familia: de momento no tienes que hacer nada.',
-			'Si quieres contarnos algo, responde a este correo.'
-		])
-	});
-}
-
 /** To the service's administrator: who asked, and what for; answering goes to them. */
 export function sendWaitlistNotice(request: {
 	email: string;
