@@ -75,3 +75,7 @@ de su Ajustes → Casa → «Seilide». Seilide no llega a ella desde fuera: la 
 él, solo a su `/api/v1/` (#762). Las alarmas con canción de esos satélites buscan la canción en su
 música y suenan desde ella, aunque la casa esté apagada. Si ninguna casa la pone (apagada, sin la
 canción, sin satélite que la llame), el satélite la dice él mismo, con su «din-don».
+
+Mientras una alarma suena con música, Seilide pregunta cada 20 segundos a la casa que la pone si
+sigue (`/api/v1/avisos/<id>`). Cuando se acaba, se pausa o alguien pone otra cosa, la alarma se da
+por parada y se dicen sus «buenos días», si los tiene.

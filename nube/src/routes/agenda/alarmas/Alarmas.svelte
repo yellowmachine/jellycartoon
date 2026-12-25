@@ -398,8 +398,8 @@
 					<span>
 						Y los buenos días
 						<span class="block text-xs text-zinc-400">
-							{e.withSong ? 'Al pararla, ' : 'A su hora, sin din-don, '}dice la hora, el tiempo, la
-							agenda de hoy y unos titulares.
+							{e.withSong ? 'Al pararla o al acabar la música, ' : 'A su hora, sin din-don, '}dice
+							la hora, el tiempo, la agenda de hoy y unos titulares.
 						</span>
 					</span>
 				</label>
