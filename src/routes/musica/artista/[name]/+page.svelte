@@ -1,6 +1,7 @@
 <script lang="ts">
 	import AlbumGrid from 'comun/components/AlbumGrid.svelte';
 	import MusicTargetSwitch from '#lib/components/MusicTargetSwitch.svelte';
+	import TracksActions from 'comun/components/TracksActions.svelte';
 	import TrackRows from 'comun/components/TrackRows.svelte';
 	import { musicTarget } from 'comun/music-target.svelte.ts';
 	import type { PageProps } from './$types';
@@ -9,6 +10,8 @@
 
 	/** Only where Snapcast is set up; elsewhere, always this device. */
 	const toSnapcast = $derived(data.snapcast && musicTarget.value === 'snapcast');
+	/** All their songs: their albums', one after another, and those in others'. */
+	const tracks = $derived([...data.albums.flatMap((a) => a.tracks), ...data.appearsOn]);
 </script>
 
 <svelte:head>
@@ -24,6 +27,12 @@
 		· {data.appearsOn.length === 1 ? '1 canción' : `${data.appearsOn.length} canciones`} en otros discos
 	{/if}
 </p>
+
+{#if tracks.length}
+	<div class="mb-6">
+		<TracksActions {tracks} {toSnapcast} key="artist" playlists={data.playlists} />
+	</div>
+{/if}
 
 {#if data.snapcast}
 	<div class="mb-6"><MusicTargetSwitch /></div>

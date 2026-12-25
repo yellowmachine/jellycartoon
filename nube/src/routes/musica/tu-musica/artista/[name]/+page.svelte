@@ -1,5 +1,6 @@
 <script lang="ts">
 	import AlbumGrid from 'comun/components/AlbumGrid.svelte';
+	import TracksActions from 'comun/components/TracksActions.svelte';
 	import TrackRows from 'comun/components/TrackRows.svelte';
 	import { musicTarget } from 'comun/music-target.svelte.ts';
 	import { asAlbum, OWN_LISTS_API } from '#lib/own-music.ts';
@@ -11,6 +12,8 @@
 
 	const albums = $derived(data.albums.map(asAlbum));
 	const appearsOn = $derived(data.appearsOn.map(asAlbum).flatMap((a) => a.tracks));
+	/** All their songs: their albums', one after another, and those in others'. */
+	const tracks = $derived([...albums.flatMap((a) => a.tracks), ...appearsOn]);
 </script>
 
 <svelte:head>
@@ -26,6 +29,17 @@
 		· {appearsOn.length === 1 ? '1 canción' : `${appearsOn.length} canciones`} en otros discos
 	{/if}
 </p>
+
+{#if tracks.length}
+	<div class="mb-6">
+		<TracksActions
+			{tracks}
+			key="artist"
+			playlists={vista.kiosk ? null : data.ownLists}
+			listEndpoint={OWN_LISTS_API}
+		/>
+	</div>
+{/if}
 
 {#if albums.length}
 	<AlbumGrid {albums} />

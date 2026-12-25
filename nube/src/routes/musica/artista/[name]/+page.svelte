@@ -1,11 +1,14 @@
 <script lang="ts">
 	import AlbumGrid from 'comun/components/AlbumGrid.svelte';
+	import TracksActions from 'comun/components/TracksActions.svelte';
 	import TrackRows from 'comun/components/TrackRows.svelte';
 	import { musicTarget } from 'comun/music-target.svelte.ts';
 	import type { PageProps } from './$types';
 
 	/** An artist (#253), as jellycartoon's: their albums, and their songs in others'. */
 	let { data }: PageProps = $props();
+	/** All their songs: their albums', one after another, and those in others'. */
+	const tracks = $derived([...data.albums.flatMap((a) => a.tracks), ...data.appearsOn]);
 </script>
 
 <svelte:head>
@@ -21,6 +24,10 @@
 		· {data.appearsOn.length === 1 ? '1 canción' : `${data.appearsOn.length} canciones`} en otros discos
 	{/if}
 </p>
+
+{#if tracks.length}
+	<div class="mb-6"><TracksActions {tracks} key="artist" playlists={data.playlists} /></div>
+{/if}
 
 {#if data.albums.length}
 	<AlbumGrid albums={data.albums} />
