@@ -70,6 +70,11 @@ mock.module('#lib/server/push.ts', () => ({ notify: async () => {} }));
 mock.module('#lib/server/inbox.ts', () => ({ tell: async () => {} }));
 mock.module('#lib/server/agenda/agenda.ts', () => ({ toldOf: async () => [] }));
 
+const greeted: string[] = [];
+mock.module('#lib/server/alarms/briefing.ts', () => ({
+	goodMorning: async (_: unknown, a: { label: string }) => void greeted.push(a.label)
+}));
+
 const { houseCallAnswered, houseCallsFor, musicHousePlace, tellMusicHouse } =
 	await import('./music-house.ts');
 const { houseOffers, pauseHouse } = await import('./house-queue.ts');
@@ -269,6 +274,62 @@ describe('alarms with its songs', () => {
 		const stop = await satelliteAnswers('dormitorio', () => ({ status: 200, body: {} }));
 		expect(stop.path).toBe('/api/v1/avisos/parar');
 		expect(houseAsked).toEqual([]);
+	});
+
+	/** Waking with its music since `minutes` ago, with a «buenos días». */
+	async function waking(label: string, minutes: number) {
+		await due(label, 'satelite:dormitorio', 'musica');
+		const [row] = await db
+			.update(alarm)
+			.set({
+				nextAt: null,
+				ringingSince: new Date(Date.now() - minutes * 60_000),
+				briefing: true
+			})
+			.where(eq(alarm.label, label))
+			.returning({ id: alarm.id });
+		return row!.id;
+	}
+	const rings = async (id: number) =>
+		(await db.select().from(alarm).where(eq(alarm.id, id)))[0]!.ringingSince !== null;
+
+	test('its music over: stopped by itself, with its «buenos días»', async () => {
+		const id = await waking('Se acaba', 5);
+		await ringDue(k);
+		const asked = await satelliteAnswers('dormitorio', () => ({
+			status: 200,
+			body: { sounds: false }
+		}));
+		expect(asked).toMatchObject({ method: 'GET', path: `/api/v1/avisos/${id}` });
+		await until(async () => !(await rings(id)));
+		// Its speakers go back to what they had.
+		const stop = await satelliteAnswers('dormitorio', () => ({ status: 200, body: {} }));
+		expect(stop).toMatchObject({ path: '/api/v1/avisos/parar', body: { id } });
+		await until(async () => greeted.includes('Se acaba'));
+	});
+
+	test('its music still on, or a music house from before: it goes on', async () => {
+		for (const reply of [
+			{ status: 200, body: { sounds: true } },
+			{ status: 404, body: {} }
+		]) {
+			const id = await waking(`Sigue ${reply.status}`, 5);
+			await ringDue(k);
+			await satelliteAnswers('dormitorio', () => reply);
+			await Bun.sleep(30);
+			expect(await rings(id)).toBe(true);
+			await db.delete(alarm).where(eq(alarm.id, id));
+		}
+	});
+
+	test('known to be over hours later: stopped, too late for its «buenos días»', async () => {
+		const id = await waking('De madrugada', 300);
+		await ringDue(k);
+		await satelliteAnswers('dormitorio', () => ({ status: 200, body: { sounds: false } }));
+		await until(async () => !(await rings(id)));
+		await satelliteAnswers('dormitorio', () => ({ status: 200, body: {} }));
+		await Bun.sleep(30);
+		expect(greeted).not.toContain('De madrugada');
 	});
 
 	test('its songs not there: the satellite says it itself', async () => {

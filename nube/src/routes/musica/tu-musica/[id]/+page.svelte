@@ -3,11 +3,10 @@
 	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import { enhance } from '$app/forms';
 	import AddToPlaylist from 'comun/components/AddToPlaylist.svelte';
-	import AddToQueue from 'comun/components/AddToQueue.svelte';
+	import TracksActions from 'comun/components/TracksActions.svelte';
 	import { vista } from '#lib/vista.svelte.ts';
 	import AlbumCover from 'comun/components/AlbumCover.svelte';
 	import { formatDuration } from 'comun/format.ts';
-	import { mixed } from 'comun/music.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 	import { musicTarget } from 'comun/music-target.svelte.ts';
 	import {
@@ -135,27 +134,12 @@
 			{album.tracks.length === 1 ? 'canción' : 'canciones'} · {formatDuration(totalSec)}
 		</p>
 		{#if tracks.length}
-			<div class="flex flex-wrap gap-2">
-				<button
-					class="rounded-md bg-amber-500 px-3 py-1.5 text-sm font-medium text-zinc-950 hover:bg-amber-400"
-					onclick={() => musicTarget.play(tracks, 0, false)}
-					><MediaIcon name="play" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Reproducir</button
-				>
-				<button
-					class="rounded-md border border-zinc-700 px-3 py-1.5 text-sm hover:bg-zinc-800"
-					onclick={() => musicTarget.play(mixed(tracks), 0, false)}
-					><MediaIcon name="shuffle" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Mezclar y
-					reproducir</button
-				>
-				<AddToQueue {tracks} toSnapcast={false} />
-				{#if !vista.kiosk}<AddToPlaylist
-						trackIds={tracks.map((t) => t.id)}
-						key="album"
-						playlists={data.ownLists}
-						endpoint={OWN_LISTS_API}
-						text="+ Añadir a una lista"
-					/>{/if}
-			</div>
+			<TracksActions
+				{tracks}
+				key="album"
+				playlists={vista.kiosk ? null : data.ownLists}
+				listEndpoint={OWN_LISTS_API}
+			/>
 		{/if}
 	</div>
 </div>

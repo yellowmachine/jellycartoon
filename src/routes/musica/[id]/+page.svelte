@@ -1,13 +1,13 @@
 <script lang="ts">
 	import MediaIcon from 'comun/components/MediaIcon.svelte';
-	import AddToQueue from 'comun/components/AddToQueue.svelte';
+	import TracksActions from 'comun/components/TracksActions.svelte';
 	import { enhance } from '$app/forms';
 	import AddToPlaylist from 'comun/components/AddToPlaylist.svelte';
 	import AlbumCover from 'comun/components/AlbumCover.svelte';
 	import MusicTargetSwitch from '#lib/components/MusicTargetSwitch.svelte';
 	import TitleForm from 'comun/components/TitleForm.svelte';
 	import { formatDuration } from 'comun/format.ts';
-	import { artistUrl, mixed } from 'comun/music.ts';
+	import { artistUrl } from 'comun/music.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 	import { musicTarget } from 'comun/music-target.svelte.ts';
 	import type { PageProps } from './$types';
@@ -89,27 +89,7 @@
 		<p class="mb-3 text-sm text-zinc-400">
 			{album.tracks.length} canciones · {formatDuration(totalSec)}
 		</p>
-		<div class="flex flex-wrap gap-2">
-			<button
-				class="rounded-md bg-amber-500 px-3 py-1.5 text-sm font-medium text-zinc-950 hover:bg-amber-400"
-				onclick={() => musicTarget.play(album.tracks, 0, toSnapcast)}
-				><MediaIcon name="play" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Reproducir</button
-			>
-			<!-- Shuffled once, then played in that order (comun/music.ts, `mixed`): here or on Snapcast. -->
-			<button
-				class="rounded-md border border-zinc-700 px-3 py-1.5 text-sm hover:bg-zinc-800"
-				onclick={() => musicTarget.play(mixed(album.tracks), 0, toSnapcast)}
-				><MediaIcon name="shuffle" class="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Mezclar y
-				reproducir</button
-			>
-			<AddToQueue tracks={album.tracks} {toSnapcast} />
-			<AddToPlaylist
-				trackIds={album.tracks.map((t) => t.id)}
-				key="album"
-				playlists={data.playlists}
-				text="+ Añadir a una lista"
-			/>
-		</div>
+		<TracksActions tracks={album.tracks} {toSnapcast} key="album" playlists={data.playlists} />
 	</div>
 </div>
 

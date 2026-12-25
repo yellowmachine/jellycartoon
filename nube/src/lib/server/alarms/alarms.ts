@@ -269,8 +269,13 @@ function briefingAfter(k: Kitchen, id: number, waitMs: number) {
 /**
  * «Parar»: the one ringing is quiet; one that does not come again is over. From here (the Agenda,
  * the banner, the voice), the house is told to stop sounding it; from the house, it already has.
+ * Its «buenos días» is said then, unless `briefing` is false.
  */
-export async function stopAlarm(k: Kitchen, id: number, { fromHouse = false } = {}) {
+export async function stopAlarm(
+	k: Kitchen,
+	id: number,
+	{ fromHouse = false, briefing = true } = {}
+) {
 	stoppedAt.set(id, Date.now());
 	const [row] = await k.run((tx) =>
 		tx
@@ -280,7 +285,7 @@ export async function stopAlarm(k: Kitchen, id: number, { fromHouse = false } = 
 			.returning({ id: alarm.id, briefing: alarm.briefing })
 	);
 	if (row && !fromHouse) void quietAtHouse(k.familyId, id);
-	if (row?.briefing) briefingAfter(k, id, 0);
+	if (row?.briefing && briefing) briefingAfter(k, id, 0);
 	changed(k.familyId);
 }
 
@@ -680,6 +685,7 @@ export async function ringDue(k: Kitchen) {
 		byMusicHouse.delete(row.id);
 		void ringAtHouse(k, row).catch((error) => console.warn('[avisos] Al avisar', error));
 	}
+	await musicOver(k);
 	// Only a notice, no one to stop it: over when the house's would stop sounding.
 	const unheard = await k.run((tx) =>
 		tx
@@ -697,6 +703,73 @@ export async function ringDue(k: Kitchen) {
 		tx.delete(alarm).where(lte(alarm.doneAt, new Date(now.getTime() - KEEP_DONE_MS)))
 	);
 	if (rows.length || unheard.length) changed(k.familyId);
+}
+
+/** Its music just asked for: not looked at yet. */
+const MUSIC_STARTS_MS = 60_000;
+/** How often the house is asked whether it goes on. */
+const MUSIC_ASK_MS = 20_000;
+/** Over for longer than this when it is known (the house was off): too late for «buenos días». */
+const BRIEFING_LATE_MS = 15 * 60_000;
+/** When each one's music was last asked for, and last known to sound. In memory. */
+const musicAsked = new Map<number, number>();
+const musicHeard = new Map<number, number>();
+
+/**
+ * The ones waking with music whose music is over (its last song, paused, or something else put on)
+ * are over too, with their «buenos días»: no one has to come and stop them. The house that plays it
+ * is asked, not waited for here; one from before this, or that does not answer, changes nothing.
+ */
+async function musicOver(k: Kitchen) {
+	const now = Date.now();
+	const rows = await k.run((tx) =>
+		tx
+			.select()
+			.from(alarm)
+			.where(
+				and(eq(alarm.action, 'musica'), lte(alarm.ringingSince, new Date(now - MUSIC_STARTS_MS)))
+			)
+	);
+	for (const row of rows) {
+		if (unplayed.has(row.id) || now - (musicAsked.get(row.id) ?? 0) < MUSIC_ASK_MS) continue;
+		musicAsked.set(row.id, now);
+		void askIfOver(k, row).catch((error) => {
+			if (!houseAsleep(error))
+				console.warn('[avisos] No se sabe si sigue la música', {
+					id: row.id,
+					error: String(error)
+				});
+		});
+	}
+}
+
+async function askIfOver(k: Kitchen, row: Row) {
+	const music = await musicOf(k, row);
+	if (!music) return;
+	const path = `/avisos/${row.id}`;
+	const { sounds } = music.satelliteId
+		? await (
+				await musicHouse()
+			).tellMusicHouse<{ sounds: boolean }>(k.familyId, path, {
+				method: 'GET',
+				satelliteId: music.satelliteId
+			})
+		: await tellHouse<{ sounds: boolean }>(k.familyId, path);
+	if (sounds) {
+		musicHeard.set(row.id, Date.now());
+		return;
+	}
+	// Known from this ring, or since it began: not from another day's.
+	const since = row.ringingSince!.getTime();
+	const heard = Math.max(since, musicHeard.get(row.id) ?? 0);
+	musicAsked.delete(row.id);
+	musicHeard.delete(row.id);
+	// Stopped, or rung again, while the house answered: not this one.
+	if ((await rowOf(k, row.id))?.ringingSince?.getTime() !== since) return;
+	// After a restart, not known here: its speakers go back to what they had there.
+	if (music.satelliteId) byMusicHouse.set(row.id, music.satelliteId);
+	console.info(`[avisos] Se acabó su música: «${row.label}»`, { id: row.id });
+	await stopAlarm(k, row.id, { briefing: Date.now() - heard < BRIEFING_LATE_MS });
 }
 
 /**

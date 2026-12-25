@@ -267,10 +267,9 @@
 							]}
 							aria-label={dayGlanceText(d, i)}
 						>
-							<span class="text-center text-xs text-zinc-400"
-								>{i === 0 ? 'Hoy' : weekdayShort(d.day)}<br /><span
-									class="text-sm text-zinc-200 tabular-nums">{Number(d.day.slice(8))}</span
-								></span
+							<span
+								class="text-[11px] tracking-tight whitespace-nowrap text-zinc-400 max-[359px]:text-[10px] sm:text-xs sm:tracking-normal"
+								>{i === 0 ? 'Hoy' : weekdayShort(d.day)}, {Number(d.day.slice(8))}</span
 							>
 							<WeatherIcon code={d.code} class="h-6 w-6" />
 							<span class="font-semibold tabular-nums">{d.max}°</span>

@@ -1,7 +1,13 @@
 import type { MusicTrack, SnapcastWhere } from 'comun/music.ts';
 import { log } from '#lib/server/log.ts';
 import { stopDjOnSnapcast } from './dj.ts';
-import { controlSnapcast, queueOnSnapcast, snapcastNow, soundOn } from './snapcast.ts';
+import {
+	controlSnapcast,
+	queueOnSnapcast,
+	snapcastNow,
+	snapcastNowLive,
+	soundOn
+} from './snapcast.ts';
 
 /**
  * An alarm's music (#703): where it rings (one speaker or the whole house), from low, rising in a
@@ -20,6 +26,8 @@ const STEP_MS = 3_000;
 
 let waking: {
 	alarmId: number;
+	/** Its songs, to tell them from what someone puts on after. */
+	trackIds: Set<number>;
 	/** `back`: what it had, for when it stops; `to`: where it rises. */
 	speakers: { id: string; back: number; to: number; now: number }[];
 	timer: ReturnType<typeof setInterval>;
@@ -61,20 +69,33 @@ export async function wakeUpWith(
 		// Up: kept, to go back to what each had when it stops.
 		if (done === 1) clearInterval(timer);
 	}, STEP_MS);
-	waking = { alarmId, speakers, timer };
+	waking = { alarmId, trackIds: new Set(tracks.map((t) => t.track.id)), speakers, timer };
 	log.info('avisos', 'Despierta con música', { alarmId, tracks: tracks.length, where });
 }
 
 /** Whether this alarm is the one waking with music. */
 export const wakingWith = (alarmId: number) => waking?.alarmId === alarmId;
 
-/** Stopped: the music stops and each speaker goes back to what it had, if not moved meanwhile. */
+/** Its songs are what sounds now: not over, nor paused, nor something else put on. */
+async function itsMusicOn(trackIds: Set<number>) {
+	const now = await snapcastNowLive();
+	return Boolean(now?.active && !now.paused && now.track && trackIds.has(now.track.id));
+}
+
+/** Whether this alarm's music still sounds: Seilide asks, to say its «buenos días» when it ends. */
+export const wakeUpSounds = async (alarmId: number) =>
+	waking?.alarmId === alarmId && (await itsMusicOn(waking.trackIds));
+
+/**
+ * Stopped: its music stops, but not what someone put on after it, and each speaker goes back to
+ * what it had, if not moved meanwhile.
+ */
 export async function endWakeUp() {
 	const was = waking;
 	if (!was) return;
 	waking = null;
 	clearInterval(was.timer);
-	await controlSnapcast({ action: 'stop' }).catch(() => {});
+	if (await itsMusicOn(was.trackIds)) await controlSnapcast({ action: 'stop' }).catch(() => {});
 	const known = snapcastNow().speakers ?? [];
 	await Promise.all(
 		was.speakers

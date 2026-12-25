@@ -39,29 +39,35 @@
 
 <!-- Tabs that are links: each view has its own address, and «back» works. -->
 <!-- Sideways on a phone, with their icons: a line that is a shadow, as AgendaTabs. -->
-<nav class="mb-6 flex gap-6 overflow-x-auto shadow-[inset_0_-1px_0] shadow-zinc-800">
-	<a href={base} class={tab(onAlbums)} aria-current={onAlbums ? 'page' : undefined}
-		><TabIcon href={base} />Álbumes</a
-	>
-	<a href="/musica/listas" class={tab(onLists)} aria-current={onLists ? 'page' : undefined}
-		><TabIcon href="/musica/listas" />Listas</a
-	>
-	<!-- The music as it is on disk (or in the bucket), with what has no album (podcasts, talks). -->
-	<a href="{base}/carpetas" class={tab(onFolders)} aria-current={onFolders ? 'page' : undefined}
-		><TabIcon href="{base}/carpetas" />Carpetas</a
-	>
-	<a href="/musica/cola" class={tab(onQueue)} aria-current={onQueue ? 'page' : undefined}
-		><TabIcon href="/musica/cola" />Cola</a
-	>
-	{#if canUpload}
-		<a
-			href="/musica/tu-musica/subir"
-			class={[tab(onUpload), 'ml-auto']}
-			aria-current={onUpload ? 'page' : undefined}
-			><TabIcon href="/musica/tu-musica/subir" />Subir</a
+<!-- In view under the bar (--header-h, its layout's) while scrolling, as Ajustes'. -->
+<div
+	class="sticky z-[5] -mx-4 mb-6 bg-zinc-950/90 px-4 pt-2 backdrop-blur"
+	style:top="var(--header-h, 0px)"
+>
+	<nav class="flex gap-6 overflow-x-auto shadow-[inset_0_-1px_0] shadow-zinc-800">
+		<a href={base} class={tab(onAlbums)} aria-current={onAlbums ? 'page' : undefined}
+			><TabIcon href={base} />Álbumes</a
 		>
-	{/if}
-</nav>
+		<a href="/musica/listas" class={tab(onLists)} aria-current={onLists ? 'page' : undefined}
+			><TabIcon href="/musica/listas" />Listas</a
+		>
+		<!-- The music as it is on disk (or in the bucket), with what has no album (podcasts, talks). -->
+		<a href="{base}/carpetas" class={tab(onFolders)} aria-current={onFolders ? 'page' : undefined}
+			><TabIcon href="{base}/carpetas" />Carpetas</a
+		>
+		<a href="/musica/cola" class={tab(onQueue)} aria-current={onQueue ? 'page' : undefined}
+			><TabIcon href="/musica/cola" />Cola</a
+		>
+		{#if canUpload}
+			<a
+				href="/musica/tu-musica/subir"
+				class={[tab(onUpload), 'ml-auto']}
+				aria-current={onUpload ? 'page' : undefined}
+				><TabIcon href="/musica/tu-musica/subir" />Subir</a
+			>
+		{/if}
+	</nav>
+</div>
 
 {#if !data.family?.kid && !vista.kiosk}<SeguirAqui />{/if}
 
