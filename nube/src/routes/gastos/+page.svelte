@@ -1003,6 +1003,7 @@
 								<span class="flex gap-1">
 									<input
 										bind:value={b.consumption}
+										data-no-money
 										inputmode="decimal"
 										class="{field} min-w-0 flex-1 text-right"
 									/>
@@ -1079,6 +1080,7 @@
 											event.currentTarget.value = quantityText(line.quantity);
 										}}
 										inputmode="decimal"
+										data-no-money
 										placeholder="Cant."
 										title="Cantidad: unidades, o kg si va al peso; vacía, 1"
 										aria-label="Cantidad de la línea {i + 1}"
@@ -1277,8 +1279,10 @@
 	</nav>
 
 	<section class="mb-6 rounded-lg bg-zinc-900 p-4">
-		<p class="text-3xl font-bold tabular-nums">{euros(total)}</p>
-		<p class="mb-3 text-sm text-zinc-400">
+		<p class="text-3xl font-bold tabular-nums" data-calc="Gastos de {monthName(data.month)}">
+			{euros(total)}
+		</p>
+		<p class="mb-3 text-sm text-zinc-400" data-calc="Gastos del mes anterior">
 			{data.previous
 				? `El mes anterior, ${euros(data.previous)}`
 				: 'Sin gastos apuntados el mes anterior'}
@@ -1287,8 +1291,12 @@
 		{#if data.income}
 			<p class="-mt-2 mb-3 text-sm">
 				<a href="/gastos/ingresos?mes={data.month}" class="text-zinc-400 hover:underline"
-					>Ingresos, <span class="text-emerald-400">{euros(data.income)}</span>; diferencia,
-					<span class={data.income - total < 0 ? 'text-red-400' : 'text-emerald-400'}
+					>Ingresos, <span class="text-emerald-400" data-calc="Ingresos de {monthName(data.month)}"
+						>{euros(data.income)}</span
+					>; diferencia,
+					<span
+						data-calc="Diferencia de {monthName(data.month)}"
+						class={data.income - total < 0 ? 'text-red-400' : 'text-emerald-400'}
 						>{data.income - total > 0 ? '+' : ''}{euros(data.income - total)}</span
 					></a
 				>
@@ -1311,7 +1319,7 @@
 		{#if summaryBy === 'tienda'}
 			<ul class="flex flex-col gap-1.5">
 				{#each stores as s (s.store)}
-					<li class="grid grid-cols-[8rem_1fr_auto] items-center gap-2 text-sm">
+					<li class="grid grid-cols-[8rem_1fr_auto] items-center gap-2 text-sm" data-calc={s.store}>
 						<span class="truncate">{s.store}<span class="text-zinc-500"> · {s.count}</span></span>
 						<span class="h-2 overflow-hidden rounded-full bg-zinc-800">
 							<span
@@ -1326,7 +1334,7 @@
 		{:else}
 			<ul class="flex flex-col gap-1.5">
 				{#each byCategory as c (c.category)}
-					<li>
+					<li data-calc={c.category}>
 						<svelte:element
 							this={c.tags.length ? 'button' : 'div'}
 							class="grid w-full grid-cols-[8rem_1fr_auto] items-center gap-2 text-left text-sm"
@@ -1353,6 +1361,7 @@
 							<ul class="mt-1 mb-2 flex flex-col gap-1 pl-3">
 								{#each c.tags as t (t.tag)}
 									<li
+										data-calc={t.tag}
 										class="grid grid-cols-[7.25rem_1fr_auto] items-center gap-2 text-xs text-zinc-300"
 									>
 										<span class="truncate">{t.tag}</span>
@@ -1403,7 +1412,7 @@
 
 	<ul class={['divide-y divide-zinc-800', !shownExpenses.length && 'mb-10']}>
 		{#each shownExpenses as e (e.id)}
-			<li id="gasto-{e.id}">
+			<li id="gasto-{e.id}" data-calc="{e.store} · {dayText(e.date)}">
 				<button
 					class="flex w-full items-center gap-3 py-2 text-left hover:bg-zinc-900"
 					aria-expanded={open === e.id}
@@ -1565,7 +1574,7 @@
 							<ul class="mb-2">
 								{#each e.lines as line, i (i)}
 									{@const own = ownTagOf(data.own, line.text)}
-									<li>
+									<li data-calc={line.text}>
 										<!-- Its own tag (#459): for every line with this text, of any receipt. -->
 										<button
 											class="flex w-full justify-between gap-3 rounded text-left hover:bg-zinc-800"
@@ -1889,7 +1898,7 @@
 		</p>
 		<ul class="mb-3 divide-y divide-zinc-800">
 			{#each data.recurring as r (r.id)}
-				<li class="flex items-center gap-2 py-2 sm:gap-3">
+				<li class="flex items-center gap-2 py-2 sm:gap-3" data-calc="{r.name} (fijo)">
 					<!-- The day, and under it its month (or «al mes»): narrow, the phone needs the room. -->
 					<span class="w-10 shrink-0 text-center leading-tight text-zinc-400">
 						<span class="block text-base tabular-nums">{r.day}</span>

@@ -379,7 +379,10 @@
 	<ul class="mb-10 divide-y divide-zinc-800">
 		{#each data.incomes as i (i.id)}
 			<!-- On a phone, in two lines: what it was and how much, and under them what can be done. -->
-			<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+			<li
+				class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
+				data-calc="{i.concept} · {day(i.date)}"
+			>
 				<span class="w-14 shrink-0 self-start text-sm text-zinc-400 sm:self-center"
 					>{day(i.date)}</span
 				>
@@ -485,7 +488,7 @@
 		</p>
 		<ul class="mb-3 divide-y divide-zinc-800">
 			{#each data.recurring as r (r.id)}
-				<li class="flex items-center gap-2 py-2 sm:gap-3">
+				<li class="flex items-center gap-2 py-2 sm:gap-3" data-calc="{r.concept} (fijo)">
 					<span class="w-10 shrink-0 text-center leading-tight text-zinc-400">
 						<span class="block text-base tabular-nums">{r.day}</span>
 						<span class="block text-xs"

@@ -103,6 +103,7 @@
 				class={field}
 				name="grams"
 				inputmode="decimal"
+				data-no-money
 				value={p.estimate ? Math.round(p.estimate.grams) : ''}
 			/>
 		</label>
@@ -112,6 +113,7 @@
 				class={field}
 				name="kcal100"
 				inputmode="decimal"
+				data-no-money
 				value={p.estimate ? Math.round(p.estimate.kcal100) : ''}
 			/>
 		</label>

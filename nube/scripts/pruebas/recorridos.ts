@@ -52,6 +52,56 @@ const FLOWS: {
 		reads: '4,75'
 	},
 	{
+		// Dinero's calculator: an amount of the page taken by touching it, without opening its
+		// expense; halved on the keypad, undone and done again, and pasted in a new one's total.
+		name: 'calculadora',
+		path: '/gastos',
+		steps: `const press = async (label) => {
+				const key = document.querySelector('section[aria-label="Calculadora"] button[aria-label="' + label + '"]');
+				if (!key) throw new Error('Sin la tecla «' + label + '»');
+				key.click();
+				await settle();
+			};
+			const touch = async (el) => {
+				el.scrollIntoView({ block: 'center' });
+				await settle();
+				const range = document.createRange();
+				range.selectNodeContents(el);
+				const box = range.getClientRects()[0] ?? el.getBoundingClientRect();
+				const at = { bubbles: true, cancelable: true, clientX: box.x + 8, clientY: box.y + box.height / 2 };
+				el.dispatchEvent(new PointerEvent('pointerdown', at));
+				el.dispatchEvent(new MouseEvent('click', at));
+				await settle();
+			};
+			const lines = () => [...document.querySelectorAll('ol[aria-label="Pila"] li')].map((l) => l.innerText);
+			const expect = (ok, what) => { if (!ok) throw new Error(what + ': ' + JSON.stringify(lines())); };
+			await tap('+ A mano');
+			await type('input[placeholder="Mercadona"]', 'Cena a medias');
+			document.querySelector('button[aria-label="Calculadora"]').click();
+			await settle();
+			const row = document.querySelector('li[id^="gasto-"]');
+			await touch(row.querySelector('button > .tabular-nums:last-child'));
+			expect(lines().length === 1 && lines()[0].includes(row.dataset.calc), 'no trae el importe');
+			expect(row.querySelector('button').ariaExpanded === 'false', 'ha abierto el gasto');
+			expect(CSS.highlights.get('calc-marker')?.size === 1, 'sin la marca del rotulador');
+			await press('Vaciar la calculadora');
+			await press('Deshacer');
+			expect(lines().length === 1, 'no deshace');
+			await press('Vaciar la calculadora');
+			await tap('8', 'section[aria-label="Calculadora"] button');
+			await tap('6', 'section[aria-label="Calculadora"] button');
+			await press('Meter en la pila');
+			await tap('4', 'section[aria-label="Calculadora"] button');
+			await press('Dividir');
+			expect(lines().length === 1 && lines()[0].includes('21,50 €'), 'mal dividido');
+			const total = document.querySelector('input[placeholder="0,00"]');
+			await touch(total);
+			await tap('Pegar 21,50 €');
+			if (total.value !== '21,50') throw new Error('Pegado «' + total.value + '»');
+			await tap('Guardar', 'form button');`,
+		reads: 'Cena a medias'
+	},
+	{
 		name: 'cita',
 		path: '/agenda',
 		steps: `await tap('+ Apuntar');

@@ -65,9 +65,12 @@
 
 	<section class="mb-8 rounded-lg bg-zinc-900 p-4">
 		<h2 class="mb-1 font-semibold">Últimos 12 meses</h2>
-		<p class="mb-3 text-sm text-zinc-400">
+		<p class="mb-3 text-sm text-zinc-400" data-calc="Media de un mes">
 			<span class="first-letter:uppercase">{monthName(shown.month)}</span>:
-			<span class="font-semibold text-white tabular-nums">{euros(shown.total)}</span>
+			<span
+				class="font-semibold text-white tabular-nums"
+				data-calc="Gastos de {monthName(shown.month)}">{euros(shown.total)}</span
+			>
 			{#if shown.month === data.current}(va por aquí){/if}
 			{#if data.average !== null}· media de un mes, {euros(data.average)}{/if}
 		</p>
@@ -115,7 +118,7 @@
 		{:else}
 			<ul class="divide-y divide-zinc-800">
 				{#each data.above as a (`${a.category}\n${a.tag}`)}
-					<li class="flex items-center gap-3 py-2">
+					<li class="flex items-center gap-3 py-2" data-calc={a.tag ?? a.category}>
 						<span class="min-w-0 flex-1">
 							<span class="block truncate">{a.tag ?? a.category}</span>
 							<span class="block text-xs text-zinc-500"
@@ -142,7 +145,7 @@
 		</p>
 		<ul class="flex flex-col gap-1.5">
 			{#each data.categories as c (c.category)}
-				<li>
+				<li data-calc={c.category}>
 					<svelte:element
 						this={c.tags.length ? 'button' : 'div'}
 						class="grid w-full grid-cols-[8rem_1fr_auto] items-center gap-2 text-left text-sm"
@@ -174,6 +177,7 @@
 						<ul class="mt-1 mb-2 flex flex-col gap-1 pl-3">
 							{#each c.tags as t (t.tag)}
 								<li
+									data-calc={t.tag}
 									class="grid grid-cols-[7.25rem_1fr_auto] items-center gap-2 text-xs text-zinc-300"
 								>
 									<span class="truncate">{t.tag}</span>
@@ -219,7 +223,10 @@
 					<tbody class="divide-y divide-zinc-800">
 						{#each own.tags as t (t.id)}
 							<tr>
-								<th class="sticky left-0 bg-zinc-950 py-2 pr-3 text-left font-normal">
+								<th
+									class="sticky left-0 bg-zinc-950 py-2 pr-3 text-left font-normal"
+									data-calc={t.name}
+								>
 									<a href={tagSearch(t.id, own.months[own.months.length - 1], data.current)}>
 										<span
 											class="block max-w-32 truncate rounded bg-amber-900/60 px-1.5 text-xs text-amber-200"
@@ -232,7 +239,10 @@
 									</a>
 								</th>
 								{#each own.months as m (m)}
-									<td class="px-1.5 text-right whitespace-nowrap">
+									<td
+										class="px-1.5 text-right whitespace-nowrap"
+										data-calc="{t.name} · {monthName(m)}"
+									>
 										{#if t.months[m]}
 											<a href={tagSearch(t.id, m, m)} class="hover:text-amber-300"
 												>{euros(t.months[m])}</a
@@ -257,7 +267,7 @@
 		</p>
 		<ul class="divide-y divide-zinc-800">
 			{#each data.stores as s (s.store)}
-				<li class="flex items-center gap-3 py-2">
+				<li class="flex items-center gap-3 py-2" data-calc={s.store}>
 					<span class="min-w-0 flex-1">
 						<span class="block truncate">{s.store}</span>
 						<span class="block text-xs text-zinc-500"
