@@ -184,6 +184,7 @@
 				class="{field} w-24"
 				name="size"
 				inputmode="decimal"
+				data-no-money
 				placeholder="Sin medida"
 				value={m?.size ?? ''}
 			/>
@@ -397,7 +398,7 @@
 
 		<ul class="mb-10 divide-y divide-zinc-800">
 			{#each data.expenses as e (e.id)}
-				<li>
+				<li data-calc="{e.store} · {dayText(e.date)}">
 					<button
 						class="flex w-full items-center gap-3 py-2 text-left hover:bg-zinc-900"
 						aria-expanded={open === e.id}
@@ -431,7 +432,7 @@
 								<ul class="mb-2">
 									{#each e.lines as line, i (i)}
 										{@const own = ownTagOf(data.own, line.text)}
-										<li>
+										<li data-calc={line.text}>
 											<div class="flex justify-between gap-3">
 												<span
 													class="min-w-0 truncate {hit(e, i) ? 'text-amber-200' : 'text-zinc-300'}"

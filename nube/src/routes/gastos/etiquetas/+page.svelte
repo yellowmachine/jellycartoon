@@ -4,6 +4,7 @@
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { euros, lineKey } from 'comun/expenses.ts';
+	import { calculator } from '#lib/calculator.svelte.ts';
 	import ExpenseTabs from '#lib/components/ExpenseTabs.svelte';
 	import type { PageProps } from './$types';
 
@@ -309,6 +310,7 @@
 	<form
 		method="post"
 		action="?/tag"
+		style:bottom={calculator.open ? `${calculator.panelHeight}px` : undefined}
 		class="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-800 bg-zinc-900/95 px-4 py-3 backdrop-blur"
 		use:enhance={({ action }) => {
 			const approving = action.search.includes('approve');

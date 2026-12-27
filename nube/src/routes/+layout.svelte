@@ -28,6 +28,7 @@
 	import ChatPanel from '#lib/components/ChatPanel.svelte';
 	import ChatSheet from '#lib/components/ChatSheet.svelte';
 	import { chatPanel } from '#lib/chat-panel.svelte.ts';
+	import { calculator } from '#lib/calculator.svelte.ts';
 	import { aiReady } from '#lib/ai-state.ts';
 	import { inVista, videoPlaying, vista } from '#lib/vista.svelte.ts';
 	import { shouldGoBack, shouldUpdateVista } from '#lib/vista-idle.ts';
@@ -438,7 +439,7 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 	<VistaScreen>{@render children()}</VistaScreen>
 {:else}
 	<!-- With the chat's panel, the whole page (its bar too) leaves it the room on the right. -->
-	<div style:--header-h="{headerHeight}px" class={[chatShown && 'lg:pr-96']}>
+	<div style:--header-h="{headerHeight}px" class={[chatShown && 'lg:pr-96 lg:[--beside:24rem]']}>
 		{#if data.user}
 			<SiteNav
 				bind:headerHeight
@@ -681,7 +682,8 @@ trip's link (#81), for whoever has it, and a shared walk's (#434), with its own 
 		<ChatSheet shown={sheetShown} onclose={closeSheet} />
 	{/if}
 
-	{#if callButtonShown && data.callButton && !sheetShown}
+	<!-- Not over Dinero's calculator: it is on its keypad's corner. -->
+	{#if callButtonShown && data.callButton && !sheetShown && !calculator.open}
 		<CallButton favorites={data.callButton.favorites} beside={chatShown} />
 	{/if}
 {/if}
