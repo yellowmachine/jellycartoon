@@ -32,7 +32,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		type KeyButton
 	} from 'comun/game-keys.ts';
 	import { fileToRun } from 'comun/amstrad-disk.ts';
-	import { firstGamepad } from 'comun/gamepad.ts';
+	import { firstGamepad, stickDirections } from 'comun/gamepad.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 
 	let { data, nav, saveId = 0, web = false }: GamePlayerProps = $props();
@@ -575,7 +575,16 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 	 */
 	$effect(() => {
 		if (!menu) return;
-		const buttons = () => firstGamepad()?.buttons.map((b) => b.pressed) ?? [];
+		// The left stick is the cross too: a joystick has no other.
+		const stick = stickDirections(0.6);
+		const cross = { up: 12, down: 13, left: 14, right: 15 };
+		const buttons = () => {
+			const pad = firstGamepad();
+			if (!pad) return [];
+			const down = pad.buttons.map((b) => b.pressed);
+			for (const direction of stick(pad)) down[cross[direction]] = true;
+			return down;
+		};
 		let pressed = buttons();
 		let frameId = requestAnimationFrame(function poll() {
 			const now = buttons();

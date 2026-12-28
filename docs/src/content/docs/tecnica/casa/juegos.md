@@ -54,7 +54,15 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   en los juegos que leen la letra y no la posición (A por Q, Z por W).
 - Con varios mandos, el jugador 1 es el primero que el navegador reconoce como mando normal (el
   mapeo «standard» de la Gamepad API), aunque antes haya un joystick de vuelo o un teclado que se
-  anuncia como mando. Se cambia en el menú de mandos del emulador.
+  anuncia como mando. Sin ninguno así, el joystick de Atari; después, los demás. El primero que
+  pulsa algo al empezar pasa a ser el jugador 1, por si hay otro conectado que nadie usa. Se cambia
+  en el menú de mandos del emulador.
+- El stick izquierdo hace también de cruceta en las consolas que no tienen sticks (EmulatorJS solo
+  les da la cruceta).
+- El joystick inalámbrico Atari CX de Retro Games (receptor USB `0e6a:4011`) funciona en los juegos
+  y en la Vista TV: la palanca se mueve y su botón es OK. En Atari 2600, los dos primeros botones de
+  un joystick son Fuego. No tiene Select ni Reset: si un juego los pide, con otro mando, o con V
+  (Select) e Intro (Reset) en un teclado; en la Vista TV, Intro abre el menú del juego.
 - En una pantalla táctil, los botones se esconden con un mando conectado, o al usar un teclado
   hasta que se toca la pantalla.
 - Las imágenes vienen de las miniaturas de
