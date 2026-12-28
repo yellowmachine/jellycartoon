@@ -93,6 +93,7 @@
 				window.cartridgeReady = ready.promise;
 				window.EJS_onGameStart = async () => {
 					const emulator = window.EJS_emulator;
+					adaptPads(emulator);
 					givePlayers(emulator);
 					// The person's buttons (/juegos/mando), over EmulatorJS' own and what its menu kept.
 					// The gamepad's buttons given here do nothing else.
@@ -123,6 +124,13 @@
 				loader.src = window.EJS_pathtodata + 'loader.js';
 				document.body.append(loader);
 			}
+			/** Which gamepad goes first: the same as firstGamepad (gamepad.ts). */
+			function rank(pad) {
+				if (pad.mapping === 'standard') return 0;
+				if (/0e6a.*4011/i.test(pad.id)) return 1;
+				return pad.buttons.length > 1 ? 2 : 3;
+			}
+
 			/**
 			 * The gamepads to play with: those the browser knows the buttons of (the «standard» mapping),
 			 * if there are any. A flight stick or a keyboard that says it is a gamepad may come first, and
@@ -131,32 +139,123 @@
 			function gamepads() {
 				const all = navigator.getGamepads().filter((p) => p?.connected);
 				const standard = all.filter((p) => p.mapping === 'standard');
-				return standard.length ? standard : all;
+				return standard.length ? standard : all.sort((a, b) => rank(a) - rank(b));
 			}
 
 			/**
-			 * Each gamepad's player: the standard ones first, then the rest. EmulatorJS gives them in the
+			 * The left sticks seen at their centre, by the gamepad's place. An Atari joystick's receiver
+			 * says up and left until the joystick, still off, first moves: not a direction until then.
+			 */
+			const centred = new Map();
+			function stickAt(pad) {
+				const [x = 0, y = 0] = pad.axes;
+				if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) centred.set(pad.index, pad.id);
+				return centred.get(pad.index) === pad.id ? [x, y] : [0, 0];
+			}
+
+			/**
+			 * The gamepads as EmulatorJS is to see them, each time it looks (every 10 ms):
+			 *
+			 * - The left stick is the cross too, in the consoles without sticks: EmulatorJS takes the
+			 *   stick's directions off their controls, and a joystick has no cross.
+			 * - The Atari 2600 has one button: the first two of a joystick are it, whatever the browser
+			 *   calls them. Not a standard gamepad's, which are the person's to choose.
+			 */
+			function adaptPads(emulator) {
+				const handler = emulator.gamepad;
+				const sticks = 16 in emulator.controls[0];
+				const adapt = (pad) => {
+					if (!pad) return pad;
+					const { id, index, mapping, connected, axes } = pad;
+					const buttons = Array.from(pad.buttons, ({ pressed }) => ({ pressed }));
+					const hold = (i, pressed) => {
+						while (buttons.length <= i) buttons.push({ pressed: false });
+						if (pressed) buttons[i] = { pressed };
+					};
+					if (!sticks) {
+						const [x, y] = stickAt(pad);
+						hold(12, y < -0.5);
+						hold(13, y > 0.5);
+						hold(14, x < -0.5);
+						hold(15, x > 0.5);
+					}
+					if (window.EJS_core === 'atari2600' && mapping !== 'standard') {
+						const fire = Object.entries(handler.buttonLabels).find(
+							([, label]) => label === emulator.controls[0][0]?.value2
+						);
+						const pressed = buttons[0]?.pressed || buttons[1]?.pressed;
+						for (const i of [0, 1]) if (buttons[i]) buttons[i] = { pressed: false };
+						if (fire) hold(Number(fire[0]), pressed);
+					}
+					return { id, index, mapping, connected, axes: [...axes], buttons };
+				};
+				handler.getGamepads = () => {
+					const pads = Array.from(navigator.getGamepads(), adapt);
+					handler.onlook?.(pads);
+					return pads;
+				};
+				// It looks for a gamepad in its list by the browser's number, which is not its place there
+				// once another has been unplugged: it threw, and never looked at the gamepads again.
+				const dispatch = handler.dispatchEvent.bind(handler);
+				handler.dispatchEvent = (name, event) => {
+					const place = handler.gamepads.findIndex((p) => p?.index === event?.gamepadIndex);
+					dispatch(
+						name,
+						name === 'disconnected' || place < 0 ? event : { ...event, gamepadIndex: place }
+					);
+				};
+				handler.terminate();
+				handler.loop();
+			}
+
+			/**
+			 * Each gamepad's player: by their rank, the standard ones first. EmulatorJS gives them in the
 			 * order the browser has them, and only to one it sees arrive: one there from the start
-			 * (pressed just before, as when coming from a saved game) had none. Once the person chooses
-			 * in its menu, theirs stay, and a new one gets the first free player.
+			 * (pressed just before, as when coming from a saved game) had none. The first to press
+			 * anything is player 1, if that one has not played yet: a joystick's receiver is there with
+			 * the joystick in a drawer. Once the person chooses in the menu, theirs stay, and a new one
+			 * gets the first free player.
 			 */
 			function givePlayers(emulator) {
 				let chosen = false;
+				/** Player 1 has pressed something: theirs until it is unplugged. */
+				let playing = '';
+				const nameOf = (p) => `${p.id}_${p.index}`;
+				const players = emulator.gamepadSelection;
 				for (const select of emulator.gamepadLabels ?? [])
 					select.addEventListener('change', () => (chosen = true));
 				const give = () => {
-					const isStandard = (p) => navigator.getGamepads()[p.index]?.mapping === 'standard';
 					const known = emulator.gamepad.gamepads.filter(Boolean);
-					const names = [...known.filter(isStandard), ...known.filter((p) => !isStandard(p))].map(
-						(p) => `${p.id}_${p.index}`
-					);
-					const players = emulator.gamepadSelection;
-					if (!chosen) players.fill('');
+					// What it keeps of each has not all that the browser says.
+					const place = (p) => rank(navigator.getGamepads()[p.index] ?? { ...p, buttons: [] });
+					const names = known.sort((a, b) => place(a) - place(b)).map(nameOf);
+					if (!chosen) {
+						players.fill('');
+						if (names.includes(playing)) players[0] = playing;
+					}
 					for (const name of names) {
 						const free = players.indexOf('');
 						if (!players.includes(name) && free >= 0) players[free] = name;
 					}
 					emulator.updateGamepadLabels();
+				};
+				/** What each had pressed at the last look: held from before, it is not a press. */
+				const before = new Map();
+				emulator.gamepad.onlook = (pads) => {
+					for (const pad of pads) {
+						if (!pad) continue;
+						const name = nameOf(pad);
+						const now = pad.buttons.map((b) => b.pressed);
+						const held = before.get(name);
+						before.set(name, now);
+						if (chosen || !held || !now.some((down, i) => down && !held[i])) continue;
+						if (players.includes(playing) && playing) continue;
+						const at = players.indexOf(name);
+						if (at < 0) continue;
+						playing = name;
+						[players[0], players[at]] = [players[at], players[0]];
+						if (at) emulator.updateGamepadLabels();
+					}
 				};
 				give();
 				// In place of its own, which gives the first free player.
@@ -250,7 +349,7 @@
 					target.dispatchEvent(event);
 				};
 				const stick = (pad, button) => {
-					const [x = 0, y = 0] = pad.axes;
+					const [x, y] = stickAt(pad);
 					if (button === 'up') return y < -0.5;
 					if (button === 'down') return y > 0.5;
 					if (button === 'left') return x < -0.5;

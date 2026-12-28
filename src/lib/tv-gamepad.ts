@@ -1,4 +1,4 @@
-import { firstGamepad } from 'comun/gamepad.ts';
+import { firstGamepad, stickDirections } from 'comun/gamepad.ts';
 
 /**
  * The gamepad as the remote in the TV view (#176): its cross or left stick move between what can
@@ -97,6 +97,7 @@ export function watchGamepad(press: (what: Press) => void) {
 	// game just left does not press anything here.
 	let held: Set<Press> | null = null;
 	const since = new Map<Press, number>();
+	const stick = stickDirections(STICK);
 	let frame = requestAnimationFrame(function poll(now) {
 		// Chromium gives the gamepad to a page that is only behind another window too: with Steam's
 		// Big Picture in front, its cross moved this page as well. Only with the focus, then, and
@@ -110,11 +111,7 @@ export function watchGamepad(press: (what: Press) => void) {
 		const down = new Set<Press>();
 		if (pad) {
 			for (const [i, what] of BUTTONS) if (pad.buttons[i]?.pressed) down.add(what);
-			const [x = 0, y = 0] = pad.axes;
-			if (x > STICK) down.add('right');
-			if (x < -STICK) down.add('left');
-			if (y > STICK) down.add('down');
-			if (y < -STICK) down.add('up');
+			for (const direction of stick(pad)) down.add(direction);
 		}
 		for (const what of down) {
 			if (!held) break;
