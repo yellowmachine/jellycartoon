@@ -3,7 +3,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { poll } from 'comun/poll.ts';
 	import BirdsEye from '#lib/components/BirdsEye.svelte';
-	import Backdrop from 'comun/components/Backdrop.svelte';
+	import FullBackdrop from '#lib/components/FullBackdrop.svelte';
 	import { backdropUrl, chooseFilmBackdrop } from '#lib/backdrop.svelte.ts';
 	import DeleteFilmDialog from '#lib/components/DeleteFilmDialog.svelte';
 	import FilmChat from '#lib/components/FilmChat.svelte';
@@ -50,7 +50,7 @@
 	<title>{film.title} · JellyCartoon</title>
 </svelte:head>
 
-<Backdrop src={backdropUrl('pelicula', film.id)} />
+<FullBackdrop src={backdropUrl('pelicula', film.id)} />
 {#if !data.kid && film.backdropSec !== null}
 	<button
 		class="mb-2 text-xs text-zinc-500 hover:text-zinc-300"
@@ -89,7 +89,7 @@
 
 <a href="/cine" class="text-sm text-zinc-400 hover:text-white">← Cine</a>
 
-<div class="mt-3 min-w-0">
+<div class="mt-3 flex min-w-0 flex-col justify-end md:min-h-[24rem]">
 	{#if editing}
 		<div class="flex">
 			<TitleForm
@@ -101,7 +101,9 @@
 			/>
 		</div>
 	{:else}
-		<h1 class="flex items-center gap-2 text-2xl font-bold [text-shadow:0_1px_10px_rgb(0_0_0/0.9)]">
+		<h1
+			class="flex items-center gap-2 text-2xl font-bold [text-shadow:0_1px_10px_var(--color-zinc-950)] md:text-5xl md:leading-tight"
+		>
 			{film.title}
 			{#if !data.kid}
 				<button

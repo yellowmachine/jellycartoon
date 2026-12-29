@@ -10,11 +10,11 @@
 	import TagBar from '#lib/components/TagBar.svelte';
 	import TitleForm from 'comun/components/TitleForm.svelte';
 	import { saveView } from '#lib/views.ts';
-	import { formatBytes, formatDuration } from 'comun/format.ts';
+	import { formatBytes, formatDuration, formatRemaining } from 'comun/format.ts';
 	import { languageLabel, normalizeLang } from 'comun/languages.ts';
 	import { poll } from 'comun/poll.ts';
 	import { thumbUrl } from 'comun/thumb.svelte.ts';
-	import Backdrop from 'comun/components/Backdrop.svelte';
+	import FullBackdrop from '#lib/components/FullBackdrop.svelte';
 	import { backdropUrl, resetSeriesBackdrop } from '#lib/backdrop.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -60,6 +60,16 @@
 		}
 		return counts;
 	});
+	/** Where to go on: the first one not finished that can be watched, extras aside. */
+	const next = $derived(
+		data.seasons
+			.filter((s) => s.season !== 0)
+			.flatMap((s) => s.episodes)
+			.find((e) => e.status === 'ready' && !e.completed) ?? null
+	);
+	const started = $derived(
+		data.seasons.some((s) => s.episodes.some((e) => e.completed || e.positionSec))
+	);
 	let inList = $derived(new Set(data.listItems.map((i) => `${i.listId}:${i.episodeId}`)));
 
 	/** Selection mode, to move episodes to another season. */
@@ -195,14 +205,14 @@
 
 {#snippet editButton(target: 'series' | number, label: string)}
 	<button
-		class="shrink-0 rounded-md px-2 py-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"
+		class="shrink-0 rounded-md px-2 py-1 text-base text-zinc-400 hover:bg-zinc-800 hover:text-white"
 		title={label}
 		aria-label={label}
 		onclick={() => (editing = target)}>✎</button
 	>
 {/snippet}
 
-<Backdrop src={backdropUrl('serie', data.series.id)} />
+<FullBackdrop src={backdropUrl('serie', data.series.id)} />
 {#if !data.kid && data.series.backdropEpisodeId !== null}
 	<button
 		class="mb-2 text-xs text-zinc-500 hover:text-zinc-300"
@@ -213,20 +223,55 @@
 	>
 {/if}
 
-<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
-	{#if editing === 'series'}
-		<TitleForm action="?/renameSeries" value={data.series.title} onclose={() => (editing = null)} />
-	{:else}
-		<h1 class="flex items-center gap-2 text-2xl font-bold [text-shadow:0_1px_10px_rgb(0_0_0/0.9)]">
-			{data.series.title}
-			{#if !data.kid}{@render editButton('series', 'Cambiar título de la serie')}{/if}
-		</h1>
+<!-- What it is and where it goes on, over its frame. -->
+<section class="mb-8 flex max-w-3xl flex-col justify-end md:min-h-[24rem]">
+	<div class="mb-2 flex flex-wrap items-end gap-4">
+		{#if editing === 'series'}
+			<TitleForm
+				action="?/renameSeries"
+				value={data.series.title}
+				onclose={() => (editing = null)}
+			/>
+		{:else}
+			<h1
+				class="flex items-center gap-2 text-2xl font-bold [text-shadow:0_1px_10px_var(--color-zinc-950)] md:text-5xl md:leading-tight"
+			>
+				{data.series.title}
+				{#if !data.kid}{@render editButton('series', 'Cambiar título de la serie')}{/if}
+			</h1>
+		{/if}
+	</div>
+	<SeriesInfo info={data.info} />
+	{#if next}
+		<div class="flex flex-wrap items-center gap-x-5 gap-y-3">
+			<a
+				href="/watch/{next.id}"
+				class="rounded-full bg-amber-500 px-6 py-2.5 font-semibold text-zinc-950 hover:bg-amber-400"
+				>▶︎ {started ? 'Seguir' : 'Empezar'}</a
+			>
+			<div class="min-w-0 text-sm">
+				<p class="font-medium">T{next.season} E{next.number} · {next.title}</p>
+				{#if next.positionSec && next.durationSec}
+					<p class="mt-1.5 flex items-center gap-3 text-zinc-300">
+						<span class="block h-1 w-40 overflow-hidden rounded-full bg-zinc-700">
+							<span
+								class="block h-full rounded-full bg-amber-400"
+								style:width="{Math.min(next.positionSec / next.durationSec, 1) * 100}%"
+							></span>
+						</span>
+						Quedan {formatRemaining(Math.max(next.durationSec - next.positionSec, 0))}
+					</p>
+				{:else}
+					<p class="mt-0.5 text-zinc-300">{formatDuration(next.durationSec)}</p>
+				{/if}
+			</div>
+		</div>
 	{/if}
-</div>
+</section>
 {#if !data.kid}
-	<TagBar tags={data.tags} allTags={data.allTags} class="-mt-2 mb-6" />
+	<TagBar tags={data.tags} allTags={data.allTags} class="mb-6" />
 	<div
-		class="mb-6 flex flex-col items-start gap-2 text-sm text-zinc-400 [text-shadow:0_1px_10px_rgb(0_0_0/0.9)]"
+		class="mb-6 flex flex-col items-start gap-2 text-sm text-zinc-400 [text-shadow:0_1px_10px_var(--color-zinc-950)]"
 	>
 		<form method="post" action="?/serialized" use:enhance>
 			<input type="hidden" name="serialized" value={String(!data.series.serialized)} />
@@ -276,10 +321,9 @@
 	</div>
 {/if}
 {#if form?.message}
-	<p class="-mt-4 mb-4 text-sm text-red-400">{form.message}</p>
+	<p class="mb-4 text-sm text-red-400">{form.message}</p>
 {/if}
 
-<SeriesInfo info={data.info} />
 {#await data.info then info}
 	{#if !data.kid}
 		<EpisodeTitles
@@ -302,7 +346,7 @@
 			<a href="/lists" class="hover:text-white">Activa una lista</a> para añadirle capítulos de esta serie.
 		{/if}
 	</p>
-	<div class="flex items-center gap-2">
+	<div class="flex flex-wrap items-center gap-2">
 		{#if data.seasons.length > 1}
 			<select
 				aria-label="Temporada"
@@ -361,12 +405,16 @@
 				{/each}
 			</select>
 		{/if}
-		<div class="flex rounded-md border border-zinc-700 p-0.5" role="group" aria-label="Vista">
+		<div
+			class="flex rounded-md border border-zinc-700 bg-zinc-950/60 p-0.5"
+			role="group"
+			aria-label="Vista"
+		>
 			{#each [{ value: 'list', label: 'Ver en lista' }, { value: 'grid', label: 'Ver en cuadrícula' }] as const as { value, label } (value)}
 				<button
 					class={[
 						'rounded px-1.5 py-1',
-						view === value ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-white'
+						view === value ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-white'
 					]}
 					title={label}
 					aria-label={label}
@@ -393,7 +441,7 @@
 		</div>
 		{#if !selecting && !data.kid}
 			<button
-				class="rounded-md border border-zinc-700 px-3 py-1 text-sm hover:bg-zinc-900"
+				class="rounded-md border border-zinc-700 bg-zinc-950/60 px-3 py-1 text-sm hover:bg-zinc-900"
 				onclick={() => (selecting = true)}>Seleccionar capítulos</button
 			>
 		{/if}
@@ -494,13 +542,13 @@
 	<ul
 		class={grid
 			? 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'
-			: 'divide-y divide-zinc-800 rounded-md border border-zinc-800'}
+			: 'divide-y divide-zinc-800 rounded-md border border-zinc-800 bg-zinc-950/50'}
 	>
 		{#each episodes as ep (ep.id)}
 			{@const ready = ep.status === 'ready'}
 			<li
 				class={grid
-					? 'flex flex-col overflow-hidden rounded-md border border-zinc-800'
+					? 'flex flex-col overflow-hidden rounded-md border border-zinc-800 bg-zinc-950/50'
 					: 'flex items-center pr-3'}
 			>
 				{#if editing === ep.id}
