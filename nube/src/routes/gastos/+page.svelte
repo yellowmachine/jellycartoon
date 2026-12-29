@@ -1,6 +1,6 @@
 <script lang="ts">
 	import GuideLink from '#lib/components/GuideLink.svelte';
-	import { onMount, tick, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { applyAction, deserialize, enhance, type SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
@@ -95,6 +95,8 @@
 		readBy: ExpenseDraft['readBy'] | null;
 		/** The photo, as taken: to compare with what was read. */
 		photo: string | null;
+		/** One of several photos that could not be read, and why: to fill in by hand. */
+		unread?: string;
 		/** The file's, as chosen (#440): to see it put in again. */
 		fileHash?: string | null;
 		/** The one it looks the same as (#440): asked before saving. */
@@ -174,7 +176,6 @@
 	/** The month's summary by category, or by shop: Amazon apart from what it sold. */
 	let summaryBy = $state<'categoria' | 'tienda'>('categoria');
 	let deleting = $state<string | null>(null);
-	let photoInput = $state<HTMLInputElement>();
 	let billInput = $state<HTMLInputElement>();
 
 	/**
@@ -186,8 +187,23 @@
 	const queued = $derived(editing ? queue.findIndex((q) => q.draft === editing) : -1);
 	const left = $derived(pendingCount(queue));
 
+	/** Several photos chosen at once, read one after another while the first ones are checked. */
+	const MAX_PHOTOS = 20;
+	let batch = $state<{ at: number; of: number } | null>(null);
+	/** Chosen beyond those: said, over the form. */
+	let leftOut = $state(false);
+	/** Which one is going on: thrown away meanwhile, what it reads is not wanted. */
+	let batchRun = 0;
+	/** Nothing in the form until the next one is read. */
+	let waiting = false;
+	let queueBox = $state<HTMLElement>();
+
 	/** Nothing left to check: the queue goes, and its photos. */
 	function endQueue() {
+		batchRun++;
+		batch = null;
+		leftOut = false;
+		waiting = false;
 		for (const url of new Set(queue.map((q) => q.draft.photo))) if (url) URL.revokeObjectURL(url);
 		queue = [];
 		leaving = null;
@@ -209,6 +225,12 @@
 		queue[i]!.state = state;
 		close();
 		const next = nextPending(queue, i);
+		if (next < 0 && batch) {
+			// The next comes when it is read.
+			waiting = true;
+			void tick().then(() => showForm(queueBox, 'start'));
+			return true;
+		}
 		if (next < 0) {
 			endQueue();
 			return false;
@@ -222,7 +244,8 @@
 	let leave = false;
 	beforeNavigate(({ to, willUnload, cancel }) => {
 		// Another month is this same page: they stay.
-		if (!left || leave || (!willUnload && to?.url.pathname === page.url.pathname)) return;
+		if ((!left && !batch) || leave || (!willUnload && to?.url.pathname === page.url.pathname))
+			return;
 		cancel();
 		// Closing or reloading, the browser asks by itself.
 		if (!willUnload && to) leaving = to.url.href;
@@ -230,9 +253,14 @@
 
 	function leaveAnyway() {
 		if (!leaving) return;
+		const to = leaving;
 		leave = true;
-		void goto(leaving);
+		if (queued >= 0) close();
+		// Those not read yet, neither: each costs.
+		endQueue();
+		void goto(to);
 	}
+	onDestroy(() => batchRun++);
 
 	function close() {
 		// One of the queue keeps its photo: the others have the same, and it may be opened again.
@@ -252,21 +280,24 @@
 
 	function newByHand() {
 		close();
-		editing = {
-			id: null,
-			fromLines: true,
-			receipt: null,
-			readBy: null,
-			photo: null,
-			date: data.today,
-			store: '',
-			category: 'Supermercado',
-			total: '',
-			lines: [],
-			foreign: null,
-			bill: null
-		};
+		editing = blankDraft();
 	}
+
+	/** Nothing written yet, of today. */
+	const blankDraft = (): Editing => ({
+		id: null,
+		fromLines: true,
+		receipt: null,
+		readBy: null,
+		photo: null,
+		date: data.today,
+		store: '',
+		category: 'Supermercado',
+		total: '',
+		lines: [],
+		foreign: null,
+		bill: null
+	});
 
 	/**
 	 * A favourite, as a new expense of today: on the short card, the whole form a touch away. The
@@ -411,31 +442,80 @@
 		if (!file) return;
 		close();
 		reading = 'ticket';
+		const { photo, hash, ok, body, tickets } = await sendPhoto(file);
+		// One, as ever; unless others wait: it joins them.
+		if (!ok || (tickets.length === 1 && !queue.length && !batch))
+			return review(ok, tickets[0] ?? body, photo, photo, hash);
+		reading = null;
+		if (!tickets.length) return void (problem = 'No se ve ningún ticket en la foto');
+		const first = queue.length;
+		// What another purchase ticked off, before these.
+		if (!first) ticked = [];
+		enqueue(tickets, photo);
+		await openQueued(first);
+	}
+
+	/** A photo, smaller, to the model: the receipts it has, or why not. */
+	async function sendPhoto(file: File) {
 		const [photo, hash] = await Promise.all([smallerPhoto(file), fileHash(file)]);
 		const form = new FormData();
 		form.set('foto', photo, 'ticket.jpg');
 		form.set('varios', 'on');
 		if (hash) form.set('huella', hash);
 		const res = await fetch('/gastos/leer', { method: 'POST', body: form }).catch(() => null);
-		if (photoInput) photoInput.value = '';
 		const body = await res?.json().catch(() => null);
 		const tickets = (body?.tickets ?? []) as (ReadDraft & { fileHash: string | null })[];
-		// One, as ever; unless others wait: it joins them.
-		if (!res?.ok || (tickets.length === 1 && !queue.length))
-			return review(res?.ok ?? false, tickets[0] ?? body, photo, photo, hash);
-		reading = null;
-		if (!tickets.length) return void (problem = 'No se ve ningún ticket en la foto');
+		return { photo, hash, ok: res?.ok ?? false, body, tickets };
+	}
+
+	/** Each receipt of a photo, to the queue: they share its address. */
+	function enqueue(tickets: (ReadDraft & { fileHash: string | null })[], photo: Blob) {
 		const url = URL.createObjectURL(photo);
-		const first = queue.length;
-		// What another purchase ticked off, before these.
-		if (!first) ticked = [];
 		queue.push(
 			...tickets.map((t) => ({
 				draft: boxesOf(t, photo, url, t.fileHash),
 				state: 'pendiente' as const
 			}))
 		);
-		await openQueued(first);
+	}
+
+	/**
+	 * Several photos from the gallery, one after another: the first receipt opens as soon as it is
+	 * read, the others join the queue meanwhile. One that cannot be read joins it too, empty and with
+	 * its photo, so none is lost among many.
+	 */
+	async function readPhotos(files: File[]) {
+		if (files.length < 2) return readPhoto(files[0]);
+		close();
+		if (!queue.length) ticked = [];
+		const run = ++batchRun;
+		const chosen = files.slice(0, MAX_PHOTOS);
+		leftOut = files.length > chosen.length;
+		waiting = true;
+		for (const [i, file] of chosen.entries()) {
+			batch = { at: i + 1, of: chosen.length };
+			const { photo, hash, ok, body, tickets } = await sendPhoto(file);
+			// Thrown away, or left the page.
+			if (run !== batchRun) return;
+			if (ok && tickets.length) enqueue(tickets, photo);
+			else
+				queue.push({
+					draft: {
+						...blankDraft(),
+						receipt: photo,
+						photo: URL.createObjectURL(photo),
+						fileHash: hash,
+						unread: body?.message ?? 'Sin conexión'
+					},
+					state: 'pendiente'
+				});
+			if (waiting && !editing && !reading) {
+				waiting = false;
+				await openQueued(nextPending(queue, -1));
+			}
+		}
+		batch = null;
+		if (!left) endQueue();
 	}
 
 	/** What was read, with what is asked about it before saving. */
@@ -823,23 +903,47 @@
 			<label
 				class={[
 					'cursor-pointer rounded-md bg-amber-500 px-4 py-2 font-semibold text-zinc-950 hover:bg-amber-400',
-					reading && 'pointer-events-none opacity-60'
+					(reading || batch) && 'pointer-events-none opacity-60'
 				]}
 			>
 				{reading === 'ticket' ? 'Leyendo el ticket…' : '📷 Ticket'}
 				<input
-					bind:this={photoInput}
 					type="file"
 					accept="image/*"
 					capture="environment"
 					class="hidden"
-					onchange={(e) => readPhoto(e.currentTarget.files?.[0])}
+					onchange={(e) => {
+						const photo = e.currentTarget.files?.[0];
+						e.currentTarget.value = '';
+						void readPhoto(photo);
+					}}
+				/>
+			</label>
+			<!-- From the gallery, several at once; the camera's button takes one. -->
+			<label
+				class={[
+					'cursor-pointer rounded-md bg-zinc-800 px-4 py-2 hover:bg-zinc-700',
+					(reading || batch) && 'pointer-events-none opacity-60'
+				]}
+			>
+				🖼 Fotos
+				<input
+					type="file"
+					accept="image/*"
+					multiple
+					class="hidden"
+					aria-label="Fotos de tickets, de la galería"
+					onchange={(e) => {
+						const photos = [...(e.currentTarget.files ?? [])];
+						e.currentTarget.value = '';
+						void readPhotos(photos);
+					}}
 				/>
 			</label>
 			<label
 				class={[
 					'cursor-pointer rounded-md bg-zinc-800 px-4 py-2 hover:bg-zinc-700',
-					reading && 'pointer-events-none opacity-60'
+					(reading || batch) && 'pointer-events-none opacity-60'
 				]}
 			>
 				{reading === 'factura' ? 'Leyendo la factura…' : '📄 Factura'}
@@ -868,11 +972,13 @@
 			{/each}
 		</div>
 	{/if}
-	{#if reading}
+	{#if reading || (batch && !queue.length && !editing)}
 		<!-- While the AI reads it: the screen veiled, the snail in the centre. -->
 		<Espera>
 			{#if reading === 'factura'}
 				Leyendo la factura… Un PDF se lee por su texto, sin tu nombre, DNI, cuenta ni CUPS.
+			{:else if batch}
+				Leyendo la foto {batch.at} de {batch.of}…
 			{:else}
 				Leyendo el ticket…
 			{/if}
@@ -919,28 +1025,35 @@
 	{/if}
 
 	{#if queue.length}
-		<ReceiptQueue
-			receipts={queue}
-			current={queued}
-			busy={saving || reading !== null}
-			onopen={openQueued}
-			ondiscard={() => {
-				if (queued >= 0) close();
-				endQueue();
-			}}
-		/>
+		<div bind:this={queueBox}>
+			<ReceiptQueue
+				receipts={queue}
+				current={queued}
+				busy={saving || reading !== null}
+				{batch}
+				{leftOut}
+				onopen={openQueued}
+				ondiscard={() => {
+					if (queued >= 0) close();
+					endQueue();
+				}}
+			/>
+		</div>
 	{/if}
-	{#if leaving && left}
+	{#if leaving && (left || batch)}
 		<div
 			role="alertdialog"
 			aria-label="Tickets sin guardar"
 			class="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md rounded-lg border border-amber-500/40 bg-zinc-900 p-4 text-sm shadow-xl"
 		>
 			<p class="text-amber-200">
-				{left === 1 ? 'Queda un ticket' : `Quedan ${left} tickets`} por guardar. Si sales, se {left ===
-				1
-					? 'pierde'
-					: 'pierden'}.
+				{#if batch}
+					Aún se están leyendo las fotos. Si sales, se pierden los tickets sin guardar.
+				{:else if left === 1}
+					Queda un ticket por guardar. Si sales, se pierde.
+				{:else}
+					Quedan {left} tickets por guardar. Si sales, se pierden.
+				{/if}
 			</p>
 			<div class="mt-3 flex gap-2">
 				<button
@@ -1035,13 +1148,20 @@
 						? e.bill
 							? 'Corregir la factura'
 							: 'Corregir el gasto'
-						: e.receipt
-							? 'Revisa lo que se ha leído'
-							: 'Nuevo gasto'}
+						: e.unread
+							? 'Rellénalo a mano'
+							: e.receipt
+								? 'Revisa lo que se ha leído'
+								: 'Nuevo gasto'}
 				{#if queued >= 0}
 					<span class="font-normal text-zinc-400">· ticket {queued + 1} de {queue.length}</span>
 				{/if}
 			</h2>
+			{#if e.unread}
+				<p class="mb-3 text-sm text-amber-300">
+					No se ha podido leer esta foto ({e.unread}). Se guarda con el gasto; o sáltala.
+				</p>
+			{/if}
 			{#if e.readBy}
 				<p class="mb-3 text-xs text-zinc-500">
 					Mira que esté bien, corrige lo que haga falta y guarda.
@@ -1371,7 +1491,7 @@
 							disabled={saving}
 							>{saving
 								? 'Guardando…'
-								: `${e.repeated && !e.gathers ? 'Guardar igual' : 'Guardar'}${queued >= 0 && left > 1 ? ' y seguir' : ''}${totalOnButton(e.total)}`}</button
+								: `${e.repeated && !e.gathers ? 'Guardar igual' : 'Guardar'}${queued >= 0 && (left > 1 || batch) ? ' y seguir' : ''}${totalOnButton(e.total)}`}</button
 						>
 						<button
 							type="button"
