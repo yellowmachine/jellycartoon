@@ -5,10 +5,11 @@
 	import { pushState } from '$app/navigation';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import { episodeLabel } from '#lib/episode-label.ts';
-	import Backdrop from 'comun/components/Backdrop.svelte';
+	import TvBackdrop from '#lib/components/TvBackdrop.svelte';
+	import TvPlay from '#lib/components/TvPlay.svelte';
 	import { backdropUrl } from '#lib/backdrop.svelte.ts';
 	import { page } from '$app/state';
-	import { formatDuration } from 'comun/format.ts';
+	import { formatDuration, formatRemaining } from 'comun/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -37,7 +38,8 @@
 			plural(info?.episodes ?? null, 'capítulo', 'capítulos')
 		].filter(Boolean)
 	);
-	const hasCard = $derived(Boolean(info && (facts.length || info.synopsis)));
+	/** How far into the next one, if it is started. */
+	const at = $derived(data.next?.positionSec ?? 0);
 
 	/**
 	 * The remote's Menú on an episode: its options, as a step in the history so Back closes them.
@@ -71,47 +73,54 @@
 	<title>{data.title} · JellyCartoon</title>
 </svelte:head>
 
-<Backdrop src={backdropUrl('serie', Number(page.params.id))} />
+<TvBackdrop src={backdropUrl('serie', Number(page.params.id))} />
 
-<TvHeader title={data.title} />
+<TvHeader plain />
 
 {#if form && 'message' in form}
 	<TvNotice>{form.message}</TvNotice>
 {/if}
 
-<!-- «Seguir» small on the left, the card on the right; watched to the end, the card alone. -->
-{#if data.next || hasCard}
-	<div class="mb-12 grid grid-cols-3 gap-12">
-		{#if data.next}
-			<div>
-				<p class="mb-3 text-3xl font-semibold text-amber-400">
-					{data.started ? 'Seguir' : 'Empezar'}
-				</p>
-				<TvEpisode
-					id={data.next.id}
-					heading={episodeLabel(data.next)}
-					detail={formatDuration(data.next.durationSec)}
-					positionSec={data.next.positionSec}
-					durationSec={data.next.durationSec}
-					onmenu={(from) => openMenu(data.next!.id, from)}
-				/>
-			</div>
+<!-- What it is and where it goes on, over the frame; the first episodes show under it. -->
+<section class="-mt-16 mb-14 flex min-h-[38rem] max-w-4xl flex-col justify-end" data-tv-top>
+	<h1 class="line-clamp-2 text-7xl leading-tight font-bold drop-shadow-lg">{data.title}</h1>
+	{#if info?.originalTitle && info.originalTitle !== data.title}
+		<p class="mt-1 text-xl text-zinc-400 italic">{info.originalTitle}</p>
+	{/if}
+	{#if facts.length}
+		<p class="mt-4 text-xl text-zinc-300">{facts.join(' · ')}</p>
+	{/if}
+	{#if info?.synopsis}
+		<p class="mt-5 line-clamp-3 leading-relaxed text-zinc-200">{info.synopsis}</p>
+	{/if}
+	{#if data.next}
+		<p class="mt-8 truncate text-3xl font-semibold">{episodeLabel(data.next)}</p>
+		{#if at && data.next.durationSec}
+			<p class="mt-4 flex items-center gap-4 text-xl text-zinc-300">
+				<span class="block h-1.5 w-80 overflow-hidden rounded-full bg-white/20">
+					<span
+						class="block h-full rounded-full bg-amber-400"
+						style:width="{Math.min(at / data.next.durationSec, 1) * 100}%"
+					></span>
+				</span>
+				Quedan {formatRemaining(Math.max(data.next.durationSec - at, 0))}
+			</p>
+		{:else}
+			<p class="mt-2 text-xl text-zinc-300">{formatDuration(data.next.durationSec)}</p>
 		{/if}
-		{#if hasCard && info}
-			<div class={['min-w-0', data.next ? 'col-span-2' : 'col-span-3']}>
-				{#if facts.length}
-					<p class="text-2xl text-zinc-400">{facts.join(' · ')}</p>
-				{/if}
-				{#if info.originalTitle && info.originalTitle !== data.title}
-					<p class="mt-1 text-xl text-zinc-500 italic">{info.originalTitle}</p>
-				{/if}
-				{#if info.synopsis}
-					<p class="mt-5 line-clamp-6 leading-relaxed text-zinc-200">{info.synopsis}</p>
-				{/if}
-			</div>
-		{/if}
-	</div>
-{/if}
+		<div class="mt-7 flex gap-5">
+			<TvPlay
+				id={data.next.id}
+				label={data.started ? 'Seguir' : 'Empezar'}
+				main
+				onmenu={(from) => openMenu(data.next!.id, from)}
+			/>
+			{#if at}
+				<TvPlay id={data.next.id} label="Desde el principio" fromStart />
+			{/if}
+		</div>
+	{/if}
+</section>
 
 <div class="mb-6 flex flex-wrap items-center gap-x-8 gap-y-4">
 	<h2 class="text-3xl font-semibold">Capítulos</h2>
