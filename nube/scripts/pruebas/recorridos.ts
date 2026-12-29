@@ -66,7 +66,13 @@ const FLOWS: {
 			window.fetch = (url, options) =>
 				String(url).endsWith('/gastos/leer')
 					? Promise.resolve(Response.json({ tickets: [read('Bar Pepe', 1234, 1), read('Farmacia Sol', 815, 2), read('Bazar', 377, 3)] }))
-					: real(url, options);
+					: real(url, options).then((res) => {
+							// As if a new version had just come out: saving must not load the page again.
+							if (!String(url).includes('/save')) return res;
+							const headers = new Headers(res.headers);
+							headers.set('x-sveltekit-version', 'otra');
+							return new Response(res.body, { status: res.status, headers });
+						});
 			const canvas = document.createElement('canvas');
 			canvas.width = 300; canvas.height = 200;
 			const c = canvas.getContext('2d');
@@ -87,6 +93,11 @@ const FLOWS: {
 			await tap('Seguir aquí');
 			await tap('Guardar y seguir', 'form button');
 			await until(() => store() === 'Farmacia Luna', 'el segundo, como se corrigió');
+			await settle();
+			if (document.body.innerText.includes('Cargando la versión nueva')) throw new Error('Guardar recarga la página');
+			await tap('Búsqueda', 'a');
+			await tap('Seguir aquí');
+			if (document.body.innerText.includes('Cargando la versión nueva')) throw new Error('La versión nueva no espera a los tickets');
 			await tap('Guardar y seguir', 'form button');
 			await until(() => store() === 'Bazar', 'el tercero');
 			await tap('Saltar', 'form button');

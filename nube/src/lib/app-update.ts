@@ -19,7 +19,7 @@ export interface NavigationState {
 	inVista: (path: string) => boolean;
 	/**
 	 * Something a load would cut: music, the radio or a podcast playing, a walk being recorded, the
-	 * voice listening or answering, a timer ringing.
+	 * voice listening or answering, a timer ringing, something unsaved the page asks about itself.
 	 */
 	busy: boolean;
 }
@@ -27,6 +27,9 @@ export interface NavigationState {
 /** On this navigation, the new version: a whole load to `to`. */
 export function updatesOnNavigation(s: NavigationState) {
 	if (s.busy) return false;
+	// The same page: a form saved (SvelteKit goes to where it lands, `?mes=…`), another month. It
+	// is not being left, and what is half done in it would be lost.
+	if (s.from === s.to) return false;
 	// Inside the Vista, from tab to tab: it waits to be quiet (shouldUpdateVista).
 	if (s.vistaShown && s.inVista(s.to)) return false;
 	// Inside the road mode (its lists, its album): only leaving it.

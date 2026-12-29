@@ -160,6 +160,7 @@
 			vistaShown,
 			inVista,
 			busy:
+				appUpdate.unsaved ||
 				music.playing ||
 				walkRecorder.recording ||
 				voice.phase !== 'idle' ||
