@@ -4,6 +4,7 @@ import { onceEach, versionsOf } from 'comun/game-versions.ts';
 import type { PlayerData } from 'comun/games.ts';
 import { secondsToWait } from 'comun/libretro-pictures.ts';
 import { controlsOf } from '#lib/server/game-controls.ts';
+import { gamepadFor } from '#lib/server/game-gamepads.ts';
 import { shaderFor } from '#lib/server/game-shaders.ts';
 import { savedFiles, savesOf } from '#lib/server/game-saves.ts';
 import { gameTotals } from '#lib/server/game-sessions.ts';
@@ -169,4 +170,16 @@ export async function playerPage(
 		/** An old computer's: the keys the house gave the gamepad for it. */
 		...(keyboard ? { keys: { keyboard, own: row.keys ?? null } } : {})
 	};
+}
+
+/** The same in the house's own pages, with its main gamepad: not for Seilide, which has none. */
+export async function housePlayerPage(
+	params: { system: string; file: string },
+	userId: string
+): Promise<PlayerData> {
+	const [player, gamepad] = await Promise.all([
+		playerPage(params, userId),
+		gamepadFor(params.system)
+	]);
+	return { ...player, gamepad };
 }

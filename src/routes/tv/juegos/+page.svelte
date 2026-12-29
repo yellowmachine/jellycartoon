@@ -112,7 +112,14 @@
 {/if}
 
 <!-- At the end, so the remote starts on the consoles. -->
-<div class="mt-16 flex justify-center">
+<div class="mt-16 flex justify-center gap-8">
+	{#if data.gamepads}
+		<a
+			href="/tv/juegos/mando-principal"
+			class="rounded-lg px-4 py-2 text-xl text-zinc-500 hover:text-zinc-300 focus-visible:text-zinc-100"
+			>Mando principal</a
+		>
+	{/if}
 	<a
 		href="/tv/juegos/estadisticas"
 		class="rounded-lg px-4 py-2 text-xl text-zinc-500 hover:text-zinc-300 focus-visible:text-zinc-100"

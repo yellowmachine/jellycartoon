@@ -13,6 +13,8 @@ export const load: PageServerLoad = async () => {
 	if (!gamesRoot && !steamRoot) error(404, 'No hay carpeta de juegos (GAMES_DIR ni STEAM_DIR)');
 	const [consoles, steam] = await Promise.all([gamesRoot ? consoleCards() : [], steamGames()]);
 	return {
+		/** The page to choose the main one, for the games played here: not Steam's. */
+		gamepads: Boolean(gamesRoot),
 		retrodeck: await retrodeckEnabled(),
 		systems: steam.length
 			? [

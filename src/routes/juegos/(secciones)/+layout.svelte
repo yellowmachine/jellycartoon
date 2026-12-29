@@ -7,6 +7,7 @@
 	const tabs = [
 		{ href: '/juegos', label: 'Jugar' },
 		{ href: '/juegos/estadisticas', label: 'Estadísticas' },
+		{ href: '/juegos/mando-principal', label: 'Mando principal' },
 		{ href: '/juegos/mando', label: 'Botones del mando' },
 		{ href: '/juegos/shaders', label: 'Shaders' }
 	];

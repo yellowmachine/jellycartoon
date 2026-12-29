@@ -67,6 +67,11 @@ export interface PlayerData {
 	controls: unknown;
 	shader: { own: Shader | null; inherited: Shader };
 	/**
+	 * The house's main gamepad for its console (gamepadKey): player 1 once it presses anything. Only
+	 * in the house's own pages: not there in Seilide.
+	 */
+	gamepad?: string | null;
+	/**
 	 * An old computer's game (Amstrad, Spectrum): its keyboard, and the keys the family gave the
 	 * gamepad's buttons for it (null, the usual ones). Not there for the consoles.
 	 */

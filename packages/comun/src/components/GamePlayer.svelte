@@ -32,7 +32,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		type KeyButton
 	} from 'comun/game-keys.ts';
 	import { fileToRun } from 'comun/amstrad-disk.ts';
-	import { firstGamepad, stickDirections } from 'comun/gamepad.ts';
+	import { menuGamepads, stickDirections } from 'comun/gamepad.ts';
 	import { music } from 'comun/music-player.svelte.ts';
 
 	let { data, nav, saveId = 0, web = false }: GamePlayerProps = $props();
@@ -109,6 +109,10 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		}
 	}
 
+	/** The house's main gamepad as the game starts: another chosen meanwhile, for the next one. */
+	// svelte-ignore state_referenced_locally
+	const mainGamepad = data.gamepad;
+
 	/**
 	 * EmulatorJS in a page of its own (static/juegos/emulador.html), in a frame: leaving the game
 	 * removes the frame, and the emulator and its sound go with it.
@@ -124,6 +128,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 			// The house's are for the TV: on a phone they can make the game slow.
 			shader: web ? 'disabled' : (data.shader.own ?? data.shader.inherited),
 			...(web ? { vista: 'web' } : {}),
+			...(mainGamepad ? { gamepad: mainGamepad } : {}),
 			// Those it starts with: changed in the menu, they go to the player without reloading it.
 			...(data.keys ? { keys: JSON.stringify(keysOr(data.keys.own)) } : {}),
 			...(data.bios ? { bios: data.bios } : {})
@@ -576,13 +581,15 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 	$effect(() => {
 		if (!menu) return;
 		// The left stick is the cross too: a joystick has no other.
-		const stick = stickDirections(0.6);
+		const sticks = new Map<number, ReturnType<typeof stickDirections>>();
 		const cross = { up: 12, down: 13, left: 14, right: 15 };
 		const buttons = () => {
-			const pad = firstGamepad();
-			if (!pad) return [];
-			const down = pad.buttons.map((b) => b.pressed);
-			for (const direction of stick(pad)) down[cross[direction]] = true;
+			const down: boolean[] = [];
+			for (const pad of menuGamepads(mainGamepad)) {
+				pad.buttons.forEach((b, i) => (down[i] ||= b.pressed));
+				if (!sticks.has(pad.index)) sticks.set(pad.index, stickDirections(0.6));
+				for (const direction of sticks.get(pad.index)!(pad)) down[cross[direction]] = true;
+			}
 			return down;
 		};
 		let pressed = buttons();

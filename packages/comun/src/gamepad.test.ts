@@ -1,5 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
-import { firstGamepad, stickDirections } from 'comun/gamepad.ts';
+import {
+	firstGamepad,
+	gamepadKey,
+	gamepadName,
+	menuGamepads,
+	stickDirections
+} from 'comun/gamepad.ts';
 
 const before = navigator.getGamepads;
 afterEach(() => void (navigator.getGamepads = before));
@@ -36,4 +42,42 @@ test('a stick is no direction until seen at its centre', () => {
 	expect(at(0, 0)).toEqual([]);
 	expect(at(-1, -1)).toEqual(['up', 'left']);
 	expect(at(1, 0)).toEqual(['right']);
+});
+
+test('its model and its name, as Chromium and Firefox write them', () => {
+	for (const [id, key, name] of [
+		[
+			'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)',
+			'054c:09cc',
+			'Wireless Controller'
+		],
+		['054c-09cc-Wireless Controller', '054c:09cc', 'Wireless Controller'],
+		['54c-9cc-Wireless Controller', '054c:09cc', 'Wireless Controller'],
+		[
+			' Retro Games LTD  Atari CX Wireless Controller (Vendor: 0e6a Product: 4011)',
+			'0e6a:4011',
+			'Retro Games LTD Atari CX Wireless Controller'
+		],
+		['0E6A-4011- Retro Games LTD  Atari', '0e6a:4011', 'Retro Games LTD Atari']
+	])
+		expect([gamepadKey(id!), gamepadName(id!)]).toEqual([key!, name!]);
+});
+
+test('without its codes, its whole id', () => {
+	const xinput = 'Xbox 360 Controller (XInput STANDARD GAMEPAD)';
+	expect(gamepadKey(xinput)).toBe(xinput);
+	expect(gamepadName(xinput)).toBe('Xbox 360 Controller');
+	expect(gamepadKey('0000-0000-Mando')).toBe('0000-0000-Mando');
+	expect(gamepadName('')).toBe('Mando sin nombre');
+});
+
+test("a game's menu hears the main one too, though it is not standard", () => {
+	const ps4 = { id: 'PS4 (STANDARD GAMEPAD Vendor: 054c Product: 09cc)', mapping: 'standard' };
+	const atari = { id: 'Atari (Vendor: 0e6a Product: 4011)', mapping: '' };
+	having(atari, ps4);
+	const heard = (main?: string) => menuGamepads(main).map((p) => p.id);
+	expect(heard()).toEqual([ps4.id]);
+	expect(heard('0e6a:4011')).toEqual([ps4.id, atari.id]);
+	expect(heard('054c:09cc')).toEqual([ps4.id]);
+	expect(heard('1111:2222')).toEqual([ps4.id]);
 });

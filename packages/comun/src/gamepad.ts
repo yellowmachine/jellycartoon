@@ -19,6 +19,43 @@ export function firstGamepad(): Gamepad | undefined {
 }
 
 /**
+ * Which model a gamepad is, the same in every browser: its USB `vendor:product`, which Chromium
+ * writes as «Name (STANDARD GAMEPAD Vendor: 054c Product: 09cc)» and Firefox as «054c-09cc-Name»,
+ * without leading zeros in some systems. Without them (XInput on Windows), its whole id. Two of the
+ * same model are the same here. The emulator's frame (emulador.html) has the same.
+ */
+export function gamepadKey(id: string) {
+	const [, vendor, product] =
+		/Vendor: ([0-9a-f]{1,4}) Product: ([0-9a-f]{1,4})/i.exec(id) ??
+		/^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/i.exec(id) ??
+		[];
+	if (!vendor || !product || !(parseInt(vendor, 16) || parseInt(product, 16))) return id;
+	return `${vendor.padStart(4, '0')}:${product.padStart(4, '0')}`.toLowerCase();
+}
+
+/** Its name to be read, without what each browser adds to it. */
+export function gamepadName(id: string) {
+	const name = id
+		.replace(/\s*\((?:[^()]*(?:Vendor:|STANDARD GAMEPAD)[^()]*)\)\s*$/i, '')
+		.replace(/^[0-9a-f]{1,4}-[0-9a-f]{1,4}-/i, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return name || 'Mando sin nombre';
+}
+
+/**
+ * The gamepads a game's menu listens to: the one in use, and the house's main one (its key) if it
+ * is another, as it may not be a «standard» one.
+ */
+export function menuGamepads(main?: string | null): Gamepad[] {
+	const first = firstGamepad();
+	const pads = first ? [first] : [];
+	if (!main || (first && gamepadKey(first.id) === main)) return pads;
+	const other = navigator.getGamepads().find((p) => p?.connected && gamepadKey(p.id) === main);
+	return other ? [...pads, other] : pads;
+}
+
+/**
  * The directions of a gamepad's left stick past `far`, as the cross. None until it has been seen at
  * its centre: the Atari joystick's receiver says up and left until the joystick, still off, first
  * moves. One of these for each who watches.

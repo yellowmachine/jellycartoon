@@ -57,6 +57,21 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   anuncia como mando. Sin ninguno así, el joystick de Atari; después, los demás. El primero que
   pulsa algo al empezar pasa a ser el jugador 1, por si hay otro conectado que nadie usa. Se cambia
   en el menú de mandos del emulador.
+- El mando principal, para toda la casa, en `/juegos/mando-principal` y, en la Vista TV, en
+  `/tv/juegos/mando-principal` (abajo, en Juegos): uno para todos los juegos y otro por consola, que
+  manda sobre el general. Sin elegir, «Automático», lo del punto anterior. La página enseña los
+  mandos conectados en ese dispositivo e ilumina el que se pulsa. El navegador no enseña un mando
+  hasta que se pulsa un botón en él.
+  - El principal pasa a ser el jugador 1 en cuanto pulsa algo, aunque otro haya empezado antes, y
+    ninguno se lo quita. Que esté conectado no basta: el receptor de un joystick sigue ahí con el
+    joystick en un cajón. Si se desconecta, se vuelve a lo automático hasta que vuelva a pulsar.
+  - Lo que se elija en el menú de mandos del emulador manda durante esa partida.
+  - Se aplica al empezar cada juego. No cambia qué mando mueve la Vista TV, ni RetroDECK y Steam,
+    que llevan los suyos, ni Seilide.
+  - Se guarda en la tabla `game_gamepad` por su modelo, el `vendor:product` de USB (`0e6a:4011`), con
+    su nombre; si el navegador no da esos códigos, por su `id` entero, que solo vale en ese
+    navegador. Dos mandos del mismo modelo no se distinguen. Uno puede tener otro código según vaya
+    por cable, con su receptor o por Bluetooth, o según su modo: se elige tal como se vaya a usar.
 - El stick izquierdo hace también de cruceta en las consolas que no tienen sticks (EmulatorJS solo
   les da la cruceta).
 - El joystick inalámbrico Atari CX de Retro Games (receptor USB `0e6a:4011`) funciona en los juegos
