@@ -4,8 +4,8 @@
 	import { formatBytes, formatDuration } from 'comun/format.ts';
 	import { thumbChanged } from 'comun/thumb.svelte.ts';
 	import type { AudioTrack, SubtitleTrack } from 'comun/languages.ts';
-	import ActionMenu from 'comun/components/ActionMenu.svelte';
 	import CopyPathItem from './CopyPathItem.svelte';
+	import DotsMenu from './DotsMenu.svelte';
 	import InfoDialog from './InfoDialog.svelte';
 	import { closeAfter, menuItem } from 'comun/components/menu.ts';
 	import { listenToEpisode } from 'comun/episode-listening.svelte.ts';
@@ -109,7 +109,7 @@
 	</form>
 {/snippet}
 
-<ActionMenu id="episode-menu-{episode.id}">
+<DotsMenu id="episode-menu-{episode.id}">
 	{#snippet children(close)}
 		<!-- Watching it. -->
 		{#if ready}
@@ -347,7 +347,7 @@
 			</button>
 		{/if}
 	{/snippet}
-</ActionMenu>
+</DotsMenu>
 
 <InfoDialog bind:this={info} title="Información del capítulo">
 	<dt>Estado</dt>
