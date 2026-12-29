@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, asc, eq, gte, inArray, lt, or, type SQL } from 'drizzle-orm';
 import { bill, expense, expenseNotDuplicate } from '#lib/server/db/schema.ts';
 import type { Kitchen } from '#lib/server/fridge.ts';
@@ -28,6 +29,16 @@ const WITH_DOCUMENT: ExpenseSource[] = ['ticket', 'factura'];
 /** SHA-256, as the browser sends it. */
 export const isFileHash = (v: unknown): v is string =>
 	typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+
+/**
+ * Each receipt's own hash, of a photo with several: the photo's would say the second is the first
+ * put in again. The same photo read again gives the same ones, so it is still seen as repeated. The
+ * only one of its photo keeps the photo's.
+ */
+export function receiptHash(photo: string | null, n: number, of: number) {
+	if (!photo || of < 2) return photo;
+	return createHash('sha256').update(`${photo}#${n}`).digest('hex');
+}
 
 /** Why `a` looks the same as `b`; null, it does not. */
 export function sameBy(a: Compared, b: Compared): SameBy | null {

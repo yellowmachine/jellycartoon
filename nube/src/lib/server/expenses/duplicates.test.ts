@@ -8,7 +8,15 @@ import { bill, expense, family, familySettings } from '#lib/server/db/schema.ts'
 import type { Kitchen } from '#lib/server/fridge.ts';
 import { parseBillDetails } from 'comun/bills.ts';
 import { sameText } from 'comun/page-notices.ts';
-import { lookingSame, markNotSame, monthRepeated, sameBy, type Compared } from './duplicates.ts';
+import {
+	isFileHash,
+	lookingSame,
+	markNotSame,
+	monthRepeated,
+	receiptHash,
+	sameBy,
+	type Compared
+} from './duplicates.ts';
 import { setNoticeKind, setPageNotices } from '../page-notices.ts';
 import { appRole } from '../test-roles.ts';
 
@@ -159,4 +167,16 @@ test('nothing with the notices off, or that kind', async () => {
 	expect(Object.keys(await monthRepeated(k, '2026-11')).map(Number)).toEqual([newer]);
 	await setPageNotices(k, false);
 	expect(await monthRepeated(k, '2026-11')).toEqual({});
+});
+
+test('several receipts of one photo are not each other; the same photo again is', () => {
+	const photo = 'a'.repeat(64);
+	expect(receiptHash(photo, 1, 1)).toBe(photo);
+	expect(receiptHash(null, 1, 2)).toBeNull();
+	expect(isFileHash(receiptHash(photo, 1, 2))).toBe(true);
+	const first = { ...base, id: 1, fileHash: receiptHash(photo, 1, 2) };
+	const second = { ...base, total: 810, fileHash: receiptHash(photo, 2, 2) };
+	expect(sameBy(second, first)).toBeNull();
+	// Read again, a total misread this time.
+	expect(sameBy({ ...first, id: null, total: 1 }, first)).toBe('fichero');
 });

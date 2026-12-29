@@ -42,8 +42,28 @@ export const RECEIPT_SCHEMA = {
 	additionalProperties: false
 };
 
-const RECEIPT_PROMPT =
-	'Es la foto de un ticket de compra, casi siempre español. Extrae: la tienda (su nombre ' +
+/** The same, of a photo with several: each one apart. */
+export const RECEIPTS_SCHEMA = {
+	type: 'object',
+	properties: { tickets: { type: 'array', items: RECEIPT_SCHEMA } },
+	required: ['tickets'],
+	additionalProperties: false
+};
+
+/** At most, from one photo. */
+export const MAX_RECEIPTS = 10;
+
+const ONE = 'Es la foto de un ticket de compra, casi siempre español. Extrae: ';
+
+const SEVERAL =
+	'Es la foto de uno o varios tickets de compra, casi siempre españoles. Devuelve cada ticket ' +
+	'aparte, en el orden en que aparecen (de izquierda a derecha y de arriba abajo), sin mezclar ' +
+	'las líneas de uno con las de otro; si no se ve ninguno, la lista vacía. El recibo de la ' +
+	'tarjeta de una compra que también está en la foto no es otro ticket. Un ticket puede estar ' +
+	'girado o torcido: léelo en su orientación. De cada ticket extrae: ';
+
+const WHAT =
+	'la tienda (su nombre ' +
 	'comercial, sin «S.A.» ni la dirección), la fecha (YYYY-MM-DD), el total pagado, la moneda ' +
 	'del ticket (código ISO de tres letras: EUR, USD, GBP…; sin símbolo ni moneda escrita, EUR), la ' +
 	`categoría que mejor le va de estas: ${EXPENSE_CATEGORIES.join(', ')} (Restaurantes es también ` +
@@ -61,11 +81,13 @@ const RECEIPT_PROMPT =
 /**
  * The prompt, with the shops already written down (as corrected): a name misread («Don Mario» for
  * «Don Market») comes out as the house wrote it, and the same shop is not written two ways.
+ * `several`: the photo may have more than one (RECEIPTS_SCHEMA).
  */
-export function receiptPrompt(knownStores: string[]) {
-	if (!knownStores.length) return RECEIPT_PROMPT;
+export function receiptPrompt(knownStores: string[], several = false) {
+	const prompt = (several ? SEVERAL : ONE) + WHAT;
+	if (!knownStores.length) return prompt;
 	return (
-		`${RECEIPT_PROMPT} Tiendas donde ya se ha comprado: ${knownStores.join(', ')}. Si el ticket ` +
+		`${prompt} Tiendas donde ya se ha comprado: ${knownStores.join(', ')}. Si el ticket ` +
 		'es de una de ellas, escribe su nombre exactamente así; si es de otra, el que ponga el ticket.'
 	);
 }
@@ -110,4 +132,16 @@ export function draftFromAnswer(answer: unknown, today: string): ExpenseInput {
 		total: toCents(a.total) || linesSum(lines),
 		lines
 	};
+}
+
+/**
+ * The receipts of a photo that may have several, each as `draftFromAnswer`, with its currency. One
+ * with nothing read (no shop, no total, no lines) is not one.
+ */
+export function draftsFromAnswer(answer: unknown, today: string) {
+	const list = (answer as { tickets?: unknown } | null)?.tickets;
+	return (Array.isArray(list) ? list : [])
+		.map((one: unknown) => ({ draft: draftFromAnswer(one, today), currency: currencyOf(one) }))
+		.filter(({ draft }) => draft.store || draft.total || draft.lines.length)
+		.slice(0, MAX_RECEIPTS);
 }

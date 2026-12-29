@@ -16,6 +16,31 @@ import { watchedTab } from './vigilar.ts';
 
 type Seilide = Awaited<ReturnType<typeof startSeilide>>;
 
+/** For the receipts' queue: waiting for something, the shop in the form, and a receipt as read. */
+const QUEUE = `const until = async (ok, what) => {
+		for (let i = 0; i < 50; i++) {
+			if (ok()) return;
+			await settle();
+		}
+		throw new Error('No llega: ' + what);
+	};
+	const store = () => document.querySelector('input[placeholder="Mercadona"]')?.value;
+	const day = new Date().toISOString().slice(0, 10);
+	const read = (store, total, n) => ({
+		date: day, store, category: 'Otros', total, lines: [{ text: 'COSA', quantity: 1, amount: total, tag: 'Otros' }],
+		foreign: null, bill: null, readBy: 'openrouter', repeated: null, fixed: null, merge: null,
+		fileHash: String(n).repeat(64)
+	});`;
+
+/**
+ * The family's made-up key put again: OpenRouter refuses it as soon as something is saved, and
+ * «📷 Ticket» goes with it.
+ */
+const withAi = async (seilide: Seilide) => {
+	await seilide.post('/ajustes?/saveOpenRouter', { key: `sk-or-v1-de-prueba-${Date.now()}` });
+	return { check: () => null, stop: () => {} };
+};
+
 /**
  * Each: where it starts, what is done there (`tap`, `type`: vigilar.ts), and what has to be read on
  * that page opened again (or on `then`). `before`, what has to be there first, outside the page;
@@ -29,6 +54,84 @@ const FLOWS: {
 	reads: string;
 	before?: (seilide: Seilide) => Promise<{ check: () => string | null; stop: () => void }>;
 }[] = [
+	{
+		// A photo with three receipts (what the AI reads, made up here): one corrected and left for
+		// another, still as corrected on coming back; leaving, asked; two saved, one skipped.
+		name: 'tickets',
+		path: '/gastos',
+		before: withAi,
+		steps: `const strip = 'section[aria-label="Tickets por revisar"]';
+			${QUEUE}
+			const real = window.fetch;
+			window.fetch = (url, options) =>
+				String(url).endsWith('/gastos/leer')
+					? Promise.resolve(Response.json({ tickets: [read('Bar Pepe', 1234, 1), read('Farmacia Sol', 815, 2), read('Bazar', 377, 3)] }))
+					: real(url, options);
+			const canvas = document.createElement('canvas');
+			canvas.width = 300; canvas.height = 200;
+			const c = canvas.getContext('2d');
+			c.fillStyle = '#ddd';
+			for (const x of [10, 110, 210]) c.fillRect(x, 10, 80, 180);
+			const photo = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg'));
+			const files = new DataTransfer();
+			files.items.add(new File([photo], 'tickets.jpg', { type: 'image/jpeg' }));
+			const input = [...document.querySelectorAll('label')].find((l) => l.textContent.includes('📷 Ticket')).querySelector('input');
+			input.files = files.files;
+			input.dispatchEvent(new Event('change', { bubbles: true }));
+			await until(() => store() === 'Bar Pepe', 'el primer ticket');
+			await tap('Farmacia Sol', strip + ' button');
+			await type('input[placeholder="Mercadona"]', 'Farmacia Luna');
+			await tap('Bar Pepe', strip + ' button');
+			await until(() => store() === 'Bar Pepe', 'volver al primero');
+			await tap('Búsqueda', 'a');
+			await tap('Seguir aquí');
+			await tap('Guardar y seguir', 'form button');
+			await until(() => store() === 'Farmacia Luna', 'el segundo, como se corrigió');
+			await tap('Guardar y seguir', 'form button');
+			await until(() => store() === 'Bazar', 'el tercero');
+			await tap('Saltar', 'form button');
+			await until(() => !document.querySelector(strip), 'el final de la cola');
+			const list = [...document.querySelectorAll('li[id^="gasto-"]')].map((l) => l.innerText).join(' ');
+			if (!list.includes('Bar Pepe') || list.includes('Bazar')) throw new Error('Mal guardados');
+			if (document.body.innerText.includes('No es repetido')) throw new Error('Los de una foto, por repetidos');`,
+		reads: 'Farmacia Luna'
+	},
+	{
+		// Three photos at once: the first opens while the others are read; the second cannot be, and
+		// is filled in by hand; the third comes when the form is already waiting for it.
+		name: 'fotos',
+		path: '/gastos',
+		before: withAi,
+		steps: `${QUEUE}
+			const real = window.fetch;
+			const answers = [[300, read('Bar Uno', 1111, 4)], [1500, null], [4000, read('Bar Tres', 3333, 6)]];
+			window.fetch = async (url, options) => {
+				if (!String(url).endsWith('/gastos/leer')) return real(url, options);
+				const [ms, ticket] = answers.shift();
+				await new Promise((ok) => setTimeout(ok, ms));
+				return ticket ? Response.json({ tickets: [ticket] }) : Response.json({ message: 'Foto borrosa' }, { status: 502 });
+			};
+			const canvas = document.createElement('canvas');
+			canvas.width = canvas.height = 100;
+			const photo = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg'));
+			const files = new DataTransfer();
+			for (const n of [1, 2, 3]) files.items.add(new File([photo], n + '.jpg', { type: 'image/jpeg' }));
+			const input = document.querySelector('input[type="file"][multiple]');
+			input.files = files.files;
+			input.dispatchEvent(new Event('change', { bubbles: true }));
+			await until(() => store() === 'Bar Uno', 'la primera foto');
+			await tap('Guardar y seguir', 'form button');
+			await until(() => document.body.innerText.includes('Foto borrosa'), 'la que no se lee');
+			await type('input[placeholder="Mercadona"]', 'Bar Dos');
+			await type('input[placeholder="0,00"]', '22,22');
+			await tap('Guardar y seguir', 'form button');
+			await until(() => store() === 'Bar Tres', 'la tercera');
+			await tap('Guardar', 'form button');
+			await until(() => !document.querySelector('section[aria-label="Tickets por revisar"]'), 'el final de la cola');
+			const list = [...document.querySelectorAll('li[id^="gasto-"]')].map((l) => l.innerText).join(' ');
+			for (const bar of ['Bar Uno', 'Bar Dos', 'Bar Tres']) if (!list.includes(bar)) throw new Error('Falta ' + bar);`,
+		reads: 'Bar Dos'
+	},
 	{
 		name: 'gasto',
 		path: '/gastos',
