@@ -1,8 +1,10 @@
 <script lang="ts" module>
 	export interface TvPlayProps {
-		/** The episode to play. */
+		/** The episode, or the film, to play. */
 		id: number;
 		label: string;
+		/** The page's action that plays it. */
+		action?: string;
 		/** The page's first choice: filled, and where the remote starts. */
 		main?: boolean;
 		/** From the beginning, not from where it was left. */
@@ -17,8 +19,15 @@
 	import MediaIcon from 'comun/components/MediaIcon.svelte';
 	import { music } from 'comun/music-player.svelte.ts';
 
-	/** A button of a series' page in the TV view that plays an episode in the living room. */
-	let { id, label, main = false, fromStart = false, onmenu }: TvPlayProps = $props();
+	/** A button of a series' or a film's page in the TV view, that plays it in the living room. */
+	let {
+		id,
+		label,
+		action = '?/episode',
+		main = false,
+		fromStart = false,
+		onmenu
+	}: TvPlayProps = $props();
 
 	/** A second OK while the first is on its way is left out, as in TvEpisode. */
 	let sending = false;
@@ -26,7 +35,7 @@
 
 <form
 	method="post"
-	action="?/episode"
+	{action}
 	use:enhance={({ cancel }) => {
 		if (sending) return cancel();
 		sending = true;

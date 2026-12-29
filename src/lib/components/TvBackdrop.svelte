@@ -1,6 +1,6 @@
 <!--
 @component
-A series' frame behind its whole page in the TV view, as the platforms do: over all the screen and
+A series' or a film's frame behind its whole page in the TV view, as the platforms do: over all the screen and
 still while the page moves, sharp at the top and, going down, more and more blurred and dark. Two
 copies of the image, one always blurred: only their opacity changes, by the page's scroll and
 without JavaScript (scroll-driven animations), so that it is smooth on the living room's PC. Where

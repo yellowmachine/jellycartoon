@@ -6,10 +6,11 @@
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import { episodeLabel } from '#lib/episode-label.ts';
 	import TvBackdrop from '#lib/components/TvBackdrop.svelte';
+	import TvLeft from '#lib/components/TvLeft.svelte';
 	import TvPlay from '#lib/components/TvPlay.svelte';
 	import { backdropUrl } from '#lib/backdrop.svelte.ts';
 	import { page } from '$app/state';
-	import { formatDuration, formatRemaining } from 'comun/format.ts';
+	import { formatDuration } from 'comun/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -91,20 +92,12 @@
 		<p class="mt-4 text-xl text-zinc-300">{facts.join(' · ')}</p>
 	{/if}
 	{#if info?.synopsis}
-		<p class="mt-5 line-clamp-3 leading-relaxed text-zinc-200">{info.synopsis}</p>
+		<p class="mt-5 line-clamp-4 leading-relaxed text-zinc-200">{info.synopsis}</p>
 	{/if}
 	{#if data.next}
 		<p class="mt-8 truncate text-3xl font-semibold">{episodeLabel(data.next)}</p>
 		{#if at && data.next.durationSec}
-			<p class="mt-4 flex items-center gap-4 text-xl text-zinc-300">
-				<span class="block h-1.5 w-80 overflow-hidden rounded-full bg-white/20">
-					<span
-						class="block h-full rounded-full bg-amber-400"
-						style:width="{Math.min(at / data.next.durationSec, 1) * 100}%"
-					></span>
-				</span>
-				Quedan {formatRemaining(Math.max(data.next.durationSec - at, 0))}
-			</p>
+			<div class="mt-4"><TvLeft {at} durationSec={data.next.durationSec} /></div>
 		{:else}
 			<p class="mt-2 text-xl text-zinc-300">{formatDuration(data.next.durationSec)}</p>
 		{/if}
