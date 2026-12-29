@@ -39,6 +39,11 @@ class AppUpdate {
 	#watching = false;
 	#busy = false;
 	/**
+	 * The page has something unsaved and asks before leaving (the receipts' queue, in Gastos): the
+	 * new version waits, or it would ask twice and lose it.
+	 */
+	unsaved = false;
+	/**
 	 * Loading the new version (`take`): the screen says so. The page change it waits for was
 	 * cancelled, so no snail of its own, and on a slow line the new code takes a while to come.
 	 */

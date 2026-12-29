@@ -6,6 +6,7 @@
 	import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { aiReady } from '#lib/ai-state.ts';
+	import { appUpdate } from '#lib/app-update.svelte.ts';
 	import { openedInUrl } from '#lib/opened-in-url.ts';
 	import {
 		BILL_KINDS,
@@ -251,6 +252,12 @@
 		if (!willUnload && to) leaving = to.url.href;
 	});
 
+	// A new version of the app waits for them too.
+	$effect(() => {
+		appUpdate.unsaved = left > 0 || batch !== null;
+		return () => (appUpdate.unsaved = false);
+	});
+
 	function leaveAnyway() {
 		if (!leaving) return;
 		const to = leaving;
@@ -258,6 +265,7 @@
 		if (queued >= 0) close();
 		// Those not read yet, neither: each costs.
 		endQueue();
+		appUpdate.unsaved = false;
 		void goto(to);
 	}
 	onDestroy(() => batchRun++);

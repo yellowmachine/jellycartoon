@@ -47,6 +47,13 @@ describe('a new version on the next page (#579)', () => {
 	});
 });
 
+describe('the same page is not left', () => {
+	test('saving a form, or another month, loads nothing', () => {
+		expect(updatesOnNavigation(nav({ from: '/gastos', to: '/gastos' }))).toBe(false);
+		expect(updatesOnNavigation(nav({ from: '/gastos', to: '/gastos/busqueda' }))).toBe(true);
+	});
+});
+
 describe('tried without it working', () => {
 	test('not again until a while later', () => {
 		expect(mayTry(null, 0)).toBe(true);
