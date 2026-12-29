@@ -541,16 +541,12 @@
 	</h2>
 	<ul
 		class={grid
-			? 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'
+			? 'grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4'
 			: 'divide-y divide-zinc-800 rounded-md border border-zinc-800 bg-zinc-950/50'}
 	>
 		{#each episodes as ep (ep.id)}
 			{@const ready = ep.status === 'ready'}
-			<li
-				class={grid
-					? 'flex flex-col overflow-hidden rounded-md border border-zinc-800 bg-zinc-950/50'
-					: 'flex items-center pr-3'}
-			>
+			<li class={grid ? 'group relative flex flex-col' : 'flex items-center pr-3'}>
 				{#if editing === ep.id}
 					<div class="flex min-w-0 flex-1 items-center gap-3 p-3">
 						<span class="shrink-0 text-zinc-400">{ep.number}.</span>
@@ -568,9 +564,9 @@
 						href={ready && !selecting ? `/watch/${ep.id}` : undefined}
 						class={[
 							'relative flex min-w-0 flex-1',
-							grid ? 'flex-col gap-2 p-2' : 'items-center gap-4 p-3',
+							grid ? 'flex-col gap-2 rounded-lg' : 'items-center gap-4 p-3',
 							selecting && 'cursor-pointer',
-							ready || selecting ? 'hover:bg-zinc-900' : 'opacity-60'
+							ready || selecting ? !grid && 'hover:bg-zinc-900' : 'opacity-60'
 						]}
 					>
 						{#if selecting}
@@ -586,8 +582,10 @@
 						{/if}
 						<div
 							class={[
-								'relative aspect-video shrink-0 overflow-hidden rounded bg-zinc-800',
-								grid ? 'w-full' : 'w-32'
+								'relative aspect-video shrink-0 overflow-hidden bg-zinc-800',
+								grid
+									? 'w-full rounded-lg ring-1 ring-white/10 transition group-hover:ring-2 group-hover:ring-white/40'
+									: 'w-32 rounded'
 							]}
 						>
 							{#if ready}
@@ -619,8 +617,10 @@
 								</div>
 							{/if}
 						</div>
-						<div class="min-w-0 flex-1">
-							<p class={grid ? 'line-clamp-2 text-sm' : 'truncate'}>{ep.number}. {ep.title}</p>
+						<div class={['min-w-0 flex-1', grid && !selecting && 'pr-8 pointer-coarse:pr-9']}>
+							<p class={grid ? 'line-clamp-2 text-sm font-medium' : 'truncate'}>
+								{ep.number}. {ep.title}
+							</p>
 							<p class="text-xs text-zinc-400">
 								{#if ready}
 									{@const subs = ep.autoSubtitles?.job}
@@ -670,41 +670,69 @@
 							</p>
 						</div>
 					</svelte:element>
-					<!-- In the grid, the buttons go in a row under the card. -->
-					<div class={grid ? 'mt-auto flex items-center justify-end gap-2 px-2 pb-2' : 'contents'}>
+					<!-- In the grid, over the thumbnail (the list's, on its corner) and just under it (the
+					     menu, beside the title): laid out from a box as big as the thumbnail. -->
+					<div
+						class={grid ? 'pointer-events-none absolute inset-x-0 top-0 aspect-video' : 'contents'}
+					>
 						{#if ready && data.activeList && !selecting}
 							{@const added = inList.has(`${data.activeList.id}:${ep.id}`)}
-							<form method="post" action="?/toggleList" use:enhance>
+							<form
+								method="post"
+								action="?/toggleList"
+								use:enhance
+								class={grid ? 'pointer-events-auto absolute top-0.5 right-0.5' : ''}
+							>
 								<input type="hidden" name="id" value={ep.id} />
 								<button
 									class={[
-										'shrink-0 rounded-md border px-2 py-1 text-xs',
+										'shrink-0',
+										grid
+											? 'group/add flex h-10 w-10 items-center justify-center'
+											: 'rounded-md border px-2 py-1 text-xs',
 										added
 											? 'border-amber-500/60 text-amber-400 hover:border-red-500/60 hover:text-red-400'
-											: 'border-zinc-700 text-zinc-300 hover:bg-zinc-900'
+											: 'border-zinc-700 text-zinc-200 hover:bg-zinc-900'
 									]}
+									aria-label={added
+										? `Quitar de «${data.activeList.name}»`
+										: `Añadir a «${data.activeList.name}»`}
 									title={added
 										? `Quitar de «${data.activeList.name}»`
 										: `Añadir a «${data.activeList.name}»`}
 								>
-									{added ? '✓ En la lista' : '+ Lista'}
+									{#if grid}
+										<!-- Smaller than what a finger can touch: it covers less of the thumbnail. -->
+										<span
+											class="flex h-7 w-7 items-center justify-center rounded-full bg-zinc-950/80 text-sm font-semibold group-hover/add:bg-zinc-800"
+											>{added ? '✓' : '+'}</span
+										>
+									{:else}
+										{added ? '✓ En la lista' : '+ Lista'}
+									{/if}
 								</button>
 							</form>
 						{/if}
 						{#if !selecting}
-							<EpisodeMenu
-								episode={ep}
-								salon={data.salon}
-								previousUnwatched={previousUnwatched.get(ep.id) ?? 0}
-								lists={data.lists.map((l) => ({ ...l, added: inList.has(`${l.id}:${ep.id}`) }))}
-								listen={{
-									title: ep.title,
-									subtitle: `${data.series.title} · T${ep.season} E${ep.number}`,
-									lang: data.audioLang
-								}}
-								onrename={() => (editing = ep.id)}
-								ondelete={() => deleteDialog?.open([ep.id], ep.title)}
-							/>
+							<div
+								class={grid
+									? 'pointer-events-auto absolute top-full -right-2 pointer-coarse:-mt-1'
+									: 'contents'}
+							>
+								<EpisodeMenu
+									episode={ep}
+									salon={data.salon}
+									previousUnwatched={previousUnwatched.get(ep.id) ?? 0}
+									lists={data.lists.map((l) => ({ ...l, added: inList.has(`${l.id}:${ep.id}`) }))}
+									listen={{
+										title: ep.title,
+										subtitle: `${data.series.title} · T${ep.season} E${ep.number}`,
+										lang: data.audioLang
+									}}
+									onrename={() => (editing = ep.id)}
+									ondelete={() => deleteDialog?.open([ep.id], ep.title)}
+								/>
+							</div>
 						{/if}
 					</div>
 				{/if}

@@ -109,7 +109,20 @@
 	</form>
 {/snippet}
 
-<ActionMenu id="episode-menu-{episode.id}">
+<!-- Just the dots, quiet beside the title: their circle shows on hover and while its menu is open. -->
+{#snippet dots()}
+	<svg viewBox="0 0 24 24" class="h-5 w-5" fill="currentColor" aria-hidden="true">
+		<circle cx="12" cy="5.5" r="1.9" />
+		<circle cx="12" cy="12" r="1.9" />
+		<circle cx="12" cy="18.5" r="1.9" />
+	</svg>
+{/snippet}
+
+<ActionMenu
+	id="episode-menu-{episode.id}"
+	icon={dots}
+	buttonClass="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-700/70 hover:text-white has-[+:popover-open]:bg-zinc-700/70 has-[+:popover-open]:text-white pointer-coarse:h-11 pointer-coarse:w-11"
+>
 	{#snippet children(close)}
 		<!-- Watching it. -->
 		{#if ready}
