@@ -1315,6 +1315,17 @@ export const gameShader = pgTable('game_shader', {
 });
 
 /**
+ * The house's main gamepad, the one that is player 1: for all the games (`todos`) or a console's
+ * (`consola:snes`), as the shaders. By its model (gamepadKey in comun's gamepad.ts), with its name
+ * to show it when it is not connected.
+ */
+export const gameGamepad = pgTable('game_gamepad', {
+	scope: text('scope').primaryKey(),
+	gamepad: text('gamepad').notNull(),
+	name: text('name').notNull()
+});
+
+/**
  * A game installed in Steam on the PC with the screen (steam.ts), by its appid: saved as it is
  * listed, so that tags can be given to it later (only adults see Steam for now).
  */

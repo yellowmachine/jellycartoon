@@ -131,15 +131,29 @@
 				return pad.buttons.length > 1 ? 2 : 3;
 			}
 
+			/** The house's main gamepad (/juegos/mando-principal), if one was chosen: its gamepadKey. */
+			const mainPad = params.get('gamepad') ?? '';
+			/** Which model it is: the same as gamepadKey (gamepad.ts). */
+			function padKey(id) {
+				const [, vendor, product] =
+					/Vendor: ([0-9a-f]{1,4}) Product: ([0-9a-f]{1,4})/i.exec(id) ??
+					/^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/i.exec(id) ??
+					[];
+				if (!vendor || !product || !(parseInt(vendor, 16) || parseInt(product, 16))) return id;
+				return `${vendor.padStart(4, '0')}:${product.padStart(4, '0')}`.toLowerCase();
+			}
+			const isMain = (pad) => Boolean(mainPad) && padKey(pad.id) === mainPad;
+
 			/**
 			 * The gamepads to play with: those the browser knows the buttons of (the «standard» mapping),
 			 * if there are any. A flight stick or a keyboard that says it is a gamepad may come first, and
-			 * its buttons are any others.
+			 * its buttons are any others. The house's main one too, whatever it is.
 			 */
 			function gamepads() {
 				const all = navigator.getGamepads().filter((p) => p?.connected);
 				const standard = all.filter((p) => p.mapping === 'standard');
-				return standard.length ? standard : all.sort((a, b) => rank(a) - rank(b));
+				if (!standard.length) return all.sort((a, b) => rank(a) - rank(b));
+				return [...standard, ...all.filter((p) => p.mapping !== 'standard' && isMain(p))];
 			}
 
 			/**
@@ -213,13 +227,16 @@
 			 * order the browser has them, and only to one it sees arrive: one there from the start
 			 * (pressed just before, as when coming from a saved game) had none. The first to press
 			 * anything is player 1, if that one has not played yet: a joystick's receiver is there with
-			 * the joystick in a drawer. Once the person chooses in the menu, theirs stay, and a new one
-			 * gets the first free player.
+			 * the joystick in a drawer. The house's main gamepad takes it from whoever has it, when it
+			 * presses something and not before, and nobody from it. Once the person chooses in the menu,
+			 * theirs stay, and a new one gets the first free player.
 			 */
 			function givePlayers(emulator) {
 				let chosen = false;
 				/** Player 1 has pressed something: theirs until it is unplugged. */
 				let playing = '';
+				/** And it is the house's main one. */
+				let mainPlaying = false;
 				const nameOf = (p) => `${p.id}_${p.index}`;
 				const players = emulator.gamepadSelection;
 				for (const select of emulator.gamepadLabels ?? [])
@@ -242,17 +259,34 @@
 				/** What each had pressed at the last look: held from before, it is not a press. */
 				const before = new Map();
 				emulator.gamepad.onlook = (pads) => {
+					const main = pads.find((p) => p && isMain(p) && nameOf(p) === playing);
+					// The main one unplugged: back, it has to press something again.
+					if (mainPlaying && !main) playing = '';
+					mainPlaying = Boolean(main);
 					for (const pad of pads) {
 						if (!pad) continue;
 						const name = nameOf(pad);
 						const now = pad.buttons.map((b) => b.pressed);
 						const held = before.get(name);
 						before.set(name, now);
-						if (chosen || !held || !now.some((down, i) => down && !held[i])) continue;
-						if (players.includes(playing) && playing) continue;
+						if (chosen) continue;
+						// The main one's counts though held from before: the browser may show it only then.
+						const takes = isMain(pad) && !mainPlaying && now.includes(true);
+						if (!takes) {
+							if (!held || !now.some((down, i) => down && !held[i])) continue;
+							if (players.includes(playing) && playing) continue;
+						}
 						const at = players.indexOf(name);
-						if (at < 0) continue;
+						if (at < 0 && !takes) continue;
 						playing = name;
+						mainPlaying = isMain(pad);
+						// What the one before was holding, let go: its release will not be player 1's.
+						if (takes) for (let i = 0; i < 24; i++) emulator.gameManager.simulateInput(0, i, 0);
+						// Not a player yet: just seen, or with more gamepads than players.
+						if (at < 0) {
+							give();
+							continue;
+						}
 						[players[0], players[at]] = [players[at], players[0]];
 						if (at) emulator.updateGamepadLabels();
 					}
@@ -735,8 +769,9 @@
 			// who plays without the remote at hand.
 			let both = false;
 			requestAnimationFrame(function poll() {
-				const [pad] = gamepads();
-				const now = Boolean(pad?.buttons[8]?.pressed && pad.buttons[9]?.pressed);
+				const now = gamepads().some(
+					(pad, i) => (!i || isMain(pad)) && pad.buttons[8]?.pressed && pad.buttons[9]?.pressed
+				);
 				if (now && !both) openMenu();
 				both = now;
 				requestAnimationFrame(poll);
