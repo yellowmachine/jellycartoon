@@ -11,6 +11,18 @@ describe('planEpisodes', () => {
 			{ season: 1, number: 7, title: 'Pilot' }
 		]);
 	});
+	test('T4E02, as in Spanish', () => {
+		expect(
+			planEpisodes(
+				files('T4E04.mp4', 'Los Simpson T04 E05 - Título.mkv', 'S01E01 - T4E06.mp4', 'Part1E02.mkv')
+			)
+		).toEqual([
+			{ season: 4, number: 4, title: '' },
+			{ season: 4, number: 5, title: 'Título' },
+			{ season: 1, number: 1, title: 'T4E06' },
+			{ season: 1, number: 2, title: 'Part1E02' }
+		]);
+	});
 	test('without a number: after the last of its season, those of the list too', () => {
 		const plans = planEpisodes(files('B1_t04.mkv', 'S01E09.mkv', 'B1_t05.mkv'), [
 			{ season: 1, number: 6, size: 5 }

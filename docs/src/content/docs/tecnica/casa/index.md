@@ -9,7 +9,7 @@ SvelteKit 3 + Bun · Tailwind · Better Auth · Drizzle + Postgres · ffmpeg.
 ## Cómo funciona
 
 1. **Escanear** (`/library`): recorre `MEDIA_DIR`; cada carpeta de primer nivel es una serie.
-   Los episodios se reconocen por `S01E02`, `1x02`, o carpeta `Temporada N` + número en el nombre.
+   Los episodios se reconocen por `S01E02`, `1x02`, `T1E02`, o carpeta `Temporada N` + número en el nombre.
    Sin número → se numeran por orden alfabético. El `[id]` de yt-dlp y el `| Canal` de YouTube se ignoran.
 2. **Convertir**: un worker dentro del propio servidor procesa la cola (de uno en uno) y genera
    HLS en `DATA_DIR/hls/<id>/` (H.264 + una pista AAC por idioma, segmentos fMP4) y
