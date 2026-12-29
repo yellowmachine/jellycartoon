@@ -5,7 +5,7 @@
 	import { pushState } from '$app/navigation';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import { episodeLabel } from '#lib/episode-label.ts';
-	import TvBackdrop from '#lib/components/TvBackdrop.svelte';
+	import FullBackdrop from '#lib/components/FullBackdrop.svelte';
 	import TvLeft from '#lib/components/TvLeft.svelte';
 	import TvPlay from '#lib/components/TvPlay.svelte';
 	import { backdropUrl } from '#lib/backdrop.svelte.ts';
@@ -74,7 +74,7 @@
 	<title>{data.title} · JellyCartoon</title>
 </svelte:head>
 
-<TvBackdrop src={backdropUrl('serie', Number(page.params.id))} />
+<FullBackdrop tv src={backdropUrl('serie', Number(page.params.id))} />
 
 <TvHeader plain />
 

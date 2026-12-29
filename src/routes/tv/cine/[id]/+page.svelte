@@ -3,7 +3,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import TvHeader from '#lib/components/TvHeader.svelte';
-	import TvBackdrop from '#lib/components/TvBackdrop.svelte';
+	import FullBackdrop from '#lib/components/FullBackdrop.svelte';
 	import TvLeft from '#lib/components/TvLeft.svelte';
 	import TvPlay from '#lib/components/TvPlay.svelte';
 	import { backdropUrl } from '#lib/backdrop.svelte.ts';
@@ -80,7 +80,7 @@
 	<title>{film.title} · JellyCartoon</title>
 </svelte:head>
 
-<TvBackdrop src={backdropUrl('pelicula', film.id)} />
+<FullBackdrop tv src={backdropUrl('pelicula', film.id)} />
 
 <TvHeader plain />
 

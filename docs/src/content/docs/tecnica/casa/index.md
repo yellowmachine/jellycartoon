@@ -32,8 +32,9 @@ SvelteKit 3 + Bun · Tailwind · Better Auth · Drizzle + Postgres · ffmpeg.
    fotograma como miniatura» (los adultos, también «de fondo de la serie») y, si está, «Mandar a
    Langua». La elección se guarda por usuario y se aplica a los siguientes episodios. El progreso
    también. Seilide usa el mismo menú, sin lo de la casa.
-   **Fondo**: arriba en la página de cada serie y película (también en la vista de tele) sale un
-   fotograma suyo, nítido arriba y cada vez más difuminado y oscuro hacia abajo. Lo elige la app: de
+   **Fondo**: detrás de la página de cada serie y película (también en la vista de tele) sale un
+   fotograma suyo a pantalla completa, quieto, que se difumina y se oscurece al bajar; en el móvil,
+   solo en la parte de arriba (`FullBackdrop.svelte`). Lo elige la app: de
    unos cuantos del medio del primer capítulo (o de la película), el de más color que no sea oscuro
    ni quemado, sin las bandas negras. Se cambia desde el reproductor o, en las películas, desde la
    vista de pájaro («Usar de fondo»); «volver al automático», arriba en su página. Se guardan en
