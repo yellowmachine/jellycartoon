@@ -30,6 +30,61 @@ const FLOWS: {
 	before?: (seilide: Seilide) => Promise<{ check: () => string | null; stop: () => void }>;
 }[] = [
 	{
+		// A photo with three receipts (what the AI reads, made up here): one corrected and left for
+		// another, still as corrected on coming back; leaving, asked; two saved, one skipped.
+		// The first: the made-up key is refused once an expense is saved, and «📷 Ticket» goes with it.
+		name: 'tickets',
+		path: '/gastos',
+		steps: `const strip = 'section[aria-label="Tickets de la foto"]';
+			const until = async (ok, what) => {
+				for (let i = 0; i < 50; i++) {
+					if (ok()) return;
+					await settle();
+				}
+				throw new Error('No llega: ' + what);
+			};
+			const store = () => document.querySelector('input[placeholder="Mercadona"]')?.value;
+			const day = new Date().toISOString().slice(0, 10);
+			const read = (store, total, n) => ({
+				date: day, store, category: 'Otros', total, lines: [{ text: 'COSA', quantity: 1, amount: total, tag: 'Otros' }],
+				foreign: null, bill: null, readBy: 'openrouter', repeated: null, fixed: null, merge: null,
+				fileHash: String(n).repeat(64)
+			});
+			const real = window.fetch;
+			window.fetch = (url, options) =>
+				String(url).endsWith('/gastos/leer')
+					? Promise.resolve(Response.json({ tickets: [read('Bar Pepe', 1234, 1), read('Farmacia Sol', 815, 2), read('Bazar', 377, 3)] }))
+					: real(url, options);
+			const canvas = document.createElement('canvas');
+			canvas.width = 300; canvas.height = 200;
+			const c = canvas.getContext('2d');
+			c.fillStyle = '#ddd';
+			for (const x of [10, 110, 210]) c.fillRect(x, 10, 80, 180);
+			const photo = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg'));
+			const files = new DataTransfer();
+			files.items.add(new File([photo], 'tickets.jpg', { type: 'image/jpeg' }));
+			const input = [...document.querySelectorAll('label')].find((l) => l.textContent.includes('📷 Ticket')).querySelector('input');
+			input.files = files.files;
+			input.dispatchEvent(new Event('change', { bubbles: true }));
+			await until(() => store() === 'Bar Pepe', 'el primer ticket');
+			await tap('Farmacia Sol', strip + ' button');
+			await type('input[placeholder="Mercadona"]', 'Farmacia Luna');
+			await tap('Bar Pepe', strip + ' button');
+			await until(() => store() === 'Bar Pepe', 'volver al primero');
+			await tap('Búsqueda', 'a');
+			await tap('Seguir aquí');
+			await tap('Guardar y seguir', 'form button');
+			await until(() => store() === 'Farmacia Luna', 'el segundo, como se corrigió');
+			await tap('Guardar y seguir', 'form button');
+			await until(() => store() === 'Bazar', 'el tercero');
+			await tap('Saltar', 'form button');
+			await until(() => !document.querySelector(strip), 'el final de la cola');
+			const list = [...document.querySelectorAll('li[id^="gasto-"]')].map((l) => l.innerText).join(' ');
+			if (!list.includes('Bar Pepe') || list.includes('Bazar')) throw new Error('Mal guardados');
+			if (document.body.innerText.includes('No es repetido')) throw new Error('Los de una foto, por repetidos');`,
+		reads: 'Farmacia Luna'
+	},
+	{
 		name: 'gasto',
 		path: '/gastos',
 		steps: `await tap('+ A mano');

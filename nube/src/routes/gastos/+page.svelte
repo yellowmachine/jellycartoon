@@ -3,7 +3,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { applyAction, deserialize, enhance, type SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
-	import { afterNavigate, goto, replaceState } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { aiReady } from '#lib/ai-state.ts';
 	import { openedInUrl } from '#lib/opened-in-url.ts';
@@ -50,6 +50,7 @@
 	} from 'comun/expenses.ts';
 	import Espera from '#lib/components/Espera.svelte';
 	import Juntar from './Juntar.svelte';
+	import ReceiptQueue from './ReceiptQueue.svelte';
 	import ChargesNotice from '#lib/components/ChargesNotice.svelte';
 	import { MAX_ACCOUNT, NOTICE_DAYS } from '#lib/charges.ts';
 	import ExpenseTabs from '#lib/components/ExpenseTabs.svelte';
@@ -59,6 +60,12 @@
 	import { passSharedFile, takeSharedFile } from '#lib/shared-file.ts';
 	import { pendingReceipt } from '#lib/pending-receipt.svelte.ts';
 	import { showForm } from '#lib/show-form.ts';
+	import {
+		nextPending,
+		pendingCount,
+		withoutTaken,
+		type QueuedReceipt
+	} from '#lib/receipt-queue.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -170,8 +177,66 @@
 	let photoInput = $state<HTMLInputElement>();
 	let billInput = $state<HTMLInputElement>();
 
+	/**
+	 * The receipts of a photo with several, each to check and save: the form has one at a time. The
+	 * same objects as in the form, so what is corrected in one stays on going to another, or on
+	 * opening something else meanwhile. Empty with a single receipt.
+	 */
+	let queue = $state<QueuedReceipt<Editing>[]>([]);
+	const queued = $derived(editing ? queue.findIndex((q) => q.draft === editing) : -1);
+	const left = $derived(pendingCount(queue));
+
+	/** Nothing left to check: the queue goes, and its photos. */
+	function endQueue() {
+		for (const url of new Set(queue.map((q) => q.draft.photo))) if (url) URL.revokeObjectURL(url);
+		queue = [];
+		leaving = null;
+	}
+
+	/** One of the queue, in the form. */
+	async function openQueued(i: number) {
+		const entry = queue[i];
+		if (!entry || entry.state === 'guardado') return;
+		close();
+		entry.state = 'pendiente';
+		editing = entry.draft;
+		await tick();
+		showForm(editForm, 'end');
+	}
+
+	/** The one in the form, done with: on to the next. False, there is none left. */
+	function advance(i: number, state: 'guardado' | 'saltado') {
+		queue[i]!.state = state;
+		close();
+		const next = nextPending(queue, i);
+		if (next < 0) {
+			endQueue();
+			return false;
+		}
+		void openQueued(next);
+		return true;
+	}
+
+	/** Where they were going with receipts unsaved: asked first. */
+	let leaving = $state<string | null>(null);
+	let leave = false;
+	beforeNavigate(({ to, willUnload, cancel }) => {
+		// Another month is this same page: they stay.
+		if (!left || leave || (!willUnload && to?.url.pathname === page.url.pathname)) return;
+		cancel();
+		// Closing or reloading, the browser asks by itself.
+		if (!willUnload && to) leaving = to.url.href;
+	});
+
+	function leaveAnyway() {
+		if (!leaving) return;
+		leave = true;
+		void goto(leaving);
+	}
+
 	function close() {
-		if (editing?.photo) URL.revokeObjectURL(editing.photo);
+		// One of the queue keeps its photo: the others have the same, and it may be opened again.
+		if (editing?.photo && queued < 0) URL.revokeObjectURL(editing.photo);
 		editing = null;
 		problem = null;
 		notice = null;
@@ -301,13 +366,22 @@
 			return cancel();
 		}
 		if (editing?.receipt) formData.set('fichero', editing.receipt, 'ticket');
+		const at = queued;
+		const gathered = editing?.gathers ? (editing.merge ?? []).map((p) => p.id) : [];
 		saving = true;
 		return async ({ result, update }) => {
 			saving = false;
+			// More receipts to check: on to the next, not down to this one in the list.
+			let more = false;
 			if (result.type === 'success') {
-				open = Number(result.data?.saved) || null;
-				ticked = (result.data?.ticked as typeof ticked | undefined) ?? [];
-				close();
+				const items = (result.data?.ticked as typeof ticked | undefined) ?? [];
+				ticked = at < 0 ? items : [...ticked, ...items];
+				if (at < 0) close();
+				else {
+					withoutTaken(queue, at, { gathered });
+					more = advance(at, 'guardado');
+				}
+				if (!more) open = Number(result.data?.saved) || null;
 				if (result.data?.gathered === false)
 					notice = 'Guardado, sin juntar: esos gastos han cambiado. Mira que no cuente dos veces.';
 			} else if (result.type === 'failure' && result.data?.repeated && editing) {
@@ -318,7 +392,7 @@
 				problem = String(result.data?.message ?? 'No se pudo guardar');
 			await update({ reset: false });
 			// Saved: shown where it is now (a changed day moves it, or to another month).
-			if (result.type === 'success' && open) {
+			if (result.type === 'success' && !more && open) {
 				await tick();
 				showExpense(open);
 			}
@@ -326,6 +400,7 @@
 	};
 
 	function cancel() {
+		if (queued >= 0) return void advance(queued, 'saltado');
 		const id = editing?.id;
 		close();
 		if (id) void tick().then(() => showExpense(id));
@@ -339,11 +414,62 @@
 		const [photo, hash] = await Promise.all([smallerPhoto(file), fileHash(file)]);
 		const form = new FormData();
 		form.set('foto', photo, 'ticket.jpg');
+		form.set('varios', 'on');
 		if (hash) form.set('huella', hash);
 		const res = await fetch('/gastos/leer', { method: 'POST', body: form }).catch(() => null);
 		if (photoInput) photoInput.value = '';
-		await review(res, photo, photo, hash);
+		const body = await res?.json().catch(() => null);
+		const tickets = (body?.tickets ?? []) as (ReadDraft & { fileHash: string | null })[];
+		// One, as ever; unless others wait: it joins them.
+		if (!res?.ok || (tickets.length === 1 && !queue.length))
+			return review(res?.ok ?? false, tickets[0] ?? body, photo, photo, hash);
+		reading = null;
+		if (!tickets.length) return void (problem = 'No se ve ningún ticket en la foto');
+		const url = URL.createObjectURL(photo);
+		const first = queue.length;
+		// What another purchase ticked off, before these.
+		if (!first) ticked = [];
+		queue.push(
+			...tickets.map((t) => ({
+				draft: boxesOf(t, photo, url, t.fileHash),
+				state: 'pendiente' as const
+			}))
+		);
+		await openQueued(first);
 	}
+
+	/** What was read, with what is asked about it before saving. */
+	type ReadDraft = ExpenseDraft & {
+		repeated: LooksSame | null;
+		fixed: FixedMatch | null;
+		merge: MergeNotice | null;
+	};
+
+	/** What was read, as the form has it. `photo`: its address, to show it. */
+	const boxesOf = (
+		draft: ReadDraft,
+		file: Blob,
+		photo: string | null,
+		hash: string | null
+	): Editing => ({
+		id: null,
+		fromLines: false,
+		receipt: file,
+		readBy: draft.readBy,
+		photo,
+		fileHash: hash,
+		repeated: draft.repeated,
+		date: draft.date,
+		store: draft.store,
+		category: draft.category,
+		total: draft.total ? typed(draft.total) : '',
+		lines: draft.lines.map((l) => ({ ...l, amount: typed(l.amount) })),
+		foreign: draft.foreign ?? null,
+		bill: billBoxes(draft.bill),
+		fixed: draft.fixed,
+		merge: draft.merge,
+		income: draft.income === true
+	});
 
 	/**
 	 * A bill (#232): its PDF as it is, a photo smaller. `into`, a fixed one's of the month (#501):
@@ -369,7 +495,8 @@
 			const why = (await res?.json().catch(() => null))?.message ?? 'sin conexión';
 			return attachOnly(into, file, `Guardado el recibo, sin leer (${why}).`);
 		}
-		await review(res, sent, isPdf ? null : sent, hash, into);
+		const body = await res?.json().catch(() => null);
+		await review(res?.ok ?? false, body, sent, isPdf ? null : sent, hash, into);
 	}
 
 	/** «📎 Recibo» on a fixed one (#501), not read: kept on it as it is. */
@@ -400,39 +527,17 @@
 
 	/** What the model read, in the boxes to check; the photo beside it, if there was one. */
 	async function review(
-		res: Response | null,
+		ok: boolean,
+		body: (ReadDraft & { message?: string }) | null,
 		file: Blob,
 		photo: Blob | null,
 		hash: string | null,
 		into: Expense | null = null
 	) {
-		const body = await res?.json().catch(() => null);
 		reading = null;
-		if (!res?.ok) return void (problem = body?.message ?? 'Sin conexión');
-		const draft = body as ExpenseDraft & {
-			repeated: LooksSame | null;
-			fixed: FixedMatch | null;
-			merge: MergeNotice | null;
-		};
-		editing = {
-			id: null,
-			fromLines: false,
-			receipt: file,
-			readBy: draft.readBy,
-			photo: photo && URL.createObjectURL(photo),
-			fileHash: hash,
-			repeated: draft.repeated,
-			date: draft.date,
-			store: draft.store,
-			category: draft.category,
-			total: draft.total ? typed(draft.total) : '',
-			lines: draft.lines.map((l) => ({ ...l, amount: typed(l.amount) })),
-			foreign: draft.foreign ?? null,
-			bill: billBoxes(draft.bill),
-			fixed: into ? null : draft.fixed,
-			merge: into ? null : draft.merge,
-			income: !into && draft.income === true
-		};
+		if (!ok || !body) return void (problem = body?.message ?? 'Sin conexión');
+		editing = boxesOf(body, file, photo && URL.createObjectURL(photo), hash);
+		if (into) Object.assign(editing, { fixed: null, merge: null, income: false });
 		if (into) onFixed(into);
 		// Everything filled in, to check and save: if it does not fit, its «Guardar» with the total
 		// seen, as when changing one.
@@ -447,6 +552,8 @@
 	 */
 	function onFixed(f: Pick<Expense, 'id' | 'store' | 'category' | 'date' | 'total'>) {
 		if (!editing) return;
+		// Its receipt is this one: not asked about the photo's others.
+		if (queued >= 0) withoutTaken(queue, queued, { fixed: f.id });
 		editing.id = f.id;
 		editing.store = f.store;
 		editing.category = f.category;
@@ -569,12 +676,12 @@
 			const cents = parseEuros(text);
 			return cents === null || f.rate === null ? text : typed(Math.round(cents / f.rate));
 		};
-		editing = {
-			...editing,
+		// The same object: the queue has it too.
+		Object.assign(editing, {
 			total: f.rate === null ? editing.total : typed(f.total),
 			lines: editing.lines.map((l) => ({ ...l, amount: back(l.amount) })),
 			foreign: null
-		};
+		});
 	}
 
 	/** The lines that do not add up to the total: something misread, or a discount missing. */
@@ -774,7 +881,7 @@
 	{#if problem && !editing}
 		<p class="mb-4 rounded-md bg-red-950 p-3 text-sm text-red-200">{problem}</p>
 	{/if}
-	{#if notice && !editing}
+	{#if notice && (!editing || queued >= 0)}
 		<p
 			class="mb-4 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-950/60 p-3 text-sm text-amber-200"
 		>
@@ -809,6 +916,41 @@
 				onclick={() => (ticked = [])}>✕</button
 			>
 		</form>
+	{/if}
+
+	{#if queue.length}
+		<ReceiptQueue
+			receipts={queue}
+			current={queued}
+			busy={saving || reading !== null}
+			onopen={openQueued}
+			ondiscard={() => {
+				if (queued >= 0) close();
+				endQueue();
+			}}
+		/>
+	{/if}
+	{#if leaving && left}
+		<div
+			role="alertdialog"
+			aria-label="Tickets sin guardar"
+			class="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md rounded-lg border border-amber-500/40 bg-zinc-900 p-4 text-sm shadow-xl"
+		>
+			<p class="text-amber-200">
+				{left === 1 ? 'Queda un ticket' : `Quedan ${left} tickets`} por guardar. Si sales, se {left ===
+				1
+					? 'pierde'
+					: 'pierden'}.
+			</p>
+			<div class="mt-3 flex gap-2">
+				<button
+					class="{button} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400"
+					onclick={() => (leaving = null)}
+					{@attach (el) => el.focus()}>Seguir aquí</button
+				>
+				<button class="{button} hover:bg-zinc-800" onclick={leaveAnyway}>Salir</button>
+			</div>
+		</div>
 	{/if}
 
 	{#if editing?.quick}
@@ -896,11 +1038,14 @@
 						: e.receipt
 							? 'Revisa lo que se ha leído'
 							: 'Nuevo gasto'}
+				{#if queued >= 0}
+					<span class="font-normal text-zinc-400">· ticket {queued + 1} de {queue.length}</span>
+				{/if}
 			</h2>
 			{#if e.readBy}
 				<p class="mb-3 text-xs text-zinc-500">
 					Mira que esté bien, corrige lo que haga falta y guarda.
-					{#if !e.id && !e.income && e.receipt}
+					{#if !e.id && !e.income && e.receipt && queued < 0}
 						<button type="button" class="ml-1 underline hover:text-white" onclick={toIncome}
 							>Es un ingreso</button
 						>
@@ -1176,16 +1321,16 @@
 					{/if}
 					{#if e.receipt && !e.id && !e.bill && !e.merge}
 						<div class="mt-4">
-							<Juntar
-								day={e.date}
-								total={parseEuros(e.total)}
-								onchosen={(parts) => {
-									if (!editing) return;
-									editing.merge = parts;
-									editing.gathers = true;
-									editing.fixed = null;
-								}}
-							/>
+							{#key e}<Juntar
+									day={e.date}
+									total={parseEuros(e.total)}
+									onchosen={(parts) => {
+										if (!editing) return;
+										editing.merge = parts;
+										editing.gathers = true;
+										editing.fixed = null;
+									}}
+								/>{/key}
 						</div>
 					{/if}
 					{#if e.repeated && !e.gathers}
@@ -1226,10 +1371,13 @@
 							disabled={saving}
 							>{saving
 								? 'Guardando…'
-								: `${e.repeated && !e.gathers ? 'Guardar igual' : 'Guardar'}${totalOnButton(e.total)}`}</button
+								: `${e.repeated && !e.gathers ? 'Guardar igual' : 'Guardar'}${queued >= 0 && left > 1 ? ' y seguir' : ''}${totalOnButton(e.total)}`}</button
 						>
-						<button type="button" class="{button} hover:bg-zinc-800" onclick={cancel}
-							>Cancelar</button
+						<button
+							type="button"
+							class="{button} hover:bg-zinc-800"
+							disabled={saving}
+							onclick={cancel}>{queued >= 0 ? 'Saltar' : 'Cancelar'}</button
 						>
 						{#if problem}<span class="text-sm text-red-400">{problem}</span>{/if}
 					</form>

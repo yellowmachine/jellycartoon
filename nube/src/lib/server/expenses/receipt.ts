@@ -13,7 +13,14 @@ import { today } from '#lib/server/fridge.ts';
 import { removeFile } from '#lib/server/storage.ts';
 import { keepDocument, MAX_DOCUMENT_BYTES } from './income.ts';
 import { BILL_PROMPT, BILL_SCHEMA, billDraftFromAnswer, redact } from './bill-parse.ts';
-import { currencyOf, draftFromAnswer, RECEIPT_SCHEMA, receiptPrompt } from './receipt-parse.ts';
+import {
+	currencyOf,
+	draftFromAnswer,
+	draftsFromAnswer,
+	RECEIPT_SCHEMA,
+	receiptPrompt,
+	RECEIPTS_SCHEMA
+} from './receipt-parse.ts';
 import { eurosPerUnit, inEuros } from './fx.ts';
 import { INCOME_PROMPT, INCOME_SCHEMA, incomeDraftFromAnswer } from './income-parse.ts';
 import { OFFER_PROMPT, OFFER_SCHEMA } from '#lib/server/energy/offer-parse.ts';
@@ -62,6 +69,24 @@ export async function readReceipt(k: Kitchen, image: Buffer): Promise<ExpenseDra
 	const currency = currencyOf(answer);
 	const rate = currency === 'EUR' ? null : await eurosPerUnit(currency, draft.date);
 	return { ...inEuros(draft, currency, rate), readBy: 'openrouter', bill: null };
+}
+
+/** The receipts of a photo that may have several: each one's, in the order they are seen. */
+export async function readReceipts(k: Kitchen, image: Buffer): Promise<ExpenseDraft[]> {
+	const answer = await read(k, {
+		prompt: receiptPrompt(await knownStores(k).catch(() => []), true),
+		schema: RECEIPTS_SCHEMA,
+		image: image.toString('base64'),
+		...TICKET,
+		// Several at once, with all their lines: with one's limit, the answer was cut short.
+		maxTokens: 12_000
+	});
+	return Promise.all(
+		draftsFromAnswer(answer, today()).map(async ({ draft, currency }) => {
+			const rate = currency === 'EUR' ? null : await eurosPerUnit(currency, draft.date);
+			return { ...inEuros(draft, currency, rate), readBy: 'openrouter' as const, bill: null };
+		})
+	);
 }
 
 /**
@@ -226,6 +251,8 @@ interface Reading {
 	name: string;
 	/** For the spending's line. */
 	label: string;
+	/** Of the answer: 8192 unless said. */
+	maxTokens?: number;
 }
 
 /** A photo, by the vision model; a bill's text alone, by the usual one. */
@@ -252,7 +279,7 @@ async function read(k: Kitchen, reading: Reading) {
 		schema: reading.schema,
 		model: reading.image ? VISION_MODEL : undefined,
 		timeoutMs: 120_000,
-		maxTokens: 8_192
+		maxTokens: reading.maxTokens ?? 8_192
 	});
 }
 

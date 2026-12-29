@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { draftFromAnswer, receiptPrompt } from './receipt-parse.ts';
+import { draftFromAnswer, draftsFromAnswer, receiptPrompt } from './receipt-parse.ts';
 
 const TODAY = '2026-10-25';
 
@@ -69,4 +69,26 @@ test('the shops already written down, in the prompt as they are', () => {
 	expect(receiptPrompt(['Don Market', 'Mercadona'])).toContain(
 		'Tiendas donde ya se ha comprado: Don Market, Mercadona.'
 	);
+});
+
+test('a photo with several: each one apart, with its currency; an empty one is not one', () => {
+	const one = { store: 'Bar Pepe', date: TODAY, total: 12, category: 'Restaurantes', lines: [] };
+	const read = draftsFromAnswer(
+		{
+			tickets: [
+				{ ...one, currency: 'EUR' },
+				{ ...one, store: 'Pret', total: 5.5, currency: 'gbp' },
+				{ store: '', date: '', total: 0, currency: '', category: 'Otros', lines: [] }
+			]
+		},
+		TODAY
+	);
+	expect(read.map((r) => [r.draft.store, r.draft.total, r.currency])).toEqual([
+		['Bar Pepe', 1200, 'EUR'],
+		['Pret', 550, 'GBP']
+	]);
+	expect(draftsFromAnswer({ tickets: [] }, TODAY)).toEqual([]);
+	expect(draftsFromAnswer(null, TODAY)).toEqual([]);
+	expect(receiptPrompt([], true)).toContain('uno o varios tickets');
+	expect(receiptPrompt([])).toStartWith('Es la foto de un ticket de compra');
 });
