@@ -3,9 +3,9 @@
 	import { enhance } from '$app/forms';
 	import { formatBytes, formatDuration } from 'comun/format.ts';
 	import type { AudioTrack } from 'comun/languages.ts';
-	import ActionMenu from 'comun/components/ActionMenu.svelte';
 	import CopyPathItem from './CopyPathItem.svelte';
 	import DeleteFilmDialog from './DeleteFilmDialog.svelte';
+	import DotsMenu from './DotsMenu.svelte';
 	import InfoDialog from './InfoDialog.svelte';
 	import { closeAfter, menuItem } from 'comun/components/menu.ts';
 
@@ -45,7 +45,7 @@
 	let deletion = $state<DeleteFilmDialog>();
 </script>
 
-<ActionMenu id="movie-menu-{movie.id}" plain>
+<DotsMenu id="movie-menu-{movie.id}">
 	{#snippet children(close)}
 		{#if ready && mpv}
 			{#if resumeAt}
@@ -111,7 +111,7 @@
 			>
 		{/if}
 	{/snippet}
-</ActionMenu>
+</DotsMenu>
 
 {#if manage}<DeleteFilmDialog bind:this={deletion} film={movie} />{/if}
 

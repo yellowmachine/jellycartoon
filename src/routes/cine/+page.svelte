@@ -429,7 +429,10 @@
 								<p class="truncate text-xs text-amber-400" title={movie.reason}>{movie.reason}</p>
 							{/if}
 						</div>
-						<MovieMenu {movie} mpv={data.mpv} onrename={() => (editing = movie.id)} />
+						<!-- Its dots in line with the title and the poster's edge. -->
+						<div class="-mt-2 -mr-2 pointer-coarse:-mt-3">
+							<MovieMenu {movie} mpv={data.mpv} onrename={() => (editing = movie.id)} />
+						</div>
 					</div>
 				{/if}
 			</li>
