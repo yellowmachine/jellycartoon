@@ -13,7 +13,7 @@ import { allowedSeries } from '#lib/server/kids.ts';
 
 /** What the home page and the TV view start with: the series, and what was left half watched. */
 
-/** Every series, with how many episodes are ready and the first one's for a cover. */
+/** Every series, with how many episodes are ready, the first one's for a cover, and its tags. */
 export async function allSeries() {
 	const allowed = allowedSeries();
 	return [
@@ -23,13 +23,16 @@ export async function allSeries() {
 			total: number;
 			ready: number;
 			cover: number | null;
+			tags: string[];
 		}>(sql`
 			select ${series.id} as id, ${series.title} as title,
 				count(e.id)::int as total,
 				count(e.id) filter (where e.status = 'ready')::int as ready,
 				(select e2.id from ${episode} e2
 					where e2.series_id = ${series.id} and e2.status = 'ready' and not e2.missing
-					order by e2.season = 0, e2.season, e2.number limit 1) as cover
+					order by e2.season = 0, e2.season, e2.number limit 1) as cover,
+				array(select t.name from ${seriesTag} st join ${tag} t on t.id = st.tag_id
+					where st.series_id = ${series.id} order by t.name) as tags
 			from ${series}
 			join ${episode} e on e.series_id = ${series.id} and not e.missing
 			${allowed ? sql`where ${allowed}` : sql``}

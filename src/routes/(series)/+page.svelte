@@ -1,11 +1,21 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import EpisodePreview from '#lib/components/EpisodePreview.svelte';
+	import { chosenTag, filterTags, tagUrl, withTag } from '#lib/series-tags.ts';
 	import { formatDuration } from 'comun/format.ts';
 	import { thumbUrl } from 'comun/thumb.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	const tags = $derived(filterTags(data.series));
+	const tag = $derived(chosenTag(page.url, tags));
+	const shown = $derived(withTag(data.series, tag));
+
+	/** A history entry each: «back» undoes the last one. Scroll and focus stay where they were. */
+	const choose = (name: string | null) => void goto(tagUrl(page.url, name), { reset: false });
 </script>
 
 <!-- Only while today's programme is going: what comes next. It is made in its own page. -->
@@ -74,8 +84,27 @@
 			la carpeta de vídeos.
 		</p>
 	{:else}
+		{#if tags.length}
+			<div class="mb-4 flex flex-wrap gap-2" role="group" aria-label="Por etiqueta">
+				{#each [{ name: null, count: data.series.length }, ...tags] as t (t.name)}
+					<button
+						class={[
+							'rounded-full px-3 py-1 text-sm first-letter:uppercase',
+							t.name === tag
+								? 'bg-amber-500 font-medium text-zinc-950'
+								: 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
+						]}
+						aria-pressed={t.name === tag}
+						onclick={() => choose(t.name)}
+						>{t.name ?? 'Todas'}
+						<span class={t.name === tag ? 'text-zinc-800' : 'text-zinc-400'}>{t.count}</span
+						></button
+					>
+				{/each}
+			</div>
+		{/if}
 		<div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-			{#each data.series as s (s.id)}
+			{#each shown as s (s.id)}
 				<a href="/series/{s.id}" class="group">
 					<div class="aspect-video overflow-hidden rounded-md bg-zinc-800">
 						{#if s.cover}
