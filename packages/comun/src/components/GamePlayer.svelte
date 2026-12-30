@@ -154,6 +154,10 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 	type Player = {
 		EJS_emulator?: Emulator;
 		picture?: (emulator: Emulator) => Promise<Blob>;
+		record?: (
+			seconds: number,
+			signal: AbortSignal
+		) => Promise<{ video: Blob; aspect: number } | null>;
 		cartridgeReady?: Promise<void>;
 		saveCartridge?: () => Promise<void>;
 		setKeys?: (keys: GameKeys) => void;
@@ -163,6 +167,56 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 	};
 	const player = () => frame?.contentWindow as Player | null | undefined;
 	const emulator = () => (player()?.EJS_emulator?.started ? player()!.EJS_emulator! : null);
+
+	/**
+	 * A few seconds of the game as its video (#817), on its card and its page: once by itself, after
+	 * playing a while, if it has none of someone playing it; and when asked for in the menu. Not by
+	 * itself on a phone or a tablet, where recording can make the game slow.
+	 */
+	const CLIP_AFTER = 120;
+	const CLIP_SECONDS = 10;
+	let playedFor = 0;
+	let recording: AbortController | null = null;
+	let canRecord = false;
+	onMount(() => {
+		canRecord =
+			Boolean(data.clip) &&
+			'MediaRecorder' in window &&
+			(!web || matchMedia('(pointer: fine)').matches);
+		return () => recording?.abort();
+	});
+	async function recordClip(asked = false) {
+		const running = emulator();
+		if (!running || !data.clip || recording) return;
+		const mine = (recording = new AbortController());
+		if (asked) running.displayMessage(`Grabando ${CLIP_SECONDS} segundos…`, 2000);
+		let said = '';
+		try {
+			const made = await player()!.record!(CLIP_SECONDS, mine.signal);
+			if (!made) {
+				// The menu was opened, or the game left: by itself, another day.
+				said = 'Vídeo sin terminar';
+				return;
+			}
+			const res = await fetch(`${data.clip.url}?aspecto=${made.aspect}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/octet-stream' },
+				body: made.video
+			});
+			if (!res.ok) throw new Error(await res.text());
+			said = 'Vídeo guardado';
+		} catch {
+			said = 'No se pudo guardar el vídeo';
+		} finally {
+			recording = null;
+			if (asked) emulator()?.displayMessage(said, 3000);
+		}
+	}
+	function askForClip() {
+		close();
+		// Once the menu has gone and the game goes on.
+		setTimeout(() => void recordClip(true), 300);
+	}
 
 	/**
 	 * How long it is played (#176): a session from the emulator starting, and the seconds really
@@ -201,7 +255,10 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 				sessionId = res?.ok ? (await res.json()).id : null;
 				return;
 			}
-			if (!running.paused && !menu && document.visibilityState === 'visible') unreported++;
+			if (!running.paused && !menu && document.visibilityState === 'visible') {
+				unreported++;
+				if (++playedFor === CLIP_AFTER && canRecord && !data.clip!.played) void recordClip();
+			}
 			if (++ticks % 30 === 0) report();
 		}, 1000);
 		const leave = () => report(true);
@@ -305,8 +362,10 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 		const open = Boolean(menu);
 		if (open !== wasOpen) {
 			wasOpen = open;
-			if (open) emulator()?.pause();
-			else {
+			if (open) {
+				recording?.abort();
+				emulator()?.pause();
+			} else {
 				message = '';
 				emulator()?.play();
 				frame?.focus();
@@ -664,7 +723,7 @@ nothing else to open it with, and the screen kept on, as a gamepad does not touc
 				<h2 class="mb-2 text-5xl font-bold">{data.title}</h2>
 				<p class="mb-8 text-xl text-zinc-400">En pausa · Atrás para seguir jugando</p>
 				<div class="flex flex-col gap-3">
-					{#each [{ label: 'Continuar', run: close }, { label: 'Guardar partida', run: save }, { label: 'Cargar partida', run: showSaves }, ...(web ? [] : [{ label: `Imagen: ${shaderName(shader)}`, run: showShaders }]), ...(data.keys ? [{ label: 'Teclas del mando', run: showKeys }] : []), { label: 'Reiniciar', run: restart }, ...(data.core === 'crocods' ? [{ label: 'Elegir archivo', run: chooseFile }] : []), { label: 'Salir', run: exit }] as option (option.run)}
+					{#each [{ label: 'Continuar', run: close }, { label: 'Guardar partida', run: save }, { label: 'Cargar partida', run: showSaves }, ...(web ? [] : [{ label: `Imagen: ${shaderName(shader)}`, run: showShaders }]), ...(data.keys ? [{ label: 'Teclas del mando', run: showKeys }] : []), ...(data.clip ? [{ label: 'Grabar vídeo para la tarjeta', run: askForClip }] : []), { label: 'Reiniciar', run: restart }, ...(data.core === 'crocods' ? [{ label: 'Elegir archivo', run: chooseFile }] : []), { label: 'Salir', run: exit }] as option (option.run)}
 						<button
 							class="rounded-2xl border-2 border-white/10 bg-zinc-900 px-8 py-4 text-left text-3xl font-semibold transition duration-150 focus-visible:scale-105 focus-visible:border-lime-300 focus-visible:bg-zinc-800 disabled:opacity-50"
 							disabled={busy}

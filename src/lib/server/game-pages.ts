@@ -3,6 +3,7 @@ import { coversAnswer } from 'comun/game-list.ts';
 import { onceEach, versionsOf } from 'comun/game-versions.ts';
 import type { PlayerData } from 'comun/games.ts';
 import { secondsToWait } from 'comun/libretro-pictures.ts';
+import { clipUrl, hasPlayedClip } from '#lib/server/game-clips.ts';
 import { controlsOf } from '#lib/server/game-controls.ts';
 import { gamepadFor } from '#lib/server/game-gamepads.ts';
 import { shaderFor } from '#lib/server/game-shaders.ts';
@@ -133,10 +134,17 @@ export async function gameDetails(params: { system: string; file: string }) {
 
 /** A game's page: what it is, its background and «Jugar». */
 export async function gamePage(params: { system: string; file: string }, userId: string) {
-	const [summary, details] = await Promise.all([gameSummary(params, userId), gameDetails(params)]);
+	const { row } = await foundGame(params);
+	const [summary, details, clip] = await Promise.all([
+		gameSummary(params, userId),
+		gameDetails(params),
+		clipUrl(row.id)
+	]);
 	return {
 		...summary,
 		...details,
+		/** Its few seconds of video (#817), if it has them. */
+		clip,
 		/** Whether it can also be played in RetroDECK, on the PC with the screen. */
 		retrodeck: await retrodeckEnabled()
 	};
@@ -172,7 +180,10 @@ export async function playerPage(
 	};
 }
 
-/** The same in the house's own pages, with its main gamepad: not for Seilide, which has none. */
+/**
+ * The same in the house's own pages, with its main gamepad and its video (#817): not for Seilide,
+ * which has neither.
+ */
 export async function housePlayerPage(
 	params: { system: string; file: string },
 	userId: string
@@ -181,5 +192,9 @@ export async function housePlayerPage(
 		playerPage(params, userId),
 		gamepadFor(params.system)
 	]);
-	return { ...player, gamepad };
+	const clip = {
+		url: `/api/juegos/video/${player.gameId}`,
+		played: await hasPlayedClip(player.gameId)
+	};
+	return { ...player, gamepad, clip };
 }

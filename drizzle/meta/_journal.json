@@ -911,6 +911,13 @@
       "when": 1798540820280,
       "tag": "0129_chunky_midnight",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1798640725520,
+      "tag": "0130_dry_christian_walker",
+      "breakpoints": true
     }
   ]
 }

@@ -226,3 +226,71 @@ test('its model is read as in gamepad.ts', () => {
 	for (const id of [PS4, ATARI, '54c-9cc-Wireless Controller', '0-0-Mando', 'Xbox (XInput)'])
 		expect(padKey(id)).toBe(gamepadKey(id));
 });
+
+/** The page with a game started, its keys, and what it presses in the console: [button, down]. */
+function keyboard(core: string, keys?: object) {
+	const listeners: [string, (event: unknown) => void][] = [];
+	const pressed: [number, number][] = [];
+	const emulator = {
+		started: true,
+		paused: false,
+		gameManager: {
+			simulateInput: (_: number, button: number, down: number) => pressed.push([button, down])
+		}
+	};
+	new Function(
+		'location',
+		'navigator',
+		'document',
+		'window',
+		'parent',
+		'addEventListener',
+		'requestAnimationFrame',
+		'setInterval',
+		script
+	)(
+		{ search: keys ? `?${new URLSearchParams({ keys: JSON.stringify(keys) })}` : '' },
+		{ getGamepads: () => [] },
+		{ getElementById: () => ({ style: {} }) },
+		{ EJS_core: core, EJS_emulator: emulator },
+		{ dispatchEvent() {} },
+		(type: string, run: (event: unknown) => void) => listeners.push([type, run]),
+		() => {},
+		() => {}
+	);
+	const send = (type: string, key = '') => {
+		const event = { key, code: key, preventDefault() {}, stopImmediatePropagation() {} };
+		for (const [name, run] of listeners) if (name === type) run(event);
+	};
+	return { send, pressed, emulator };
+}
+
+test('Supr is the Atari’s Reset (Start), once however long it is held', () => {
+	const { send, pressed } = keyboard('atari2600');
+	send('keydown', 'Delete');
+	send('keydown', 'Delete');
+	send('keyup', 'Delete');
+	expect(pressed).toEqual([
+		[3, 1],
+		[3, 0]
+	]);
+});
+
+test('Supr is let go when the menu takes the focus, and does nothing while paused', () => {
+	const { send, pressed, emulator } = keyboard('atari2600');
+	send('keydown', 'Delete');
+	send('blur');
+	expect(pressed).toEqual([
+		[3, 1],
+		[3, 0]
+	]);
+	emulator.paused = true;
+	send('keydown', 'Delete');
+	expect(pressed).toHaveLength(2);
+});
+
+test('On an old computer Supr is its own key', () => {
+	const { send, pressed } = keyboard('fuse', { a: 'KeyQ' });
+	send('keydown', 'Delete');
+	expect(pressed).toEqual([]);
+});

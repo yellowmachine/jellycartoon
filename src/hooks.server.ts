@@ -32,7 +32,8 @@ import { startClosingSessionsOfGone } from '#lib/server/nube-members.ts';
 import { startWatchingSeilide } from '#lib/server/seilide-watch.ts';
 import { startSendingWatchLog } from '#lib/server/watch-log.ts';
 import { preparePluginKey } from '#lib/server/music/snapserver-plugin.ts';
-import { cinemaRoot, musicRoot, videoEnabled } from '#lib/server/library/paths.ts';
+import { startGameClips } from '#lib/server/game-clips.ts';
+import { cinemaRoot, gamesRoot, musicRoot, videoEnabled } from '#lib/server/library/paths.ts';
 import { log, startLogCleanup } from '#lib/server/log.ts';
 
 export const init: ServerInit = async () => {
@@ -58,6 +59,8 @@ export const init: ServerInit = async () => {
 			log.error('miniaturas', 'Al quitar las bandas negras', { error })
 		);
 	}
+	// The games' videos left waiting, or half made, by a restart (#817).
+	if (gamesRoot) await startGameClips();
 	// Every night, what was added to the folders: converted and subtitled by the morning.
 	startNightlyScan();
 	// New episodes of the followed podcasts, every few hours.

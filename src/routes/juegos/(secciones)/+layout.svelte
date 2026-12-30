@@ -9,7 +9,8 @@
 		{ href: '/juegos/estadisticas', label: 'Estadísticas' },
 		{ href: '/juegos/mando-principal', label: 'Mando principal' },
 		{ href: '/juegos/mando', label: 'Botones del mando' },
-		{ href: '/juegos/shaders', label: 'Shaders' }
+		{ href: '/juegos/shaders', label: 'Shaders' },
+		{ href: '/juegos/videos', label: 'Vídeos' }
 	];
 	const tab = (selected: boolean) => [
 		'border-b-2 px-1 pb-2 text-sm',

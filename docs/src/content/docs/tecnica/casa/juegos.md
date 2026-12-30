@@ -76,8 +76,9 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   les da la cruceta).
 - El joystick inalámbrico Atari CX de Retro Games (receptor USB `0e6a:4011`) funciona en los juegos
   y en la Vista TV: la palanca se mueve y su botón es OK. En Atari 2600, los dos primeros botones de
-  un joystick son Fuego. No tiene Select ni Reset: si un juego los pide, con otro mando, o con V
-  (Select) e Intro (Reset) en un teclado; en la Vista TV, Intro abre el menú del juego.
+  un joystick son Fuego. No tiene Select ni Reset, y muchos juegos de Atari no empiezan hasta pulsar
+  Reset: con otro mando (Start), o en un teclado con Supr (Reset) y V (Select). Supr es el Start de
+  todas las consolas; Intro también, menos en la Vista TV, donde abre el menú del juego.
 - En una pantalla táctil, los botones se esconden con un mando conectado, o al usar un teclado
   hasta que se toca la pantalla.
 - Las imágenes vienen de las miniaturas de
@@ -123,6 +124,25 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   en los juegos de esa consola; si eso ya lo hacía otro, se intercambian. Se aplican al empezar
   cada juego, por encima de lo que se cambie en el menú de EmulatorJS. La cruceta, los sticks y
   Select + Start para el menú no cambian.
+- Con aire de recreativa (`.retro` en `layout.css`): títulos y consolas en Press Start 2P y los vídeos
+  como en una tele de tubo. En la Vista TV, además, el color de cada consola (`console-colors.ts`) en
+  lo que tiene el foco y una rejilla al fondo. Los nombres de los juegos, con la letra de siempre.
+- Vídeos de los juegos (#817): unos segundos sin sonido, que salen en la tarjeta al quedarse en ella
+  casi un segundo (con el foco, o con el ratón encima) y en el fondo de su página. Solo en la casa:
+  en Seilide no. Los de Steam, tampoco. Quien pide menos movimiento en su dispositivo no los ve.
+  - Se piden por lotes en `/juegos/videos`, por consola y cuántos, con pausa, y uno, dos o cuatro a
+    la vez. Cada juego sale una vez, con la versión de la lista. Van con la prioridad más baja.
+  - `scripts/game-clip.ts` juega solo 90 segundos, sin pantalla y más rápido que en tiempo real,
+    pulsando los botones; si así no se mueve casi nada, otra vez sin tocar nada, por si enseña una
+    demo. Se guardan los 10 segundos que más se mueven a partir del 20. Si no se mueve nada, no hay
+    vídeo.
+  - Los emuladores se bajan la primera vez de
+    [los de libretro](https://buildbot.libretro.com/nightly/linux/), los de RetroArch, a
+    `HOST_DATA_DIR/juegos/emuladores`. No van en la imagen: algunos no permiten un uso comercial.
+  - Al jugar en la Vista TV o en un ordenador, a los dos minutos se graban 10 segundos, una vez por
+    juego, y sustituyen al automático. En el menú del juego, «Grabar vídeo para la tarjeta» graba
+    otro cuando se quiera. El vídeo es de la casa, no de cada persona.
+  - Se guardan en `HOST_DATA_DIR/juegos/<id>/clip.mp4`, de 1,5 MB como mucho.
 - Los shaders (cómo se ve la imagen: tele de tubo, suavizada o los píxeles tal cual), para toda la
   casa, en `/juegos/shaders`: uno para todos los juegos, otro por consola y otro por juego; manda
   el más cercano. Se aplica al empezar cada juego, por encima de lo elegido en el menú de

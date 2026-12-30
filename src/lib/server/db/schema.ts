@@ -1268,6 +1268,37 @@ export const gameSession = pgTable(
 	(t) => [index('game_session_user_idx').on(t.userId, t.startedAt)]
 );
 
+/** `nothing`: played, and nothing moved enough to be shown. `removed`: by hand, not made again. */
+export const gameClipState = pgEnum('game_clip_state', [
+	'pending',
+	'processing',
+	'ready',
+	'nothing',
+	'error',
+	'removed'
+]);
+
+/**
+ * A game's few seconds of video (#817), for its card and its page: made by the house, that plays
+ * it by itself (game-clips.ts), or of someone playing it (`played`), which stays over the other.
+ * The file, in DATA_DIR/juegos by the game's id.
+ */
+export const gameClip = pgTable(
+	'game_clip',
+	{
+		gameId: integer('game_id')
+			.primaryKey()
+			.references(() => game.id, { onDelete: 'cascade' }),
+		state: gameClipState('state').notNull().default('pending'),
+		played: boolean('played').notNull().default(false),
+		error: text('error'),
+		/** Its place in the queue. */
+		askedAt: timestamp('asked_at').notNull().defaultNow(),
+		updatedAt: timestamp('updated_at').notNull().defaultNow()
+	},
+	(t) => [index('game_clip_state_idx').on(t.state, t.askedAt)]
+);
+
 /**
  * A person's cartridge save of a game (#176): what the game itself saves (the battery of a Zelda or
  * a Pokémon), kept here rather than only in the browser it was played on. One per person and game,

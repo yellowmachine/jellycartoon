@@ -18,10 +18,11 @@ RUN DATABASE_URL=postgres://build/build ORIGIN=http://localhost BETTER_AUTH_SECR
 FROM oven/bun:1-slim
 # mpv, snapserver, snapclient and pulseaudio are only for the optional Snapcast services of
 # compose.prod.yaml, which run this same image with another command; pulseaudio-utils (paplay), for the app to say the
-# satellites' answers there. poppler-utils: a bill's PDF read by its text (#232).
+# satellites' answers there. poppler-utils: a bill's PDF read by its text (#232). libarchive-tools
+# (bsdtar): a game's `.zip` or `.7z`, to make its video (#817).
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends ffmpeg mpv snapserver snapclient pulseaudio pulseaudio-utils \
-	poppler-utils \
+	poppler-utils libarchive-tools \
 	&& rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/build ./build

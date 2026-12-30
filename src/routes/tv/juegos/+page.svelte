@@ -1,6 +1,7 @@
 <script lang="ts">
 	import TvNotice from '#lib/components/TvNotice.svelte';
 	import TvHeader from '#lib/components/TvHeader.svelte';
+	import { consoleColor } from '#lib/console-colors.ts';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import type { PageProps } from './$types';
 
@@ -16,6 +17,9 @@
 		mastersystem: { text: 'text-rose-300', tone: 'from-rose-500/45 via-red-600/25' },
 		megadrive: { text: 'text-sky-300', tone: 'from-sky-500/45 via-blue-600/25' },
 		atari2600: { text: 'text-orange-300', tone: 'from-orange-500/45 via-amber-700/25' },
+		arcade: { text: 'text-fuchsia-300', tone: 'from-fuchsia-500/45 via-purple-600/25' },
+		amstrad: { text: 'text-yellow-300', tone: 'from-yellow-500/45 via-red-600/25' },
+		spectrum: { text: 'text-cyan-300', tone: 'from-cyan-500/45 via-fuchsia-700/25' },
 		steam: { text: 'text-cyan-300', tone: 'from-cyan-500/45 via-slate-600/25' }
 	};
 	const toneOf = (id: string) => TONES[id] ?? TONES.gb;
@@ -53,9 +57,10 @@
 		<a
 			href="/tv/juegos/{encodeURIComponent(s.id)}"
 			class={[
-				'group relative flex h-64 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-8 shadow-lg transition duration-200 focus-visible:scale-105 focus-visible:border-white/30 focus-visible:shadow-2xl',
+				'retro-console group relative flex h-64 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-8 shadow-lg transition duration-200 focus-visible:scale-105 focus-visible:border-white/30 focus-visible:shadow-2xl',
 				t.text
 			]}
+			style:--retro={consoleColor(s.id)}
 		>
 			<!-- Its games' boxes: dim, so the name reads over them. Six as a mosaic; with fewer, the
 			     first one over the whole card. -->
@@ -80,7 +85,7 @@
 			></span>
 			<SectionIcon name="juegos" class="relative h-20 w-20 drop-shadow-lg" />
 			<span class="relative">
-				<span class="block text-5xl font-bold text-white drop-shadow-lg">{s.name}</span>
+				<span class="retro-name block text-white">{s.name}</span>
 				<span class="mt-1 block text-xl text-zinc-200">{plural(s.count)}</span>
 			</span>
 		</a>
@@ -90,7 +95,8 @@
 		<button
 			type="button"
 			onclick={openRetrodeck}
-			class="group relative flex h-64 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-8 text-left text-orange-300 shadow-lg transition duration-200 focus-visible:scale-105 focus-visible:border-white/30 focus-visible:shadow-2xl"
+			style:--retro="#fb923c"
+			class="retro-console group relative flex h-64 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-8 text-left text-orange-300 shadow-lg transition duration-200 focus-visible:scale-105 focus-visible:border-white/30 focus-visible:shadow-2xl"
 		>
 			<span
 				class="absolute inset-0 bg-gradient-to-br from-orange-500/45 via-amber-600/25 to-transparent"
@@ -98,7 +104,7 @@
 			></span>
 			<SectionIcon name="juegos" class="relative h-20 w-20 drop-shadow-lg" />
 			<span class="relative">
-				<span class="block text-5xl font-bold text-white drop-shadow-lg">RetroDECK</span>
+				<span class="retro-name block text-white">RetroDECK</span>
 				<span class="mt-1 block text-xl text-zinc-200">En el PC del salón</span>
 			</span>
 		</button>

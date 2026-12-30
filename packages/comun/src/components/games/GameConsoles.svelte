@@ -18,7 +18,7 @@ The consoles with games, to play in the browser (#405), in the house and in Seil
 	const plural = (n: number) => `${n} ${n === 1 ? 'juego' : 'juegos'}`;
 </script>
 
-<nav class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+<nav data-consoles class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
 	{#each systems as s (s.id)}
 		<a
 			href="/juegos/{encodeURIComponent(s.id)}"

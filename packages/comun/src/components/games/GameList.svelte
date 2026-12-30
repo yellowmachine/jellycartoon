@@ -16,6 +16,8 @@ letters, and a page more as the end is near.
 		games: ConsoleGame[];
 		/** The letter or search it opens with, from the page's address. */
 		query: GameQuery;
+		/** Where a game's video is asked for (#817), by its file; without it, no videos (Seilide). */
+		clip?: (file: string) => string;
 		/** Another letter or search, for the page's address. */
 		onquery: (query: GameQuery) => void;
 	}
@@ -24,9 +26,13 @@ letters, and a page more as the end is near.
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
+	import GameClip from 'comun/components/games/GameClip.svelte';
+	import { ClipFocus } from 'comun/clip-focus.svelte.ts';
 	import { GameBrowser } from 'comun/game-browser.svelte.ts';
 
-	let { system, name, games, query, onquery }: GameListProps = $props();
+	let { system, name, games, query, clip, onquery }: GameListProps = $props();
+
+	const clips = new ClipFocus();
 
 	// svelte-ignore state_referenced_locally
 	const list = new GameBrowser(
@@ -46,6 +52,7 @@ letters, and a page more as the end is near.
 	const leave = () => clearTimeout(telling);
 	onDestroy(() => {
 		leave();
+		clips.leave();
 		list.stop();
 	});
 
@@ -123,8 +130,9 @@ letters, and a page more as the end is near.
 			href="/juegos/{encodeURIComponent(system)}/{encodeURIComponent(g.file)}"
 			class="group block"
 			onclick={leave}
+			{...clip ? clips.on(g.file) : {}}
 		>
-			<div class="aspect-square overflow-hidden rounded-lg bg-zinc-800">
+			<div class="relative aspect-square overflow-hidden rounded-lg bg-zinc-800">
 				{#if list.covers[g.file]}
 					<img
 						src={list.covers[g.file]}
@@ -144,6 +152,7 @@ letters, and a page more as the end is near.
 						]}><SectionIcon name="juegos" class="h-1/3 w-1/3" /></span
 					>
 				{/if}
+				{#if clip && clips.shown === g.file}<GameClip src={clip(g.file)} />{/if}
 			</div>
 			<p class="mt-1 truncate text-sm group-hover:text-lime-300">{g.title}</p>
 			{#if g.detail}<p class="truncate text-xs text-zinc-400">{g.detail}</p>{/if}

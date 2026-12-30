@@ -71,6 +71,7 @@
 		"@fontsource/atkinson-hyperlegible": "^5.3.0",
 		"@fontsource/comic-neue": "^5.3.0",
 		"@fontsource/fraunces": "^5.3.0",
+		"@fontsource/press-start-2p": "^5.2.0",
 		"@node-steam/vdf": "^2.2.0",
 		"@protomaps/basemaps": "^5.7.2",
 		"comun": "workspace:*",
