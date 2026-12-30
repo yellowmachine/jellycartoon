@@ -204,6 +204,72 @@
 	}
 }
 
+/* The games' section (/juegos and /tv/juegos): titles in an old console's letters, which are as wide
+   as they are tall, so smaller. The games' own names stay in the usual ones, to be read. */
+.retro h1,
+.retro .retro-name,
+.retro nav[data-consoles] .font-bold {
+	font-family: 'Press Start 2P', monospace;
+	font-weight: 400;
+	letter-spacing: 0;
+	line-height: 1.4;
+}
+.retro h1 {
+	font-size: 1.125rem;
+	overflow-wrap: anywhere;
+}
+.retro nav[data-consoles] .font-bold {
+	font-size: 0.75rem;
+}
+.retro-tv h1 {
+	padding-block: 0.4rem 0.2rem;
+	font-size: 2.25rem;
+	white-space: normal;
+	color: var(--retro);
+	text-shadow: 4px 4px 0 color-mix(in oklab, var(--retro) 30%, black);
+}
+.retro-tv .retro-name {
+	font-size: 1.75rem;
+	text-shadow: 3px 3px 0 rgb(0 0 0 / 0.75);
+}
+/* What has the focus, lit in its console's colour. */
+.retro-tv .retro-console:focus-visible {
+	outline-color: var(--retro);
+	box-shadow: 0 0 56px -4px var(--retro);
+}
+.retro-tv .tv-card:focus-visible .tv-frame {
+	box-shadow:
+		0 0 0 4px var(--retro),
+		0 0 56px -4px var(--retro);
+}
+.retro-tv .tv-card:focus-visible .tv-card-heading {
+	color: var(--retro);
+}
+/* The floor of an arcade, far behind: a grid going away at the bottom of the screen. */
+.retro-grid {
+	position: fixed;
+	inset: auto 0 0;
+	z-index: -20;
+	height: 45vh;
+	overflow: hidden;
+	perspective: 40vh;
+	pointer-events: none;
+	opacity: 0.28;
+	mask-image: linear-gradient(to top, black, transparent);
+}
+.retro-grid::before {
+	content: '';
+	position: absolute;
+	inset: 0 -60%;
+	transform: rotateX(60deg);
+	transform-origin: bottom;
+	background-image:
+		linear-gradient(to right, var(--retro) 2px, transparent 2px),
+		linear-gradient(to top, var(--retro) 2px, transparent 2px);
+	background-size: 96px 96px;
+	background-position: center bottom;
+}
+
 /* The screensaver's backdrops (TvScreensaver): drifting slowly while each one is on. */
 .tv-drift {
 	animation: tv-drift linear both;

@@ -124,6 +124,9 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   en los juegos de esa consola; si eso ya lo hacía otro, se intercambian. Se aplican al empezar
   cada juego, por encima de lo que se cambie en el menú de EmulatorJS. La cruceta, los sticks y
   Select + Start para el menú no cambian.
+- Con aire de recreativa (`.retro` en `layout.css`): títulos y consolas en Press Start 2P y los vídeos
+  como en una tele de tubo. En la Vista TV, además, el color de cada consola (`console-colors.ts`) en
+  lo que tiene el foco y una rejilla al fondo. Los nombres de los juegos, con la letra de siempre.
 - Vídeos de los juegos (#817): unos segundos sin sonido, que salen en la tarjeta al quedarse en ella
   casi un segundo (con el foco, o con el ratón encima) y en el fondo de su página. Solo en la casa:
   en Seilide no. Los de Steam, tampoco. Quien pide menos movimiento en su dispositivo no los ve.
