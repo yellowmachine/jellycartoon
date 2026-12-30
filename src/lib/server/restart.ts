@@ -2,6 +2,7 @@ import { APP_VERSION } from '$app/env/private';
 import { subtitleQueue } from '#lib/server/auto-subtitles.ts';
 import { inboxStatus } from '#lib/server/cinema/inbox.ts';
 import { labelQueue } from '#lib/server/episode-labels.ts';
+import { makingClips } from '#lib/server/game-clips.ts';
 import { lightNow } from '#lib/server/library/light.ts';
 import { workerStatus } from '#lib/server/library/worker.ts';
 import { restartHouse } from '#lib/server/restart-house.ts';
@@ -36,6 +37,7 @@ export async function underWay(): Promise<string[]> {
 			'Se está convirtiendo un capítulo: empezará otra vez desde el principio',
 		film && `Se está haciendo más pequeña «${film.name}»: empezará otra vez desde el principio`,
 		lightNow() && 'Se está haciendo la versión ligera de un capítulo: empezará otra vez',
+		makingClips() && 'Se están haciendo vídeos de los juegos: seguirán al volver',
 		subtitles.status === 'fulfilled' &&
 			subtitles.value.running &&
 			'Se están haciendo subtítulos: los que están a medias empezarán otra vez',

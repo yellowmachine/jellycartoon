@@ -9,15 +9,23 @@ once loaded; with none (not made yet, or no episode to take it from), nothing.
 -->
 <script lang="ts" module>
 	export interface BackdropProps {
-		/** The frame's address. */
-		src: string;
+		/** The frame's address; null, only the video. */
+		src: string | null;
+		/** A video without sound over it, once it plays (a game's, #817). */
+		video?: string | null;
 		/** A small image, such as a game console's screen, enlarged without smoothing. */
 		pixelated?: boolean;
 	}
 </script>
 
 <script lang="ts">
-	let { src, pixelated = false }: BackdropProps = $props();
+	import { MediaQuery } from 'svelte/reactivity';
+
+	let { src, video = null, pixelated = false }: BackdropProps = $props();
+
+	let playing = $state(false);
+	/** Not for who asks for less motion. */
+	const still = new MediaQuery('(prefers-reduced-motion: reduce)');
 
 	let loaded = $state(false);
 	let failed = $state(false);
@@ -25,7 +33,7 @@ once loaded; with none (not made yet, or no episode to take it from), nothing.
 	$effect(() => {
 		void src;
 		loaded = false;
-		failed = false;
+		failed = !src;
 		// Loaded before the page came to life (from the server, on a slow device such as the living
 		// room's): its `load` was missed, and it would stay hidden.
 		if (sharp?.complete) {
@@ -35,7 +43,7 @@ once loaded; with none (not made yet, or no episode to take it from), nothing.
 	});
 </script>
 
-{#if !failed}
+{#if !failed || video}
 	<div
 		class="pointer-events-none absolute inset-x-0 top-0 -z-10 flex justify-center"
 		aria-hidden="true"
@@ -43,25 +51,43 @@ once loaded; with none (not made yet, or no episode to take it from), nothing.
 		<div
 			class={[
 				'sides relative h-[26rem] w-full max-w-6xl overflow-hidden transition-opacity duration-700 sm:h-[32rem]',
-				loaded ? 'opacity-100' : 'opacity-0'
+				loaded || playing ? 'opacity-100' : 'opacity-0'
 			]}
 		>
-			<img
-				{src}
-				alt=""
-				referrerpolicy="no-referrer"
-				class="blurred absolute inset-0 h-full w-full object-cover"
-			/>
-			<img
-				{src}
-				alt=""
-				referrerpolicy="no-referrer"
-				class="sharp absolute inset-0 h-full w-full object-cover"
-				class:pixelated
-				bind:this={sharp}
-				onload={() => (loaded = true)}
-				onerror={() => (failed = true)}
-			/>
+			{#if src && !failed}
+				<img
+					{src}
+					alt=""
+					referrerpolicy="no-referrer"
+					class="blurred absolute inset-0 h-full w-full object-cover"
+				/>
+				<img
+					{src}
+					alt=""
+					referrerpolicy="no-referrer"
+					class="sharp absolute inset-0 h-full w-full object-cover"
+					class:pixelated
+					bind:this={sharp}
+					onload={() => (loaded = true)}
+					onerror={() => (failed = true)}
+				/>
+			{/if}
+			{#if video && !still.current}
+				<video
+					src={video}
+					muted
+					autoplay
+					loop
+					playsinline
+					disablepictureinpicture
+					tabindex="-1"
+					onplaying={() => (playing = true)}
+					class={[
+						'sharp absolute inset-0 h-full w-full object-cover transition-opacity duration-700',
+						playing ? 'opacity-100' : 'opacity-0'
+					]}
+				></video>
+			{/if}
 			<!-- Darker going down, so the page's text reads over it, ending in the page's own colour. -->
 			<div class="veil absolute inset-0"></div>
 		</div>
@@ -78,7 +104,8 @@ once loaded; with none (not made yet, or no episode to take it from), nothing.
 			var(--color-zinc-950)
 		);
 	}
-	img {
+	img,
+	video {
 		object-position: center 30%;
 	}
 	.sharp {

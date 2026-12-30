@@ -61,8 +61,8 @@
 </svelte:head>
 
 {#await data.backdrop then backdrop}
-	{#if backdrop}
-		<Backdrop src={backdrop} pixelated />
+	{#if backdrop || data.clip}
+		<Backdrop src={backdrop} video={data.clip} pixelated />
 	{/if}
 {/await}
 

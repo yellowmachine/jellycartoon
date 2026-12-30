@@ -14,6 +14,8 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 		game: GameSummary;
 		/** The picture behind the page, when there is one; it may come later. */
 		backdrop: Promise<string | null>;
+		/** Its few seconds of video (#817), over that picture; only in the house. */
+		clip?: string | null;
 		/** What it is (year, makers, genres, synopsis), shown when found; it may come later. */
 		info: Promise<GameInfo | null> | GameInfo | null;
 	}
@@ -26,7 +28,7 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 	import { formatPlayed } from 'comun/format.ts';
 	import { SYSTEMS } from 'comun/game-systems.ts';
 
-	let { system, file, game, backdrop, info }: GameCardProps = $props();
+	let { system, file, game, backdrop, clip = null, info }: GameCardProps = $props();
 
 	/** The saved games deleted here, until the page is read again. */
 	let deleted = $state<number[]>([]);
@@ -45,8 +47,8 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 </script>
 
 {#await backdrop then src}
-	{#if src}
-		<Backdrop {src} pixelated />
+	{#if src || clip}
+		<Backdrop {src} video={clip} pixelated />
 	{/if}
 {/await}
 

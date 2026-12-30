@@ -52,6 +52,9 @@ type Key =
 	/** Gestión → Entrada: paused by hand, and the files that failed (cinema/inbox.ts). */
 	| 'cinema_inbox_paused'
 	| 'cinema_inbox_failed'
+	/** Juegos → Vídeos (#817): paused by hand, and how many are made at a time. */
+	| 'game_clips_paused'
+	| 'game_clips_at_once'
 	/** The TV view's screensaver on (#706): '1'. */
 	| 'screensaver';
 

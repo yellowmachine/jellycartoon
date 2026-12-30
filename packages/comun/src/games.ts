@@ -72,6 +72,11 @@ export interface PlayerData {
 	 */
 	gamepad?: string | null;
 	/**
+	 * Where a few seconds of it being played go, as its video (#817), and whether it has them
+	 * already. Only in the house's own pages: not there in Seilide.
+	 */
+	clip?: { url: string; played: boolean };
+	/**
 	 * An old computer's game (Amstrad, Spectrum): its keyboard, and the keys the family gave the
 	 * gamepad's buttons for it (null, the usual ones). Not there for the consoles.
 	 */

@@ -15,5 +15,6 @@
 	file={page.params.file!}
 	game={data}
 	backdrop={data.backdrop}
+	clip={data.clip}
 	info={data.info}
 />

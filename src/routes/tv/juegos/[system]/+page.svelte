@@ -5,6 +5,8 @@
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import TvPoster from '#lib/components/TvPoster.svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
+	import GameClip from 'comun/components/games/GameClip.svelte';
+	import { ClipFocus } from 'comun/clip-focus.svelte.ts';
 	import { GameBrowser } from 'comun/game-browser.svelte.ts';
 	import { queryOf, withQuery } from 'comun/game-list.ts';
 	import type { PageProps } from './$types';
@@ -23,7 +25,11 @@
 			list.shown.map((g) => g.file)
 		);
 	});
-	onDestroy(() => list.stop());
+	const clips = new ClipFocus();
+	onDestroy(() => {
+		clips.leave();
+		list.stop();
+	});
 
 	/** Its games, with the focus on the first one (the TV layout's, after each navigation). */
 	function choose(letter: string | null) {
@@ -61,6 +67,7 @@
 			href="/tv/juegos/{encodeURIComponent(system)}/{encodeURIComponent(g.file)}"
 			class="group tv-card"
 			data-focus={i === 0 ? '' : undefined}
+			{...clips.on(g.file)}
 		>
 			<!-- Its box, whole: some are wider than tall, some taller. -->
 			<TvPoster
@@ -71,6 +78,11 @@
 				accent="group-focus-visible:text-lime-300"
 			>
 				{#snippet fallback()}<SectionIcon name="juegos" class="h-1/3 w-1/3" />{/snippet}
+				{#if clips.shown === g.file}
+					<GameClip
+						src="/api/juegos/video/{encodeURIComponent(system)}/{encodeURIComponent(g.file)}"
+					/>
+				{/if}
 			</TvPoster>
 		</a>
 	{/each}

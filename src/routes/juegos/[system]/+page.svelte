@@ -16,6 +16,8 @@
 	system={page.params.system!}
 	name={data.name}
 	games={data.games}
+	clip={(file) =>
+		`/api/juegos/video/${encodeURIComponent(page.params.system!)}/${encodeURIComponent(file)}`}
 	query={queryOf(page.url.searchParams)}
 	onquery={(query) => goto(withQuery(page.url, query), { replace: true, reset: false })}
 />

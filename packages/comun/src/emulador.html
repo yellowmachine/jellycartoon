@@ -698,6 +698,38 @@
 				}
 			}
 
+			/**
+			 * Some seconds of the game as a video (#817), without sound, and its aspect: the canvas
+			 * fills the screen, and the server cuts the black bars out. Null if it was stopped halfway.
+			 */
+			window.record = async (seconds, signal) => {
+				const emulator = window.EJS_emulator;
+				const stream = emulator.canvas.captureStream(30);
+				const parts = [];
+				try {
+					const recorder = new MediaRecorder(stream, { videoBitsPerSecond: 4_000_000 });
+					recorder.ondataavailable = (e) => parts.push(e.data);
+					const stopped = new Promise((done, fail) => {
+						recorder.onstop = done;
+						recorder.onerror = () => fail(new Error('No se pudo grabar'));
+					});
+					recorder.start();
+					const timer = setTimeout(() => recorder.stop(), seconds * 1000);
+					signal.addEventListener('abort', () => {
+						clearTimeout(timer);
+						if (recorder.state !== 'inactive') recorder.stop();
+					});
+					await stopped;
+				} finally {
+					for (const track of stream.getTracks()) track.stop();
+				}
+				if (signal.aborted) return null;
+				return {
+					video: new Blob(parts),
+					aspect: emulator.gameManager.getVideoDimensions('aspect') || 4 / 3
+				};
+			};
+
 			/** This moment as the background of the game's page; the game goes on. */
 			async function capture() {
 				const emulator = window.EJS_emulator;
@@ -741,6 +773,33 @@
 				},
 				true
 			);
+
+			/**
+			 * Supr (Delete) is the console's Start, on an Atari 2600 its Reset, without which many of its
+			 * games do not begin: Enter, EmulatorJS' key for it, opens the menu in the living room, and an
+			 * Atari joystick has no such button. Not on an old computer, whose key it is.
+			 */
+			const START = 3;
+			let starting = false;
+			function pressStart(down) {
+				const emulator = window.EJS_emulator;
+				if (!emulator?.started || down === starting || (down && emulator.paused)) return;
+				starting = down;
+				emulator.gameManager.simulateInput(0, START, down ? 1 : 0);
+			}
+			for (const type of ['keydown', 'keyup'])
+				addEventListener(
+					type,
+					(e) => {
+						if (keys || e.code !== 'Delete') return;
+						e.preventDefault();
+						e.stopImmediatePropagation();
+						pressStart(type === 'keydown');
+					},
+					true
+				);
+			// The menu, or another window, takes the focus: its keyup would not come here.
+			addEventListener('blur', () => pressStart(false));
 
 			const openMenu = () => parent.dispatchEvent(new Event('juegos:menu'));
 
