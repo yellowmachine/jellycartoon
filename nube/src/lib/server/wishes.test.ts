@@ -148,6 +148,7 @@ const {
 	updateWish,
 	watchWishes
 } = await import('./wishes.ts');
+const { today } = await import('./fridge.ts');
 const kitchen = (userId: string, familyId = 'A'): Kitchen => ({
 	familyId,
 	userId,
@@ -672,7 +673,8 @@ describe('«Comprado»', () => {
 describe('its tracking', () => {
 	const seen = async (k: Kitchen, who: string, kid = false) =>
 		(await listWishes(k, who, kid)).wishes;
-	const day = new Date().toISOString().slice(0, 10);
+	// The family's day, as the app has it: past midnight there, UTC is still in the day before.
+	const day = today();
 	const correos =
 		'https://www.correos.es/es/es/herramientas/localizador/envios/detalle?tracking-number=LX1';
 

@@ -100,8 +100,9 @@ test('the family’s plugs, learned: by kind or as said; none of another, nor a 
 	expect(plugs.map((p) => p.id)).toEqual(['t', 'l', 'r']);
 	const [termo, lavadora, radiador] = plugs;
 	expect(termo).toMatchObject({ load: 'repartible', chosen: null, learning: false });
-	// The «sin dato» hour does not start its days earlier.
-	expect(termo!.learned!.days).toBeLessThanOrEqual(31);
+	// The «sin dato» hour, 40 days ago, does not start its days earlier. One more than the 31 when
+	// it is past midnight here and not yet in UTC, whose days these hours are.
+	expect(termo!.learned!.days).toBeLessThanOrEqual(32);
 	expect(termo!.yearKwh).toBeGreaterThan(600);
 	expect(termo!.learned!.maxKw).toBe(2);
 	expect(termo!.proposal).toMatchObject({ kind: 'horario', end: '08:00' });
