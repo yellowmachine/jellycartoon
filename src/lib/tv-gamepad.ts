@@ -71,6 +71,40 @@ export function moveFocus(direction: Direction) {
 	best?.focus();
 }
 
+/** Up or down held this long goes through a long list faster, */
+export const FAST_AFTER_MS = 3000;
+/** these rows at each step. */
+const FAST_ROWS = 3;
+
+/**
+ * The place `rows` below (above, if negative) `index` in a grid of `count`, in its column or the
+ * nearest there is; stopping at the first and last rows. Null when already there.
+ */
+export function rowsAway(index: number, count: number, columns: number, rows: number) {
+	const row = Math.floor(index / columns);
+	const last = Math.floor((count - 1) / columns);
+	const to = Math.min(Math.max(row + rows, 0), last);
+	return to === row ? null : Math.min(to * columns + (index % columns), count - 1);
+}
+
+/**
+ * The focus several rows up or down, in a grid marked with `data-tv-fast` whose children are its
+ * cards. False if it is not in one or there are no more rows: then it moves as always.
+ */
+export function jumpRows(direction: 'up' | 'down') {
+	const current = document.activeElement;
+	const grid = current?.closest('[data-tv-fast]');
+	if (!current || !grid) return false;
+	const cards = [...grid.children] as HTMLElement[];
+	const index = cards.indexOf(current as HTMLElement);
+	if (index < 0) return false;
+	const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+	const to = rowsAway(index, cards.length, columns, direction === 'up' ? -FAST_ROWS : FAST_ROWS);
+	if (to === null) return false;
+	cards[to].focus({ preventScroll: true });
+	return true;
+}
+
 /** The standard mapping's buttons (https://w3c.github.io/gamepad/#remapping). */
 const BUTTONS: [number, Press][] = [
 	[12, 'up'],
@@ -89,14 +123,16 @@ const FIRST_REPEAT_MS = 400;
 const REPEAT_MS = 130;
 
 /**
- * Watches the first gamepad and calls `press` for each press, repeating held directions. The
- * browser shows a gamepad only after one of its buttons is pressed. Returns how to stop.
+ * Watches the first gamepad and calls `press` for each press, repeating held directions, with how
+ * long it has been held. The browser shows a gamepad only after one of its buttons is pressed.
+ * Returns how to stop.
  */
-export function watchGamepad(press: (what: Press) => void) {
+export function watchGamepad(press: (what: Press, heldMs: number) => void) {
 	// What was held at the last look: the start counts as held, so a button still down from the
 	// game just left does not press anything here.
 	let held: Set<Press> | null = null;
-	const since = new Map<Press, number>();
+	const next = new Map<Press, number>();
+	const start = new Map<Press, number>();
 	const stick = stickDirections(STICK);
 	let frame = requestAnimationFrame(function poll(now) {
 		// Chromium gives the gamepad to a page that is only behind another window too: with Steam's
@@ -117,11 +153,12 @@ export function watchGamepad(press: (what: Press) => void) {
 			if (!held) break;
 			const isDirection = what === 'up' || what === 'down' || what === 'left' || what === 'right';
 			if (!held.has(what)) {
-				since.set(what, now + FIRST_REPEAT_MS);
-				press(what);
-			} else if (isDirection && now >= (since.get(what) ?? Infinity)) {
-				since.set(what, now + REPEAT_MS);
-				press(what);
+				start.set(what, now);
+				next.set(what, now + FIRST_REPEAT_MS);
+				press(what, 0);
+			} else if (isDirection && now >= (next.get(what) ?? Infinity)) {
+				next.set(what, now + REPEAT_MS);
+				press(what, now - (start.get(what) ?? now));
 			}
 		}
 		held = down;

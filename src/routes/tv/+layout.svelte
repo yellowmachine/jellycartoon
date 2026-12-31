@@ -24,7 +24,7 @@
 	import { videoHere } from '#lib/video-here.svelte.ts';
 	import { tvShortcutWindow } from '#lib/tv-shortcut.svelte.ts';
 	import { voice } from '#lib/voice-client.svelte.ts';
-	import { moveFocus, watchGamepad, type Press } from '#lib/tv-gamepad.ts';
+	import { FAST_AFTER_MS, jumpRows, moveFocus, watchGamepad, type Press } from '#lib/tv-gamepad.ts';
 
 	let { children } = $props();
 	let main = $state<HTMLElement>();
@@ -37,6 +37,8 @@
 	 */
 	/** The last digits typed on the remote's number pad, which does nothing else here. */
 	let digits = '';
+	/** When the arrow held now was pressed. */
+	let arrowSince = 0;
 
 	function remoteKey(e: KeyboardEvent) {
 		// Someone with the remote: for «¿Sigues ahí?» and /infantil's «Última interacción».
@@ -49,6 +51,18 @@
 				digits = '';
 				pushState('', { snake: true });
 			}
+			return;
+		}
+		// The arrows are Chromium's, but up or down held for long in a long list.
+		if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+			if (!e.repeat) arrowSince = e.timeStamp;
+			else if (
+				!page.state.snake &&
+				!e.defaultPrevented &&
+				e.timeStamp - arrowSince >= FAST_AFTER_MS &&
+				jumpRows(e.key === 'ArrowUp' ? 'up' : 'down')
+			)
+				e.preventDefault();
 			return;
 		}
 		if (e.key === 'F7') {
@@ -88,7 +102,7 @@
 		back: 'Escape'
 	};
 
-	function gamepadPress(what: Press) {
+	function gamepadPress(what: Press, heldMs: number) {
 		stillThere.someoneThere();
 		// The press that takes the screensaver away does nothing else.
 		if (screensaver.touch()) return;
@@ -100,7 +114,10 @@
 		else if (what === 'home') void goto('/tv');
 		else if (what === 'mic') {
 			if (page.data.voice) voice.toggle();
-		} else moveFocus(what);
+		} else {
+			const fast = heldMs >= FAST_AFTER_MS && (what === 'up' || what === 'down');
+			if (!fast || !jumpRows(what)) moveFocus(what);
+		}
 	}
 
 	/**

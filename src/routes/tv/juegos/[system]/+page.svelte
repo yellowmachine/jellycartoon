@@ -26,7 +26,7 @@
 			list.shown.map((g) => g.file)
 		);
 	});
-	const clips = new ClipFocus();
+	const clips = new ClipFocus({ mouse: false });
 	onDestroy(() => {
 		clips.leave();
 		list.stop();
@@ -62,7 +62,7 @@
 	</div>
 {/if}
 
-<div class="grid grid-cols-4 gap-8">
+<div class="grid grid-cols-4 gap-8" data-tv-fast>
 	{#each list.shown as g, i (g.file)}
 		<a
 			href="/tv/juegos/{encodeURIComponent(system)}/{encodeURIComponent(g.file)}"

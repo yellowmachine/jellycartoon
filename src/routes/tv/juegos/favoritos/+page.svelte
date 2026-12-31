@@ -10,7 +10,7 @@
 
 	let { data }: PageProps = $props();
 
-	const clips = new ClipFocus();
+	const clips = new ClipFocus({ mouse: false });
 	onDestroy(() => clips.leave());
 	const pathOf = (g: { system: string; file: string }) =>
 		`${encodeURIComponent(g.system)}/${encodeURIComponent(g.file)}`;
@@ -26,7 +26,7 @@
 	<p class="text-zinc-400">No tienes favoritos: se marcan en la página de cada juego.</p>
 {/if}
 
-<div class="grid grid-cols-4 gap-8">
+<div class="grid grid-cols-4 gap-8" data-tv-fast>
 	{#each data.games as g, i (pathOf(g))}
 		<!-- Each lit in its own console's colour. -->
 		<a
