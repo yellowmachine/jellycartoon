@@ -504,6 +504,31 @@ export async function thumbnail(
 	);
 }
 
+/** An image of any size as a JPEG no wider than `width`, for what is kept from outside. */
+export async function imageAsJpeg(input: string, output: string, width: number) {
+	await run(
+		'ffmpeg',
+		[
+			'-hide_banner',
+			'-y',
+			'-i',
+			input,
+			'-frames:v',
+			'1',
+			'-update',
+			'1',
+			'-vf',
+			`scale='min(${width},iw)':-1`,
+			'-pix_fmt',
+			'yuvj444p',
+			'-q:v',
+			'2',
+			output
+		],
+		{ pausable: false }
+	);
+}
+
 /**
  * How bright an image is and how much colour it has, on average (ffmpeg's signalstats): `YAVG`
  * from 16 (black) to 235 (white), `SATAVG` from 0 (grey). For choosing a frame (backdrop.ts).

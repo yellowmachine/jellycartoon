@@ -925,6 +925,13 @@
       "when": 1798734606953,
       "tag": "0131_shallow_drax",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1798757380976,
+      "tag": "0132_lumpy_rhino",
+      "breakpoints": true
     }
   ]
 }

@@ -356,6 +356,97 @@ export async function wikipediaSummary(lang: string, title: string) {
 	};
 }
 
+interface WikiImagePage {
+	title: string;
+	/** The article's main image, by its file. */
+	pageimage?: string;
+	thumbnail?: { source: string; width: number; height: number };
+	revisions?: { slots: { main: { content?: string } } }[];
+}
+
+/**
+ * The poster in a film's article: the image of its infobox. Not any other main image it may have
+ * (its director's portrait), nor one wider than tall (a frame, or its opening title).
+ */
+export function posterOf(page: WikiImagePage): string | null {
+	const intro = page.revisions?.[0]?.slots.main.content ?? '';
+	const named = intro.match(/\|[ \t]*image[ \t]*=[ \t]*([^\n|]*)/i)?.[1] ?? '';
+	const file = (name: string) =>
+		name
+			.replace(/^\s*\[*\s*(file|image):/i, '')
+			.replaceAll('_', ' ')
+			.trim()
+			.toLowerCase();
+	const { pageimage, thumbnail } = page;
+	if (!pageimage || !thumbnail || file(named) !== file(pageimage)) return null;
+	if (thumbnail.height <= thumbnail.width) return null;
+	// `upload.`, or `thumb.` for those made smaller.
+	return /^https:\/\/[a-z]+\.wikimedia\.org\//.test(thumbnail.source) ? thumbnail.source : null;
+}
+
+/**
+ * The address of each film's poster in the English Wikipedia (the Spanish one takes no images with
+ * rights), by its Wikidata id; null, it has none. Up to 50 films.
+ */
+export async function filmPosters(ids: string[]): Promise<Map<string, string | null>> {
+	const posters = new Map<string, string | null>(ids.map((id) => [id, null]));
+	const titles = new Map<string, string>();
+	for (const entity of await getEntities(ids, 'sitelinks')) {
+		const title = entity.sitelinks?.enwiki?.title;
+		if (title) titles.set(entity.id, title);
+	}
+	if (!titles.size) return posters;
+	// https://www.mediawiki.org/wiki/Extension:PageImages: `any`, those with rights too.
+	const body = await getJson('https://en.wikipedia.org/w/api.php', {
+		action: 'query',
+		format: 'json',
+		formatversion: '2',
+		titles: [...titles.values()].join('|'),
+		redirects: '1',
+		prop: 'pageimages|revisions',
+		piprop: 'thumbnail|name',
+		pithumbsize: '960',
+		pilicense: 'any',
+		pilimit: '50',
+		rvprop: 'content',
+		rvslots: 'main',
+		rvsection: '0'
+	});
+	const moved = new Map(
+		[...(body.query?.normalized ?? []), ...(body.query?.redirects ?? [])].map(
+			(m: { from: string; to: string }) => [m.from, m.to]
+		)
+	);
+	const pages = new Map(
+		((body.query?.pages ?? []) as WikiImagePage[]).map((page) => [page.title, page])
+	);
+	for (const [id, title] of titles) {
+		const once = moved.get(title) ?? title;
+		const page = pages.get(once) ?? pages.get(moved.get(once) ?? once);
+		if (page) posters.set(id, posterOf(page));
+	}
+	return posters;
+}
+
+/**
+ * An image of Wikimedia's. Asked to slow down (429), it waits what it says and tries again, twice.
+ */
+export async function wikimediaImage(url: string): Promise<Uint8Array> {
+	for (let attempt = 0; ; attempt++) {
+		const res = await fetch(url, {
+			headers: { 'User-Agent': USER_AGENT },
+			signal: AbortSignal.timeout(30_000)
+		});
+		if (res.status === 429 && attempt < 2) {
+			const after = Number(res.headers.get('retry-after'));
+			await new Promise((resolve) => setTimeout(resolve, (after > 0 ? after : 60) * 1000));
+			continue;
+		}
+		if (!res.ok) throw new Error(`${new URL(url).hostname}: ${res.status} ${res.statusText}`);
+		return new Uint8Array(await res.arrayBuffer());
+	}
+}
+
 /** Enough for the history and the making of a film, without sending a whole book with each question. */
 const ARTICLE_CHARS = 25_000;
 

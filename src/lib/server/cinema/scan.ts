@@ -11,6 +11,7 @@ import { looksUnmounted } from '#lib/scan-safety.ts';
 import { wakeCatalog } from './catalog.ts';
 import { INBOX } from './inbox-plan.ts';
 import { wakeInfo } from './info.ts';
+import { wakePosters } from './posters.ts';
 
 /** Disc structures copied as is: hundreds of pieces that are not films on their own. */
 const DISC_FOLDERS = new Set(['BDMV', 'VIDEO_TS', 'CERTIFICATE', 'AACS']);
@@ -152,5 +153,7 @@ async function runScan(): Promise<CinemaScanResult> {
 
 	// Then the info of the films without it, new or not: the runtime helps to identify them.
 	void wakeCatalog().then(wakeInfo);
+	// And the posters that were missing, or could not be fetched.
+	wakePosters();
 	return result;
 }

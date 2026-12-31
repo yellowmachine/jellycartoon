@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { cleanLabel, nameFilmExtras, rawFilmExtras, type Entity } from './wikidata.ts';
+import { cleanLabel, nameFilmExtras, posterOf, rawFilmExtras, type Entity } from './wikidata.ts';
 
 const item = (id: string, qualifiers?: Record<string, unknown>) => ({
 	mainsnak: { datavalue: { value: { id } } },
@@ -62,4 +62,35 @@ test('labels cleaned, and rankings are no saga', () => {
 	expect(nameFilmExtras(rawFilmExtras(entity), names).sagas).toEqual([
 		{ name: 'Studio Ghibli Feature Films', order: null }
 	]);
+});
+
+test("a film's poster: its infobox's image, only if it is taller than wide", () => {
+	const source = 'https://upload.wikimedia.org/wikipedia/en/a/a1/Seven_Samurai_Poster.png';
+	const page = (image: string, width = 266, height = 374) => ({
+		title: 'Seven Samurai',
+		pageimage: 'Seven_Samurai_Poster.png',
+		thumbnail: { source, width, height },
+		revisions: [
+			{
+				slots: {
+					main: { content: `{{Infobox film\n| name = Seven Samurai\n| image =${image}\n}}` }
+				}
+			}
+		]
+	});
+	expect(posterOf(page(' Seven Samurai Poster.png'))).toBe(source);
+	expect(posterOf(page('File:Seven_Samurai_Poster.png'))).toBe(source);
+	expect(posterOf(page('[[File:Seven Samurai Poster.png|thumb]]'))).toBe(source);
+	const smaller =
+		'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/Vertigo.jpg/960px-Vertigo.jpg';
+	const large = page('Seven Samurai Poster.png');
+	expect(posterOf({ ...large, thumbnail: { source: smaller, width: 960, height: 1488 } })).toBe(
+		smaller
+	);
+	const elsewhere = { source: 'https://example.com/a.jpg', width: 266, height: 374 };
+	expect(posterOf({ ...large, thumbnail: elsewhere })).toBeNull();
+	// The infobox has none: the article's main image is something else.
+	expect(posterOf(page(''))).toBeNull();
+	expect(posterOf(page(' Seven Samurai Poster.png', 960, 670))).toBeNull();
+	expect(posterOf({ title: 'La vaquilla' })).toBeNull();
 });

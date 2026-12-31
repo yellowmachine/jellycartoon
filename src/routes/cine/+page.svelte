@@ -3,6 +3,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { poll } from 'comun/poll.ts';
 	import { page } from '$app/state';
+	import PosterFrame from '#lib/components/PosterFrame.svelte';
 	import MovieMenu from '#lib/components/MovieMenu.svelte';
 	import TitleForm from 'comun/components/TitleForm.svelte';
 	import { formatDuration } from 'comun/format.ts';
@@ -390,20 +391,23 @@
 			{/each}
 		</div>
 	{/if}
-	<ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+	<ul class="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
 		{#each shown as movie (movie.id)}
 			<li id="pelicula-{movie.id}" class="min-w-0 scroll-mt-[calc(var(--header-h,0px)+4.5rem)]">
 				<a
 					href="/cine/{movie.id}"
-					class="relative block aspect-video overflow-hidden rounded-md bg-zinc-800 hover:opacity-80"
+					class="relative block aspect-[2/3] overflow-hidden rounded-md bg-zinc-800 hover:opacity-80"
 				>
 					{#if movie.status === 'ready'}
 						<img
-							src="/api/movie-thumb/{movie.id}"
+							src={movie.poster
+								? `/api/cartel/${movie.id}?v=${movie.poster}`
+								: `/api/movie-thumb/${movie.id}`}
 							alt=""
 							class="h-full w-full object-cover"
 							loading="lazy"
 						/>
+						{#if !movie.poster}<PosterFrame title={movie.title} />{/if}
 						{#if movie.infoStatus === 'ambiguous' || movie.infoStatus === 'not_found'}
 							<span
 								class="absolute top-1 right-1 rounded bg-zinc-950/80 px-1.5 py-0.5 text-xs text-zinc-300"
@@ -452,8 +456,13 @@
 								class="block truncate text-sm hover:text-amber-400"
 								title={movie.title}>{movie.title}</a
 							>
-							<p class="text-xs text-zinc-400">
-								{[movie.year, formatDuration(movie.durationSec)].filter(Boolean).join(' · ') || ' '}
+							<p class="truncate text-xs text-zinc-400">
+								{movie.year ?? ''}<!-- No room for it on a phone, three to a row. --><span
+									class="max-sm:hidden"
+									>{movie.year && movie.durationSec ? ' · ' : ''}{formatDuration(
+										movie.durationSec
+									)}</span
+								>&nbsp;
 							</p>
 							{#if movie.reason}
 								<p class="truncate text-xs text-amber-400" title={movie.reason}>{movie.reason}</p>

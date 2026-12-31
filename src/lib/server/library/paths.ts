@@ -57,6 +57,10 @@ export const movieFile = (relative: string) => path.join(cinemaRoot!, relative);
 export const movieThumbFile = (movieId: number) =>
 	path.join(dataRoot, 'movie-thumb', `${movieId}.jpg`);
 
+/** A film's poster: Wikipedia's, or the one uploaded by hand. */
+export const moviePosterFile = (movieId: number, from: 'wikipedia' | 'propio') =>
+	path.join(dataRoot, 'cartel', `${movieId}-${from}.jpg`);
+
 /** Clips of films to watch in the browser, made when asked for; only the last ones are kept. */
 export const movieClipDir = path.join(dataRoot, 'movie-clip');
 /** Subtitles made by Whisper for a film (its own are inside its file). */

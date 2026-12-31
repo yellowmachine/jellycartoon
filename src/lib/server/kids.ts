@@ -144,6 +144,7 @@ const KIDS_ROUTES: Record<string, { id?: Check; actions?: string[]; methods?: st
 	'/api/hls/[id]/[...file]': { id: 'episode' },
 	'/api/thumb/[id]': { id: 'episode', methods: ['GET'] },
 	'/api/movie-thumb/[id]': { id: 'movie' },
+	'/api/cartel/[id]': { id: 'movie', methods: ['GET'] },
 	// The image behind the top of their pages: only to look at; choosing it is the adults'.
 	'/api/fondo/serie/[id]': { id: 'series', methods: ['GET'] },
 	'/api/fondo/pelicula/[id]': { id: 'movie', methods: ['GET'] },

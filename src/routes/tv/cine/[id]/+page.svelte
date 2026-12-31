@@ -89,40 +89,49 @@
 {/if}
 
 <!-- What it is and to watch it, over its frame; the scenes show under it. -->
-<section class="-mt-16 mb-14 flex min-h-[38rem] max-w-4xl flex-col justify-end" data-tv-top>
-	<h1 class="line-clamp-2 text-7xl leading-tight font-bold drop-shadow-lg">{film.title}</h1>
-	{#if info?.originalTitle && info.originalTitle !== film.title}
-		<p class="mt-1 text-xl text-zinc-400 italic">{info.originalTitle}</p>
+<section class="-mt-16 mb-14 flex min-h-[38rem] items-end gap-12" data-tv-top>
+	{#if data.poster}
+		<img
+			src="/api/cartel/{film.id}?v={data.poster}"
+			alt=""
+			class="w-72 shrink-0 rounded-xl shadow-2xl"
+		/>
 	{/if}
-	<p class="mt-4 text-xl text-zinc-300">
-		{[
-			film.year,
-			formatDuration(film.durationSec),
-			info?.genres?.slice(0, 3).join(', '),
-			film.completed && '✓ Vista'
-		]
-			.filter(Boolean)
-			.join(' · ')}
-	</p>
-	{#if info?.synopsis}
-		<!-- Whole in «Detalles», at the end. -->
-		<p class="mt-5 line-clamp-4 leading-relaxed text-zinc-200">{info.synopsis}</p>
-	{/if}
-	{#if resume && film.durationSec}
-		<div class="mt-8"><TvLeft at={film.positionSec ?? 0} durationSec={film.durationSec} /></div>
-	{/if}
-	<!-- The first button gets the focus: OK and it plays. -->
-	<div class="mt-7 flex gap-5">
-		<TvPlay id={film.id} action="?/play" label={resume ? 'Seguir' : 'Ver'} main />
-		{#if resume}
-			<TvPlay id={film.id} action="?/play" label="Desde el principio" fromStart />
+	<div class="max-w-4xl min-w-0">
+		<h1 class="line-clamp-2 text-7xl leading-tight font-bold drop-shadow-lg">{film.title}</h1>
+		{#if info?.originalTitle && info.originalTitle !== film.title}
+			<p class="mt-1 text-xl text-zinc-400 italic">{info.originalTitle}</p>
+		{/if}
+		<p class="mt-4 text-xl text-zinc-300">
+			{[
+				film.year,
+				formatDuration(film.durationSec),
+				info?.genres?.slice(0, 3).join(', '),
+				film.completed && '✓ Vista'
+			]
+				.filter(Boolean)
+				.join(' · ')}
+		</p>
+		{#if info?.synopsis}
+			<!-- Whole in «Detalles», at the end. -->
+			<p class="mt-5 line-clamp-4 leading-relaxed text-zinc-200">{info.synopsis}</p>
+		{/if}
+		{#if resume && film.durationSec}
+			<div class="mt-8"><TvLeft at={film.positionSec ?? 0} durationSec={film.durationSec} /></div>
+		{/if}
+		<!-- The first button gets the focus: OK and it plays. -->
+		<div class="mt-7 flex gap-5">
+			<TvPlay id={film.id} action="?/play" label={resume ? 'Seguir' : 'Ver'} main />
+			{#if resume}
+				<TvPlay id={film.id} action="?/play" label="Desde el principio" fromStart />
+			{/if}
+		</div>
+		{#if page.data.voice && data.canAsk}
+			<p class="mt-6 text-xl text-zinc-400">
+				🎤 Pulsa el micrófono y pregúntale lo que quieras: de qué va, quién sale, si es para niños…
+			</p>
 		{/if}
 	</div>
-	{#if page.data.voice && data.canAsk}
-		<p class="mt-6 text-xl text-zinc-400">
-			🎤 Pulsa el micrófono y pregúntale lo que quieras: de qué va, quién sale, si es para niños…
-		</p>
-	{/if}
 </section>
 
 {#if chapters.length}

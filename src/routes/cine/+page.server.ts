@@ -2,7 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { db } from '#lib/server/db/index.ts';
-import { movie, movieInfo, movieProgress, movieTitle } from '#lib/server/db/schema.ts';
+import { movie, movieInfo, moviePoster, movieProgress, movieTitle } from '#lib/server/db/schema.ts';
 import { wakeCatalog } from '#lib/server/cinema/catalog.ts';
 import { mpvEnabled } from '#lib/server/cinema/mpv.ts';
 import { play, remove, rename, setWatched } from '#lib/server/cinema/film-actions.ts';
@@ -10,6 +10,7 @@ import { compareTitles } from '#lib/film-search.ts';
 import { scanFilms } from '#lib/server/library/nightly.ts';
 import { cinemaRoot, hostMoviePath } from '#lib/server/library/paths.ts';
 import { allowedMovies } from '#lib/server/kids.ts';
+import { posterVersion } from '#lib/server/cinema/posters.ts';
 import { extrasProgress } from '#lib/server/cinema/info.ts';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -34,6 +35,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 			subtitles: movie.subtitles,
 			positionSec: movieProgress.positionSec,
 			completed: movieProgress.completed,
+			/** Its poster's version, for its address; null, none. */
+			poster: posterVersion,
 			infoStatus: movieInfo.status,
 			originalTitle: movieInfo.originalTitle,
 			directors: movieInfo.directors,
@@ -54,6 +57,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			and(eq(movieProgress.movieId, movie.id), eq(movieProgress.userId, locals.user!.id))
 		)
 		.leftJoin(movieInfo, eq(movieInfo.movieId, movie.id))
+		.leftJoin(moviePoster, eq(moviePoster.movieId, movie.id))
 		.where(and(eq(movie.missing, false), allowedMovies()));
 
 	return {

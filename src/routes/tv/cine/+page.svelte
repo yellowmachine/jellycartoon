@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TvHeader from '#lib/components/TvHeader.svelte';
+	import PosterFrame from '#lib/components/PosterFrame.svelte';
 	import TvPoster from '#lib/components/TvPoster.svelte';
 	import { formatDuration } from 'comun/format.ts';
 	import type { PageProps } from './$types';
@@ -17,17 +18,22 @@
 	<p class="text-zinc-400">No hay películas listas todavía.</p>
 {/if}
 
-<div class={['grid grid-cols-4 gap-8', data.letters.length && 'mr-16']}>
+<div class={['grid grid-cols-6 gap-8', data.letters.length && 'mr-16']}>
 	{#each data.films as film (film.id)}
 		<!-- Its card first: what it is, and from where to watch it. -->
 		<a id="pelicula-{film.id}" href="/tv/cine/{film.id}" class="tv-card">
 			<TvPoster
-				src="/api/movie-thumb/{film.id}"
+				src={film.poster
+					? `/api/cartel/${film.id}?v=${film.poster}`
+					: `/api/movie-thumb/${film.id}`}
+				shape="poster"
 				heading={film.title}
 				detail={[film.year, formatDuration(film.durationSec)].filter(Boolean).join(' · ')}
 				badge={film.completed ? 'Vista' : null}
 				progress={film.positionSec ? film.positionSec / (film.durationSec || 1) : null}
-			/>
+			>
+				{#if !film.poster}<PosterFrame title={film.title} tv />{/if}
+			</TvPoster>
 		</a>
 	{/each}
 </div>

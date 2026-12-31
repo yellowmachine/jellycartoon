@@ -529,6 +529,24 @@ export const movieInfo = pgTable('movie_info', {
 /** The title to show: the one set by hand, or the one from the file name. */
 export const movieTitle = sql<string>`coalesce(${movie.customTitle}, ${movie.title})`;
 
+/**
+ * A film's poster (#820), in DATA_DIR/cartel: Wikipedia's, and the one uploaded by hand, which goes
+ * first. Each in its own file, to go back.
+ */
+export const moviePoster = pgTable('movie_poster', {
+	movieId: integer('movie_id')
+		.primaryKey()
+		.references(() => movie.id, { onDelete: 'cascade' }),
+	/** The Wikidata item Wikipedia's was looked for with: if the film turns out to be another, again. */
+	wikidataId: text('wikidata_id'),
+	/** When it was looked for: with none, it is looked for again after a while. */
+	checkedAt: timestamp('checked_at'),
+	/** When Wikipedia's was kept; null, it has none. */
+	foundAt: timestamp('found_at'),
+	/** When one was uploaded; null, none. */
+	ownAt: timestamp('own_at')
+});
+
 /** App-wide settings changed from the panel, only by the first user: e.g. the OpenRouter key. */
 export const appSetting = pgTable('app_setting', {
 	key: text('key').primaryKey(),

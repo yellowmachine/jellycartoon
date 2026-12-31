@@ -5,6 +5,12 @@ import { db } from '#lib/server/db/index.ts';
 import { movie, movieProgress, movieTitle } from '#lib/server/db/schema.ts';
 import { chatConfig, costlyAiOn } from '#lib/server/app-settings.ts';
 import { chatHistory } from '#lib/server/cinema/chat.ts';
+import {
+	dropOwnPoster,
+	isPosterImage,
+	posterFor,
+	useOwnPoster
+} from '#lib/server/cinema/posters.ts';
 import { play, remove, rename, setWatched } from '#lib/server/cinema/film-actions.ts';
 import { choose, forget, identify, lookUp, savedMovieInfo } from '#lib/server/cinema/info.ts';
 import { namingState, startNaming } from '#lib/server/cinema/scenes.ts';
@@ -48,17 +54,19 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		)
 		.where(and(eq(movie.id, id), eq(movie.missing, false)));
 	if (!film) error(404, 'Película no encontrada');
-	const [chat, { apiKey }, tags, allTags, autoSubtitles, jobs] = await Promise.all([
+	const [chat, { apiKey }, tags, allTags, autoSubtitles, jobs, poster] = await Promise.all([
 		chatHistory(locals.user!.id, id),
 		chatConfig(),
 		movieTags(id),
 		getTags(),
 		filmAutoSubtitles(id),
-		voiceEnabled ? subtitleJobs('film', [id]) : null
+		voiceEnabled ? subtitleJobs('film', [id]) : null,
+		posterFor(id)
 	]);
 
 	return {
 		chat,
+		poster,
 		tags,
 		/** To suggest while typing a tag. */
 		allTags: allTags.map((t) => t.name),
@@ -109,6 +117,26 @@ export const actions: Actions = {
 		const tagId = Number((await request.formData()).get('tagId'));
 		if (!Number.isInteger(tagId)) return fail(400, { message: 'Etiqueta no válida' });
 		await removeMovieTag(Number(params.id), tagId);
+	},
+	/** Its poster, uploaded by hand: instead of Wikipedia's. */
+	poster: async ({ params, request }) => {
+		const id = Number(params.id);
+		const file = (await request.formData()).get('poster');
+		const image = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : null;
+		if (!image || !isPosterImage(image))
+			return fail(400, { message: 'El cartel tiene que ser una imagen JPEG, PNG o WebP' });
+		const [film] = await db.select({ id: movie.id }).from(movie).where(eq(movie.id, id));
+		if (!film) return fail(404, { message: 'Película no encontrada' });
+		try {
+			await useOwnPoster(id, image);
+		} catch (err) {
+			log.warn('cine', 'No se pudo guardar un cartel subido', { movieId: id, error: err });
+			return fail(400, { message: 'No se pudo leer esa imagen' });
+		}
+	},
+	/** Wikipedia's again, or none. */
+	dropPoster: async ({ params }) => {
+		await dropOwnPoster(Number(params.id));
 	},
 	/** «It is this one», among the candidates. */
 	choose: async ({ params, request }) => {
