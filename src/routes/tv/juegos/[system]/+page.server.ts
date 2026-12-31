@@ -1,4 +1,5 @@
 import type { PageServerLoad } from './$types';
-import { consolePage } from '#lib/server/game-pages.ts';
+import { houseConsolePage } from '#lib/server/game-pages.ts';
 
-export const load: PageServerLoad = ({ params }) => consolePage(params.system);
+export const load: PageServerLoad = ({ params, locals }) =>
+	houseConsolePage(params.system, locals.user!.id);

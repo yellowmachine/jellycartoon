@@ -7,9 +7,7 @@
 	/** The games' section, as an arcade: pixel titles and each console's colour (layout.css). */
 	let { children }: LayoutProps = $props();
 
-	const color = $derived(
-		consoleColor(page.url.pathname.endsWith('/steam') ? 'steam' : page.params.system)
-	);
+	const color = $derived(consoleColor(page.params.system ?? page.url.pathname.split('/')[3]));
 </script>
 
 <div class="retro retro-tv" style:--retro={color}>

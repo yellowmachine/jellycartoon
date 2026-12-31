@@ -39,6 +39,12 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   página del juego, en «Otras versiones». Se distinguen por las marcas del nombre, de
   [TOSEC](https://www.tosecdev.org/tosec-naming-convention) o No-Intro. En Amstrad y Spectrum, dos
   juegos con el mismo título y distinta editora son distintos. Cambiar de disco jugando no se puede.
+- Favoritos, de cada persona: se marcan con «Favorito» en la página del juego, en la Vista TV y en
+  `/juegos`. Con alguno, salen en la tarjeta «Favoritos», la primera, los de todas las consolas
+  juntos: delante, los últimos a los que se ha jugado; después, los últimos marcados. En la lista de
+  su consola llevan una estrella. Se marca el juego, no el archivo: vale para todas sus versiones, y
+  la tarjeta abre la que se marcó. Si el archivo ya no está, no sale, pero la marca se guarda (tabla
+  `game_favorite`). Steam no tiene, y en Seilide no salen.
 - En los juegos de Amstrad y Spectrum funcionan a la vez el mando, con las teclas de cada juego, y
   un teclado, cuyas teclas van tal cual al ordenador emulado.
 - Un disco de Amstrad arranca solo si está claro con qué archivo: el único que hay, el único `.BAS` o

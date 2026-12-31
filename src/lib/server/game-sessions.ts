@@ -46,7 +46,7 @@ export async function gameTotals(userId: string, gameId: number) {
 }
 
 /** Sessions shorter than this are in the totals, not in the list: a game opened and left. */
-const SHORTEST = 60;
+export const SHORTEST = 60;
 
 /** A person's statistics: totals, by game, and the last sessions. */
 export async function playStats(userId: string) {

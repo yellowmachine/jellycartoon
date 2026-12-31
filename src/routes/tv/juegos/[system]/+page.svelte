@@ -5,6 +5,7 @@
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import TvPoster from '#lib/components/TvPoster.svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
+	import FavoriteStar from 'comun/components/games/FavoriteStar.svelte';
 	import GameClip from 'comun/components/games/GameClip.svelte';
 	import { ClipFocus } from 'comun/clip-focus.svelte.ts';
 	import { GameBrowser } from 'comun/game-browser.svelte.ts';
@@ -82,6 +83,9 @@
 					<GameClip
 						src="/api/juegos/video/{encodeURIComponent(system)}/{encodeURIComponent(g.file)}"
 					/>
+				{/if}
+				{#if data.favorites.includes(g.file)}
+					<FavoriteStar class="top-3 right-3 h-11 w-11" />
 				{/if}
 			</TvPoster>
 		</a>

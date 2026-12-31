@@ -16,6 +16,7 @@
 	system={page.params.system!}
 	name={data.name}
 	games={data.games}
+	favorites={data.favorites}
 	clip={(file) =>
 		`/api/juegos/video/${encodeURIComponent(page.params.system!)}/${encodeURIComponent(file)}`}
 	query={queryOf(page.url.searchParams)}
