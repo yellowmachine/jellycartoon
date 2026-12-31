@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
 import { db } from '#lib/server/db/index.ts';
 import { movie, movieProgress, movieTitle } from '#lib/server/db/schema.ts';
+import { compareTitles, letterStops } from '#lib/film-search.ts';
 import { mpvEnabled } from '#lib/server/cinema/mpv.ts';
 import { cinemaRoot } from '#lib/server/library/paths.ts';
 import { allowedMovies } from '#lib/server/kids.ts';
@@ -25,12 +26,16 @@ export const load: PageServerLoad = async ({ locals }) => {
 		)
 		.where(and(eq(movie.status, 'ready'), eq(movie.missing, false), allowedMovies()));
 	const started = (f: (typeof films)[number]) => !f.completed && (f.positionSec ?? 0) > 0;
+	const sorted = films.sort(
+		(a, b) => Number(started(b)) - Number(started(a)) || compareTitles(a, b)
+	);
 	return {
 		// The ones half watched first, then all by title.
-		films: films.sort(
-			(a, b) =>
-				Number(started(b)) - Number(started(a)) ||
-				a.title.localeCompare(b.title, 'es', { sensitivity: 'base' })
-		)
+		films: sorted,
+		/** Each letter's first film: one half watched, up there, only if there is no other. */
+		letters: letterStops([
+			...sorted.filter((f) => !started(f)),
+			...sorted.filter((f) => started(f))
+		])
 	};
 };

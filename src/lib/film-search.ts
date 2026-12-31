@@ -1,3 +1,4 @@
+import { letterOf, PAGE } from 'comun/game-list.ts';
 import { languageLabel, normalizeLang } from 'comun/languages.ts';
 
 /** Searching the films on the Cine page: by title, director or actor, and by exact filters. */
@@ -171,6 +172,29 @@ export const SORTS = {
 };
 export type SortName = keyof typeof SORTS;
 
+/** By title, with Spanish rules; the signs before it do not count: «¡Átame!» goes with the A. */
+export function compareTitles(a: { title: string }, b: { title: string }) {
+	const bare = (title: string) => title.replace(/^[^\p{L}\p{N}]+/u, '');
+	return bare(a.title).localeCompare(bare(b.title), 'es', { sensitivity: 'base' });
+}
+
+/**
+ * Each letter some film starts with, in order, and the first film of the list with it: where the
+ * bar of letters goes. None with few films, as with the games.
+ */
+export function letterStops(films: { id: number; title: string }[]) {
+	if (films.length <= PAGE) return [];
+	const stops = new Map<string, number>();
+	for (const film of films) {
+		const letter = letterOf(film.title);
+		if (!stops.has(letter)) stops.set(letter, film.id);
+	}
+	// «#», the numbers, sorts before the letters.
+	return [...stops]
+		.map(([letter, id]) => ({ letter, id }))
+		.sort((a, b) => (a.letter < b.letter ? -1 : 1));
+}
+
 /** A film's place in a saga; those without one go last. */
 export const sagaOrder = (film: SearchableFilm, saga: string) =>
 	film.sagas?.find((s) => s.name === saga)?.order ?? Infinity;
@@ -185,12 +209,7 @@ export function sortFilms<T extends SearchableFilm & { addedAt?: Date | string |
 	saga?: string | null
 ) {
 	if (saga && sort === 'titulo')
-		return films.toSorted(
-			(a, b) =>
-				sagaOrder(a, saga) - sagaOrder(b, saga) ||
-				a.title.localeCompare(b.title, 'es', { sensitivity: 'base' })
-		);
-	const byTitle = (a: T, b: T) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' });
+		return films.toSorted((a, b) => sagaOrder(a, saga) - sagaOrder(b, saga) || compareTitles(a, b));
 	const time = (d: Date | string | null | undefined) => (d ? new Date(d).getTime() : 0);
 	const key: Record<SortName, (a: T, b: T) => number> = {
 		titulo: () => 0,
@@ -198,7 +217,7 @@ export function sortFilms<T extends SearchableFilm & { addedAt?: Date | string |
 		recientes: (a, b) => time(b.addedAt) - time(a.addedAt),
 		duracion: (a, b) => (a.durationSec ?? Infinity) - (b.durationSec ?? Infinity)
 	};
-	return films.toSorted((a, b) => key[sort](a, b) || byTitle(a, b));
+	return films.toSorted((a, b) => key[sort](a, b) || compareTitles(a, b));
 }
 
 export type FilterName = keyof typeof FILTERS;

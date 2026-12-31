@@ -13,6 +13,7 @@
 		DURATIONS,
 		FILTERS,
 		filterLabel,
+		letterStops,
 		matchReason,
 		SORTS,
 		sortFilms,
@@ -78,6 +79,17 @@
 			page.url.searchParams.get('saga')
 		)
 	);
+
+	/** The bar of letters: only while the list goes by title. */
+	const letters = $derived(
+		sort === 'titulo' && !page.url.searchParams.get('saga') ? letterStops(shown) : []
+	);
+	/** To a letter's first film, and the keyboard goes on from it. */
+	function goToFilm(id: number) {
+		const card = document.getElementById(`pelicula-${id}`);
+		card?.scrollIntoView();
+		card?.querySelector('a')?.focus({ preventScroll: true });
+	}
 
 	/** The awards won (by family), sagas and kinds there are in these films. */
 	// The awards most films have first: the big ones on top, local critics' at the bottom.
@@ -360,9 +372,27 @@
 			: 'Ninguna película con ese filtro.'}
 	</p>
 {:else}
+	{#if letters.length}
+		<!-- In view under the bar (--header-h) while scrolling; on a phone, it slides sideways. -->
+		<div
+			class="sticky z-[5] -mx-4 mb-4 flex gap-1 overflow-x-auto bg-zinc-950/90 px-4 py-2 backdrop-blur"
+			style:top="var(--header-h, 0px)"
+			role="group"
+			aria-label="Ir a una letra"
+		>
+			{#each letters as { letter, id } (letter)}
+				<button
+					type="button"
+					class="min-w-8 shrink-0 rounded-md bg-zinc-800 px-2 py-1.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-700 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+					aria-label={letter === '#' ? 'Números y signos' : letter}
+					onclick={() => goToFilm(id)}>{letter}</button
+				>
+			{/each}
+		</div>
+	{/if}
 	<ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
 		{#each shown as movie (movie.id)}
-			<li class="min-w-0">
+			<li id="pelicula-{movie.id}" class="min-w-0 scroll-mt-[calc(var(--header-h,0px)+4.5rem)]">
 				<a
 					href="/cine/{movie.id}"
 					class="relative block aspect-video overflow-hidden rounded-md bg-zinc-800 hover:opacity-80"

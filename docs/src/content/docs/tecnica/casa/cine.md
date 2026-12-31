@@ -26,6 +26,10 @@ datos. Las dos son gratuitas y sin clave.
   cuadrícula.
 - El buscador de Cine busca por título (también el original), director y actor. En la ficha, cada
   persona, género y país lleva a Cine filtrado por ella.
+- Con más de 60 películas hay una barra de letras que lleva a la primera de cada una: en la web, encima
+  de la lista y siempre a la vista, si va ordenada por título; en la Vista TV, en el borde derecho, a la
+  que se llega con la flecha derecha desde cualquier fila. Los signos del principio no cuentan:
+  «¡Átame!» va en la A.
 - Para acertar se usa el título, el año del nombre del fichero y la duración. Si no está claro
   pregunta «¿Cuál de estas es?», y siempre se puede buscar a mano por otro título.
 - Con una clave de OpenRouter (en Ajustes, o `OPENROUTER_API_KEY` en el `.env`), una IA identifica primero la película a partir del

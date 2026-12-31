@@ -6,6 +6,7 @@ import { movie, movieInfo, movieProgress, movieTitle } from '#lib/server/db/sche
 import { wakeCatalog } from '#lib/server/cinema/catalog.ts';
 import { mpvEnabled } from '#lib/server/cinema/mpv.ts';
 import { play, remove, rename, setWatched } from '#lib/server/cinema/film-actions.ts';
+import { compareTitles } from '#lib/film-search.ts';
 import { scanFilms } from '#lib/server/library/nightly.ts';
 import { cinemaRoot, hostMoviePath } from '#lib/server/library/paths.ts';
 import { allowedMovies } from '#lib/server/kids.ts';
@@ -73,7 +74,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 				silent: m.silent ?? false,
 				hostPath: hostMoviePath(m.path)
 			}))
-			.sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' })),
+			.sort(compareTitles),
 		pending: movies.filter((m) => m.status === 'pending').length,
 		/** Catalogued films without info yet: looked up after a scan, or when opened. */
 		withoutInfo: movies.filter((m) => m.status === 'ready' && !m.infoStatus).length,

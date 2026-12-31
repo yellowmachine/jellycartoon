@@ -124,10 +124,11 @@
 	 * What gets the focus, in the middle of the screen. Chromium's spatial navigation only moves to
 	 * what is in view: with the next row below the screen, an arrow press scrolled the page and
 	 * only the next one moved the focus. What is marked as the page's top (`data-tv-top`) shows it
-	 * whole instead.
+	 * whole instead; what stays on the screen (`data-tv-fixed`) moves nothing.
 	 */
 	function centerFocus(e: FocusEvent) {
 		if (!(e.target instanceof HTMLElement) || !main?.contains(e.target)) return;
+		if (e.target.closest('[data-tv-fixed]')) return;
 		if (e.target.closest('[data-tv-top]')) scrollTo({ top: 0 });
 		else e.target.scrollIntoView({ block: 'center' });
 	}
