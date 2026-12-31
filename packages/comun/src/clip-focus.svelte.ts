@@ -9,6 +9,15 @@ export class ClipFocus {
 	/** The card's key. */
 	shown = $state<string | null>(null);
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	#mouse: boolean;
+
+	/**
+	 * `mouse` false, only the focus counts: in the TV view the list moves under a pointer left
+	 * still, and the card that ends up below it took the video from the one with the focus.
+	 */
+	constructor({ mouse = true }: { mouse?: boolean } = {}) {
+		this.#mouse = mouse;
+	}
 
 	enter(key: string) {
 		if (this.shown === key) return;
@@ -28,10 +37,10 @@ export class ClipFocus {
 			onfocus: () => this.enter(key),
 			onblur: () => this.leave(),
 			onpointerenter: (e: PointerEvent) => {
-				if (e.pointerType === 'mouse') this.enter(key);
+				if (this.#mouse && e.pointerType === 'mouse') this.enter(key);
 			},
 			onpointerleave: (e: PointerEvent) => {
-				if (e.pointerType === 'mouse') this.leave();
+				if (this.#mouse && e.pointerType === 'mouse') this.leave();
 			}
 		};
 	}

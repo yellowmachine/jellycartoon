@@ -117,6 +117,8 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
 - Fuera de los juegos, el mando de juego sirve en toda la Vista TV como el mando a distancia: la
   cruceta (o el stick) se mueve, A es OK, B es Atrás, Start es Inicio y Select el micrófono. No
   llega a mpv: con una película o un capítulo delante, el navegador no lo lee.
+- En la lista de una consola y en Favoritos, con arriba o abajo pulsado más de tres segundos se avanza
+  de tres en tres filas (`data-tv-fast`), con el mando a distancia y con el de juego.
 - El mando de juego se reconoce por udev, y el Chromium de Flatpak no lo ve sin
   `flatpak override --user --filesystem=/run/udev:ro org.chromium.Chromium`, que pone
   `scripts/pantalla.sh`. Luego hay que cerrar Chromium y abrirlo, y pulsar un botón del mando en el
@@ -134,7 +136,8 @@ Juegos en `/tv`; en desarrollo se usa `GAMES_DIR`. También se pueden abrir en
   como en una tele de tubo. En la Vista TV, además, el color de cada consola (`console-colors.ts`) en
   lo que tiene el foco y una rejilla al fondo. Los nombres de los juegos, con la letra de siempre.
 - Vídeos de los juegos (#817): unos segundos sin sonido, que salen en la tarjeta al quedarse en ella
-  casi un segundo (con el foco, o con el ratón encima) y en el fondo de su página. Solo en la casa:
+  casi un segundo (con el foco o, fuera de la Vista TV, con el ratón encima) y en el fondo de su
+  página. Solo en la casa:
   en Seilide no. Los de Steam, tampoco. Quien pide menos movimiento en su dispositivo no los ve.
   - Se piden por lotes en `/juegos/videos`, por consola y cuántos, con pausa, y uno, dos o cuatro a
     la vez. Cada juego sale una vez, con la versión de la lista. Van con la prioridad más baja.
