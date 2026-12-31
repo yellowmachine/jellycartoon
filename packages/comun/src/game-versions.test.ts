@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { nameOf, titleOf } from 'comun/game-systems.ts';
-import { onceEach, versionsOf } from 'comun/game-versions.ts';
+import { onceEach, versionsOf, versionsWith } from 'comun/game-versions.ts';
 
 const games = (...files: string[]) => files.map((file) => ({ file, title: titleOf(nameOf(file)) }));
 const chosen = (system: string, ...files: string[]) =>
@@ -99,5 +99,27 @@ describe('versionsOf', () => {
 	test('nothing for a game with only one', () => {
 		expect(versionsOf('amstrad', all, all[3]!.file)).toEqual({ version: null, versions: [] });
 		expect(versionsOf('amstrad', all, 'no.zip').versions).toEqual([]);
+	});
+});
+
+describe('versionsWith', () => {
+	const all = games(
+		'Xenon (1988)(Melbourne House)[cr X].zip',
+		'Xenon (1988)(Melbourne House).zip',
+		'Barbarian (1987)(Palace Software).zip',
+		'Barbarian (1988)(Melbourne House).zip'
+	);
+	const found = (...files: string[]) =>
+		versionsWith('amstrad', all, new Set(files)).map((v) => v.map((g) => g.file));
+
+	test('all the versions of a game by any of them, the one of the list first', () => {
+		const xenon = [all[1]!.file, all[0]!.file];
+		expect(found(all[0]!.file)).toEqual([xenon]);
+		expect(found(all[0]!.file, all[1]!.file)).toEqual([xenon]);
+	});
+	test('not another game of the same title, nor a file that is gone', () => {
+		expect(found(all[2]!.file)).toEqual([[all[2]!.file]]);
+		expect(found('Gone (1988)(X).zip')).toEqual([]);
+		expect(found()).toEqual([]);
 	});
 });

@@ -1320,6 +1320,24 @@ export const gameCartridge = pgTable(
 );
 
 /**
+ * A person's favourite games: the file they marked, which counts for all the game's versions
+ * (game-favorites.ts). Kept if the file goes away, for when it is back.
+ */
+export const gameFavorite = pgTable(
+	'game_favorite',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		gameId: integer('game_id')
+			.notNull()
+			.references(() => game.id, { onDelete: 'cascade' }),
+		createdAt: timestamp('created_at').notNull().defaultNow()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.gameId] })]
+);
+
+/**
  * A person's buttons for a console's games (#176): which of the gamepad does each of the console's
  * (game-controls.ts). By the folder of GAMES_DIR, as the consoles are listed.
  */

@@ -119,11 +119,23 @@ const gameKey = (system: string, { file, title }: ConsoleGame) =>
 const names = new Intl.Collator('es', { numeric: true });
 
 /** The versions of a game, the one of the list first. */
-const inOrder = (versions: ConsoleGame[]) =>
+const inOrder = <G extends ConsoleGame>(versions: G[]) =>
 	versions
 		.map((game) => ({ game, odd: oddness(readName(game.file)) }))
 		.sort((a, b) => a.odd - b.odd || names.compare(a.game.file, b.game.file))
 		.map((v) => v.game);
+
+/** The versions of each game that has one of these files: all of them, the one of the list first. */
+export const versionsWith = <G extends ConsoleGame>(
+	system: string,
+	games: G[],
+	files: ReadonlySet<string>
+): G[][] =>
+	files.size
+		? [...Map.groupBy(games, (g) => gameKey(system, g)).values()]
+				.filter((versions) => versions.some((g) => files.has(g.file)))
+				.map(inOrder)
+		: [];
 
 /** Each game once, in the order they came; those with the same title, told apart (`detail`). */
 export function onceEach(system: string, games: ConsoleGame[]): ConsoleGame[] {

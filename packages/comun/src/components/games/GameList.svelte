@@ -18,6 +18,8 @@ letters, and a page more as the end is near.
 		query: GameQuery;
 		/** Where a game's video is asked for (#817), by its file; without it, no videos (Seilide). */
 		clip?: (file: string) => string;
+		/** The files of the person's favourites, with a star; only in the house. */
+		favorites?: string[];
 		/** Another letter or search, for the page's address. */
 		onquery: (query: GameQuery) => void;
 	}
@@ -26,11 +28,12 @@ letters, and a page more as the end is near.
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
+	import FavoriteStar from 'comun/components/games/FavoriteStar.svelte';
 	import GameClip from 'comun/components/games/GameClip.svelte';
 	import { ClipFocus } from 'comun/clip-focus.svelte.ts';
 	import { GameBrowser } from 'comun/game-browser.svelte.ts';
 
-	let { system, name, games, query, clip, onquery }: GameListProps = $props();
+	let { system, name, games, query, clip, favorites = [], onquery }: GameListProps = $props();
 
 	const clips = new ClipFocus();
 
@@ -153,6 +156,7 @@ letters, and a page more as the end is near.
 					>
 				{/if}
 				{#if clip && clips.shown === g.file}<GameClip src={clip(g.file)} />{/if}
+				{#if favorites.includes(g.file)}<FavoriteStar class="top-1.5 right-1.5 h-7 w-7" />{/if}
 			</div>
 			<p class="mt-1 truncate text-sm group-hover:text-lime-300">{g.title}</p>
 			{#if g.detail}<p class="truncate text-xs text-zinc-400">{g.detail}</p>{/if}

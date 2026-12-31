@@ -6,6 +6,7 @@
 	import Backdrop from 'comun/components/Backdrop.svelte';
 	import SectionIcon from 'comun/components/SectionIcon.svelte';
 	import SaveDeleteButton from 'comun/components/games/SaveDeleteButton.svelte';
+	import GameFavoriteButton from '#lib/components/GameFavoriteButton.svelte';
 	import TvHeader from '#lib/components/TvHeader.svelte';
 	import { formatPlayed } from 'comun/format.ts';
 	import type { PageProps } from './$types';
@@ -90,6 +91,11 @@
 				<span class="block text-xl text-zinc-400">{data.system}</span>
 			</span>
 		</a>
+		<GameFavoriteButton
+			gameId={data.gameId}
+			favorite={data.favorite}
+			class="mt-4 flex w-full items-center gap-4 rounded-2xl border-2 border-white/10 bg-zinc-900/90 px-6 py-4 text-left text-2xl font-semibold transition duration-200 focus-visible:scale-105 focus-visible:border-amber-300 focus-visible:bg-zinc-800"
+		/>
 		{#if data.retrodeck}
 			<!-- Instead of the browser: RetroDECK on the PC with the screen, with its own saves. -->
 			<form method="post" action="?/retrodeck" use:enhance class="mt-4">

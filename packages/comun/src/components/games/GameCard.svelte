@@ -3,6 +3,7 @@
 A game's page in the browser (#405): «Jugar», going on from a saved game, and what it is.
 -->
 <script lang="ts" module>
+	import type { Snippet } from 'svelte';
 	import type { GameInfo, GameSummary } from 'comun/games.ts';
 
 	export interface GameCardProps {
@@ -18,6 +19,8 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 		clip?: string | null;
 		/** What it is (year, makers, genres, synopsis), shown when found; it may come later. */
 		info: Promise<GameInfo | null> | GameInfo | null;
+		/** Beside «Jugar»: the house's «Favorito». */
+		actions?: Snippet;
 	}
 </script>
 
@@ -28,7 +31,7 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 	import { formatPlayed } from 'comun/format.ts';
 	import { SYSTEMS } from 'comun/game-systems.ts';
 
-	let { system, file, game, backdrop, clip = null, info }: GameCardProps = $props();
+	let { system, file, game, backdrop, clip = null, info, actions }: GameCardProps = $props();
 
 	/** The saved games deleted here, until the page is read again. */
 	let deleted = $state<number[]>([]);
@@ -59,11 +62,14 @@ A game's page in the browser (#405): «Jugar», going on from a saved game, and 
 	{game.title}
 </h1>
 
-<a
-	href="{here}/jugar"
-	class="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-6 py-3 font-semibold text-zinc-950 hover:bg-lime-300"
-	><SectionIcon name="juegos" class="h-6 w-6" />Jugar</a
->
+<div class="flex flex-wrap items-center gap-3">
+	<a
+		href="{here}/jugar"
+		class="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-6 py-3 font-semibold text-zinc-950 hover:bg-lime-300"
+		><SectionIcon name="juegos" class="h-6 w-6" />Jugar</a
+	>
+	{@render actions?.()}
+</div>
 {#if SYSTEMS[system]?.keyboard}
 	<p class="mt-3 text-sm text-zinc-300">
 		Con mando o con teclado, sin elegir: funcionan los dos a la vez. Qué tecla es cada botón del

@@ -11,6 +11,7 @@ const COLORS: Record<string, string> = {
 	arcade: '#e879f9',
 	amstrad: '#facc15',
 	spectrum: '#22d3ee',
-	steam: '#67e8f9'
+	steam: '#67e8f9',
+	favoritos: '#fcd34d'
 };
 export const consoleColor = (system: string | undefined) => COLORS[system ?? ''] ?? '#a3e635';

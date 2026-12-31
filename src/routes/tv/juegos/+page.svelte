@@ -9,6 +9,7 @@
 
 	/** Each console in its colour, as the TV view's sections; lime for one not listed here. */
 	const TONES: Record<string, { text: string; tone: string }> = {
+		favoritos: { text: 'text-amber-300', tone: 'from-amber-400/45 via-pink-600/25' },
 		nes: { text: 'text-red-300', tone: 'from-red-500/45 via-rose-600/25' },
 		snes: { text: 'text-violet-300', tone: 'from-violet-500/45 via-indigo-600/25' },
 		gb: { text: 'text-lime-300', tone: 'from-lime-500/45 via-green-600/25' },

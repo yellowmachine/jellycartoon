@@ -5,6 +5,7 @@ import type { PlayerData } from 'comun/games.ts';
 import { secondsToWait } from 'comun/libretro-pictures.ts';
 import { clipUrl, hasPlayedClip } from '#lib/server/game-clips.ts';
 import { controlsOf } from '#lib/server/game-controls.ts';
+import { favoriteFiles, favoriteGames, isFavorite } from '#lib/server/game-favorites.ts';
 import { gamepadFor } from '#lib/server/game-gamepads.ts';
 import { shaderFor } from '#lib/server/game-shaders.ts';
 import { savedFiles, savesOf } from '#lib/server/game-saves.ts';
@@ -46,6 +47,14 @@ export const consoleCards = async () =>
 		}))
 	);
 
+/** The person's favourites as one more card, before the consoles; none without favourites. */
+export async function favoritesCard(userId: string) {
+	const games = await favoriteGames(userId);
+	if (!games.length) return [];
+	const images = games.flatMap((g) => g.cover ?? []).slice(0, MOSAIC);
+	return [{ id: 'favoritos', name: 'Favoritos', count: games.length, images }];
+}
+
 /** A console's games, each once whatever its versions; their boxes, as they are shown (coversOf). */
 export async function consolePage(id: string) {
 	const system = (await allGames()).find((s) => s.id === id);
@@ -54,6 +63,12 @@ export async function consolePage(id: string) {
 		name: SYSTEMS[system.id].name,
 		games: onceEach(system.id, system.games)
 	};
+}
+
+/** The same in the house's own pages, with the person's favourites: not for Seilide. */
+export async function houseConsolePage(id: string, userId: string) {
+	const [page, favorites] = await Promise.all([consolePage(id), favoriteFiles(userId, id)]);
+	return { ...page, favorites };
 }
 
 /** The boxes of some of a console's games, by file: those missing, fetched from libretro first. */
@@ -134,17 +149,21 @@ export async function gameDetails(params: { system: string; file: string }) {
 
 /** A game's page: what it is, its background and «Jugar». */
 export async function gamePage(params: { system: string; file: string }, userId: string) {
-	const { row } = await foundGame(params);
-	const [summary, details, clip] = await Promise.all([
+	const { game, row } = await foundGame(params);
+	const [summary, details, clip, favorite] = await Promise.all([
 		gameSummary(params, userId),
 		gameDetails(params),
-		clipUrl(row.id)
+		clipUrl(row.id),
+		isFavorite(userId, game)
 	]);
 	return {
 		...summary,
 		...details,
 		/** Its few seconds of video (#817), if it has them. */
 		clip,
+		/** For «Favorito»: its row, and whether it is one of the person's. */
+		gameId: row.id,
+		favorite,
 		/** Whether it can also be played in RetroDECK, on the PC with the screen. */
 		retrodeck: await retrodeckEnabled()
 	};
