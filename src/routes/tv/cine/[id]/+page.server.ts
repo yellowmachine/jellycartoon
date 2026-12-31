@@ -6,6 +6,7 @@ import { movie, movieInfo, movieProgress, movieTitle } from '#lib/server/db/sche
 import { mpvEnabled } from '#lib/server/cinema/mpv.ts';
 import { play } from '#lib/server/cinema/film-actions.ts';
 import { savedMovieInfo } from '#lib/server/cinema/info.ts';
+import { posterFor } from '#lib/server/cinema/posters.ts';
 import { filmAutoSubtitles } from '#lib/server/auto-subtitles.ts';
 import { chatConfig } from '#lib/server/app-settings.ts';
 import { allowedMovies } from '#lib/server/kids.ts';
@@ -38,16 +39,19 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		);
 	if (!film) error(404, 'Película no encontrada');
 	// Only what is already known: looking it up is for the whole app's card.
-	const [info, autoSubtitles, { apiKey }] = await Promise.all([
+	const [info, autoSubtitles, { apiKey }, poster] = await Promise.all([
 		savedMovieInfo(id),
 		filmAutoSubtitles(id),
-		chatConfig()
+		chatConfig(),
+		posterFor(id)
 	]);
 	const sagas = await Promise.all(
 		(info?.sagas ?? []).map(async (saga) => ({ ...saga, films: await sagaFilms(saga.name, id) }))
 	);
 	return {
 		film,
+		/** Its poster's version, for its address; null, none. */
+		poster: poster.version,
 		info,
 		sagas,
 		autoSubtitles: autoSubtitles.map((s) => s.label),

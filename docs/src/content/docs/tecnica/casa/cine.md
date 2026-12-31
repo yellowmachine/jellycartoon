@@ -26,6 +26,14 @@ datos. Las dos son gratuitas y sin clave.
   cuadrícula.
 - El buscador de Cine busca por título (también el original), director y actor. En la ficha, cada
   persona, género y país lleva a Cine filtrado por ella.
+- Con más de 60 películas hay una barra de letras que lleva a la primera de cada una: en la web, encima
+  de la lista y siempre a la vista, si va ordenada por título; en la Vista TV, en el borde derecho, a la
+  que se llega con la flecha derecha desde cualquier fila. Los signos del principio no cuentan:
+  «¡Átame!» va en la A.
+- Cada película se ve con su cartel: el de la Wikipedia en inglés, casi siempre el original, que se busca
+  en segundo plano por su ficha, sin clave. Suelen ser pequeños (unos 250 × 375 px). Si no lo hay sale un
+  fotograma con el título, y se vuelve a mirar al mes. En la ficha, «Cambiar cartel» sube otro, que
+  manda sobre el de Wikipedia, y «Quitar el que subí» vuelve a él. Se guardan en `DATA_DIR/cartel`.
 - Para acertar se usa el título, el año del nombre del fichero y la duración. Si no está claro
   pregunta «¿Cuál de estas es?», y siempre se puede buscar a mano por otro título.
 - Con una clave de OpenRouter (en Ajustes, o `OPENROUTER_API_KEY` en el `.env`), una IA identifica primero la película a partir del

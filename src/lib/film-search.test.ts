@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	compareTitles,
+	letterStops,
 	activeFilters,
 	awardFamily,
 	durationOf,
@@ -131,5 +133,35 @@ describe('the second set of Cine filters', () => {
 			'Regreso al futuro II',
 			'Regreso al futuro III'
 		]);
+	});
+});
+
+describe('letters', () => {
+	const films = (titles: string[]) => titles.map((title, id) => ({ id, title }));
+	const many = [...Array(70)].map((_, i) => `Batman ${i}`);
+
+	test('signs before the title do not count, nor accents', () => {
+		const sorted = films(['Zodiac', '¿Quién?', 'Babel', '¡Átame!', '300', 'Rebeca']);
+		expect(sorted.sort(compareTitles).map((f) => f.title)).toEqual([
+			'300',
+			'¡Átame!',
+			'Babel',
+			'¿Quién?',
+			'Rebeca',
+			'Zodiac'
+		]);
+	});
+
+	test('each letter goes to its first film', () => {
+		expect(letterStops(films(['300', '¡Átame!', 'Alien', ...many, 'Zodiac']))).toEqual([
+			{ letter: '#', id: 0 },
+			{ letter: 'A', id: 1 },
+			{ letter: 'B', id: 3 },
+			{ letter: 'Z', id: 73 }
+		]);
+	});
+
+	test('none with few films', () => {
+		expect(letterStops(films(['Alien', 'Babel']))).toEqual([]);
 	});
 });

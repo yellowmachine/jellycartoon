@@ -4,6 +4,7 @@ import { movie, movieInfo, movieTitle } from '#lib/server/db/schema.ts';
 import { openRouterConfig } from '#lib/server/app-settings.ts';
 import { completeJson } from '#lib/server/openrouter.ts';
 import { log } from '#lib/server/log.ts';
+import { wakePosters } from './posters.ts';
 import { pick, queries, type Clues } from 'comun/wikidata/match.ts';
 import {
 	describeCandidates,
@@ -193,7 +194,7 @@ export async function choose(movieId: number, wikidataId: string): Promise<Movie
 		synopsis = await aiSynopsis(details);
 		if (synopsis) synopsisSource = 'ai';
 	}
-	return save(movieId, {
+	const saved = await save(movieId, {
 		status: 'found',
 		...details,
 		synopsis,
@@ -201,6 +202,8 @@ export async function choose(movieId: number, wikidataId: string): Promise<Movie
 		candidates: [],
 		detailsVersion: FILM_DETAILS_VERSION
 	});
+	wakePosters();
+	return saved;
 }
 
 /** Forgets it: the next visit looks it up again. */

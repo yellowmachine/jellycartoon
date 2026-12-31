@@ -33,6 +33,7 @@
 	let editing = $state(false);
 	let deletion = $state<DeleteFilmDialog>();
 	let searching = $state(false);
+	let sendingPoster = $state(false);
 	const searchEnhance = () => {
 		searching = true;
 		return async ({ update }: { update: () => Promise<void> }) => {
@@ -89,87 +90,138 @@
 
 <a href="/cine" class="text-sm text-zinc-400 hover:text-white">← Cine</a>
 
-<div class="mt-3 flex min-w-0 flex-col justify-end md:min-h-[24rem]">
-	{#if editing}
-		<div class="flex">
-			<TitleForm
-				action="?/rename"
-				value={film.title}
-				placeholder={film.autoTitle}
-				hidden={{ id: film.id }}
-				onclose={() => (editing = false)}
-			/>
-		</div>
-	{:else}
-		<h1
-			class="flex items-center gap-2 text-2xl font-bold [text-shadow:0_1px_10px_var(--color-zinc-950)] md:text-5xl md:leading-tight"
+{#snippet posterForms()}
+	<form
+		method="post"
+		action="?/poster"
+		enctype="multipart/form-data"
+		use:enhance={() => {
+			sendingPoster = true;
+			return async ({ update }) => {
+				await update();
+				sendingPoster = false;
+			};
+		}}
+	>
+		<label
+			class="cursor-pointer text-zinc-400 hover:text-white hover:underline has-[:focus-visible]:text-white has-[:focus-visible]:underline"
 		>
-			{film.title}
-			{#if !data.kid}
-				<button
-					class="shrink-0 rounded-md px-2 py-1 text-base text-zinc-500 hover:bg-zinc-800 hover:text-white"
-					title="Cambiar título"
-					aria-label="Cambiar título"
-					onclick={() => (editing = true)}>✎</button
-				>
-			{/if}
-		</h1>
+			{sendingPoster ? 'Subiendo…' : data.poster.version ? 'Cambiar cartel' : 'Poner cartel'}
+			<input
+				type="file"
+				name="poster"
+				accept="image/jpeg,image/png,image/webp"
+				class="sr-only"
+				disabled={sendingPoster}
+				onchange={(e) => e.currentTarget.files?.length && e.currentTarget.form?.requestSubmit()}
+			/>
+		</label>
+	</form>
+	{#if data.poster.own}
+		<form method="post" action="?/dropPoster" use:enhance>
+			<button class="text-zinc-400 hover:text-white hover:underline">Quitar el que subí</button>
+		</form>
 	{/if}
-	{#await data.info then info}
-		{#if 'status' in info && info.status === 'found'}
-			<p class="mt-1 text-sm text-zinc-400">
-				{[
-					info.originalTitle && info.originalTitle !== film.title ? info.originalTitle : null,
-					info.year,
-					info.directors.join(', ')
-				]
-					.filter(Boolean)
-					.join(' · ')}
-			</p>
-		{/if}
-	{/await}
-	<p class="mt-1 text-sm text-zinc-400">
-		{[film.year, formatDuration(film.durationSec)].filter(Boolean).join(' · ')}
-		{#if film.completed}
-			<span class="ml-1 font-medium text-amber-400">✓ Vista</span>
-		{/if}
-	</p>
-	{#if !data.kid}
-		<TagBar tags={data.tags} allTags={data.allTags} class="mt-3" />
-	{/if}
+{/snippet}
 
-	{#if ready && data.mpv}
-		<div class="mt-4 flex flex-wrap gap-2">
-			{#if resumeAt}
+<div class="mt-3 flex items-end gap-4 md:min-h-[24rem] md:gap-8">
+	{#if data.poster.version}
+		<div class="w-28 shrink-0 md:w-56">
+			<img
+				src="/api/cartel/{film.id}?v={data.poster.version}"
+				alt="Cartel de {film.title}"
+				class="w-full rounded-lg shadow-2xl"
+			/>
+			{#if !data.kid}
+				<div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">{@render posterForms()}</div>
+			{/if}
+		</div>
+	{/if}
+	<div class="flex min-w-0 flex-1 flex-col justify-end">
+		{#if editing}
+			<div class="flex">
+				<TitleForm
+					action="?/rename"
+					value={film.title}
+					placeholder={film.autoTitle}
+					hidden={{ id: film.id }}
+					onclose={() => (editing = false)}
+				/>
+			</div>
+		{:else}
+			<h1
+				class="flex items-center gap-2 text-2xl font-bold [text-shadow:0_1px_10px_var(--color-zinc-950)] md:text-5xl md:leading-tight"
+			>
+				{film.title}
+				{#if !data.kid}
+					<button
+						class="shrink-0 rounded-md px-2 py-1 text-base text-zinc-500 hover:bg-zinc-800 hover:text-white"
+						title="Cambiar título"
+						aria-label="Cambiar título"
+						onclick={() => (editing = true)}>✎</button
+					>
+				{/if}
+			</h1>
+		{/if}
+		{#await data.info then info}
+			{#if 'status' in info && info.status === 'found'}
+				<p class="mt-1 text-sm text-zinc-400">
+					{[
+						info.originalTitle && info.originalTitle !== film.title ? info.originalTitle : null,
+						info.year,
+						info.directors.join(', ')
+					]
+						.filter(Boolean)
+						.join(' · ')}
+				</p>
+			{/if}
+		{/await}
+		<p class="mt-1 text-sm text-zinc-400">
+			{[film.year, formatDuration(film.durationSec)].filter(Boolean).join(' · ')}
+			{#if film.completed}
+				<span class="ml-1 font-medium text-amber-400">✓ Vista</span>
+			{/if}
+		</p>
+		{#if !data.kid}
+			<TagBar tags={data.tags} allTags={data.allTags} class="mt-3" />
+		{/if}
+
+		{#if ready && data.mpv}
+			<div class="mt-4 flex flex-wrap gap-2">
+				{#if resumeAt}
+					<form method="post" action="?/play" use:enhance>
+						<input type="hidden" name="id" value={film.id} />
+						<button class={primary}>▶︎ Continuar desde {formatDuration(resumeAt)}</button>
+					</form>
+				{/if}
 				<form method="post" action="?/play" use:enhance>
 					<input type="hidden" name="id" value={film.id} />
-					<button class={primary}>▶︎ Continuar desde {formatDuration(resumeAt)}</button>
+					<input type="hidden" name="from" value="start" />
+					<button class={resumeAt ? secondary : primary}>
+						{resumeAt ? 'Desde el principio' : '▶︎ Ver en el salón'}
+					</button>
 				</form>
-			{/if}
-			<form method="post" action="?/play" use:enhance>
-				<input type="hidden" name="id" value={film.id} />
-				<input type="hidden" name="from" value="start" />
-				<button class={resumeAt ? secondary : primary}>
-					{resumeAt ? 'Desde el principio' : '▶︎ Ver en el salón'}
-				</button>
-			</form>
-			<form method="post" action="?/setWatched" use:enhance>
-				<input type="hidden" name="id" value={film.id} />
-				<input type="hidden" name="watched" value={String(!film.completed)} />
-				<button class={secondary}>
-					{film.completed ? 'Marcar como no vista' : 'Marcar como vista'}
-				</button>
-			</form>
-		</div>
-	{/if}
-	{#if form && 'playing' in form && form.playing}
-		<p class="mt-3 text-sm text-amber-400">
-			▶︎ En el salón. <a href="/salon" class="underline">Abrir el mando</a>
-		</p>
-	{/if}
-	{#if form && 'message' in form && form.message}
-		<p class="mt-3 text-sm text-red-400">{form.message}</p>
-	{/if}
+				<form method="post" action="?/setWatched" use:enhance>
+					<input type="hidden" name="id" value={film.id} />
+					<input type="hidden" name="watched" value={String(!film.completed)} />
+					<button class={secondary}>
+						{film.completed ? 'Marcar como no vista' : 'Marcar como vista'}
+					</button>
+				</form>
+			</div>
+		{/if}
+		{#if form && 'playing' in form && form.playing}
+			<p class="mt-3 text-sm text-amber-400">
+				▶︎ En el salón. <a href="/salon" class="underline">Abrir el mando</a>
+			</p>
+		{/if}
+		{#if form && 'message' in form && form.message}
+			<p class="mt-3 text-sm text-red-400">{form.message}</p>
+		{/if}
+		{#if !data.poster.version && !data.kid}
+			<div class="mt-3 text-xs">{@render posterForms()}</div>
+		{/if}
+	</div>
 </div>
 
 <section class="mt-8">

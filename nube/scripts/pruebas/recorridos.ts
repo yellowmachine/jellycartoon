@@ -25,7 +25,8 @@ const QUEUE = `const until = async (ok, what) => {
 		throw new Error('No llega: ' + what);
 	};
 	const store = () => document.querySelector('input[placeholder="Mercadona"]')?.value;
-	const day = new Date().toISOString().slice(0, 10);
+	// The family's day, as the app: past midnight at home, UTC's is still the day before.
+	const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
 	const read = (store, total, n) => ({
 		date: day, store, category: 'Otros', total, lines: [{ text: 'COSA', quantity: 1, amount: total, tag: 'Otros' }],
 		foreign: null, bill: null, readBy: 'openrouter', repeated: null, fixed: null, merge: null,

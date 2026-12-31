@@ -3,6 +3,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { poll } from 'comun/poll.ts';
 	import { page } from '$app/state';
+	import PosterFrame from '#lib/components/PosterFrame.svelte';
 	import MovieMenu from '#lib/components/MovieMenu.svelte';
 	import TitleForm from 'comun/components/TitleForm.svelte';
 	import { formatDuration } from 'comun/format.ts';
@@ -13,6 +14,7 @@
 		DURATIONS,
 		FILTERS,
 		filterLabel,
+		letterStops,
 		matchReason,
 		SORTS,
 		sortFilms,
@@ -78,6 +80,17 @@
 			page.url.searchParams.get('saga')
 		)
 	);
+
+	/** The bar of letters: only while the list goes by title. */
+	const letters = $derived(
+		sort === 'titulo' && !page.url.searchParams.get('saga') ? letterStops(shown) : []
+	);
+	/** To a letter's first film, and the keyboard goes on from it. */
+	function goToFilm(id: number) {
+		const card = document.getElementById(`pelicula-${id}`);
+		card?.scrollIntoView();
+		card?.querySelector('a')?.focus({ preventScroll: true });
+	}
 
 	/** The awards won (by family), sagas and kinds there are in these films. */
 	// The awards most films have first: the big ones on top, local critics' at the bottom.
@@ -360,20 +373,41 @@
 			: 'Ninguna película con ese filtro.'}
 	</p>
 {:else}
-	<ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+	{#if letters.length}
+		<!-- In view under the bar (--header-h) while scrolling; on a phone, it slides sideways. -->
+		<div
+			class="sticky z-[5] -mx-4 mb-4 flex gap-1 overflow-x-auto bg-zinc-950/90 px-4 py-2 backdrop-blur"
+			style:top="var(--header-h, 0px)"
+			role="group"
+			aria-label="Ir a una letra"
+		>
+			{#each letters as { letter, id } (letter)}
+				<button
+					type="button"
+					class="min-w-8 shrink-0 rounded-md bg-zinc-800 px-2 py-1.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-700 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+					aria-label={letter === '#' ? 'Números y signos' : letter}
+					onclick={() => goToFilm(id)}>{letter}</button
+				>
+			{/each}
+		</div>
+	{/if}
+	<ul class="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
 		{#each shown as movie (movie.id)}
-			<li class="min-w-0">
+			<li id="pelicula-{movie.id}" class="min-w-0 scroll-mt-[calc(var(--header-h,0px)+4.5rem)]">
 				<a
 					href="/cine/{movie.id}"
-					class="relative block aspect-video overflow-hidden rounded-md bg-zinc-800 hover:opacity-80"
+					class="relative block aspect-[2/3] overflow-hidden rounded-md bg-zinc-800 hover:opacity-80"
 				>
 					{#if movie.status === 'ready'}
 						<img
-							src="/api/movie-thumb/{movie.id}"
+							src={movie.poster
+								? `/api/cartel/${movie.id}?v=${movie.poster}`
+								: `/api/movie-thumb/${movie.id}`}
 							alt=""
 							class="h-full w-full object-cover"
 							loading="lazy"
 						/>
+						{#if !movie.poster}<PosterFrame title={movie.title} />{/if}
 						{#if movie.infoStatus === 'ambiguous' || movie.infoStatus === 'not_found'}
 							<span
 								class="absolute top-1 right-1 rounded bg-zinc-950/80 px-1.5 py-0.5 text-xs text-zinc-300"
@@ -422,8 +456,13 @@
 								class="block truncate text-sm hover:text-amber-400"
 								title={movie.title}>{movie.title}</a
 							>
-							<p class="text-xs text-zinc-400">
-								{[movie.year, formatDuration(movie.durationSec)].filter(Boolean).join(' · ') || ' '}
+							<p class="truncate text-xs text-zinc-400">
+								{movie.year ?? ''}<!-- No room for it on a phone, three to a row. --><span
+									class="max-sm:hidden"
+									>{movie.year && movie.durationSec ? ' · ' : ''}{formatDuration(
+										movie.durationSec
+									)}</span
+								>&nbsp;
 							</p>
 							{#if movie.reason}
 								<p class="truncate text-xs text-amber-400" title={movie.reason}>{movie.reason}</p>

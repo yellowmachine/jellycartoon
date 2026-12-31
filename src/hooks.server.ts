@@ -32,6 +32,7 @@ import { startClosingSessionsOfGone } from '#lib/server/nube-members.ts';
 import { startWatchingSeilide } from '#lib/server/seilide-watch.ts';
 import { startSendingWatchLog } from '#lib/server/watch-log.ts';
 import { preparePluginKey } from '#lib/server/music/snapserver-plugin.ts';
+import { wakePosters } from '#lib/server/cinema/posters.ts';
 import { startGameClips } from '#lib/server/game-clips.ts';
 import { cinemaRoot, gamesRoot, musicRoot, videoEnabled } from '#lib/server/library/paths.ts';
 import { log, startLogCleanup } from '#lib/server/log.ts';
@@ -43,6 +44,8 @@ export const init: ServerInit = async () => {
 	if (cinemaRoot) wakeCatalog();
 	// Info saved before Wikidata's awards, sagas and crew were read: completed in the background.
 	if (cinemaRoot) void wakeExtras();
+	// Films without their poster yet.
+	if (cinemaRoot) wakePosters();
 	// New rips left in Cine's entrada/: encoded and moved to Cine while nobody uses the salon.
 	if (cinemaRoot) await startInbox();
 	// Tracks whose tags were not read yet, and covers not looked up.
